@@ -172,7 +172,7 @@ class ScaleFrameParserTest {
         // 4th 0xDF frame completes immediately
         val endSnap = sm.onRawPacket(CultBleConstants.CHAR_NOTIFY_SHORT, dfPacket(4))
         assertThat(endSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
-        assertThat(endSnap.completedReport?.metrics).hasSize(56)
+        assertThat(endSnap.completedReport?.metrics).hasSize(61)
         assertThat(endSnap.capturedFrames).hasSize(7)
         assertThat(endSnap.dfPacketCount).isEqualTo(4)
         assertThat(endSnap.capturedFrames[6].packetTypeHex).isEqualTo("0xDF")
@@ -188,5 +188,113 @@ class ScaleFrameParserTest {
         val graceSnap = smGrace.complete8EOnGraceDeadline()
         assertThat(graceSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(graceSnap.capturedFrames).hasSize(4)
+    }
+
+    @Test
+    fun parses_direct_1_ohm_0xbe_packet_with_auto_calibrated_factor() {
+        val raw = byteArrayOf(
+            0xBE.toByte(),
+            0x00,
+            0x33, 0x01, // 307 ohm LE
+            0x37, 0x01, // 311 ohm LE
+            0x1B, 0x00, // 27 ohm LE
+            0xF2.toByte(), 0x00, // 242 ohm LE
+            0x00, 0x01, // 256 ohm LE
+            0x00,
+        ).also { arr ->
+            var x = 0
+            for (i in 0 until 12) x = x xor (arr[i].toInt() and 0xFF)
+            arr[12] = x.toByte()
+        }
+        val parsed = ScaleFrameParser.parse(raw, ScaleTier.CULT_PRO_8E)
+            as ParsedScaleFrame.DualFreqImpedancePacket
+        assertThat(parsed.checksumValid).isTrue()
+        assertThat(parsed.scaleFactorUsed).isWithin(0.001).of(1.0)
+        assertThat(parsed.scaledOhmChannels).containsExactly(307.0, 311.0, 27.0, 242.0, 256.0).inOrder()
+    }
+
+    @Test
+    fun cs_bf01_two_phase_session_rejects_single_noisy_impedance_and_locks_consistent_impedance() {
+        fun makeCf(hr: Int, wKg: Double, imp: Int, status: Int): ByteArray {
+            val rawW = (wKg * 100.0).toInt()
+            return byteArrayOf(
+                0xCF.toByte(),
+                hr.toByte(),
+                0x00,
+                (rawW and 0xFF).toByte(),
+                ((rawW shr 8) and 0xFF).toByte(),
+                (imp and 0xFF).toByte(),
+                ((imp shr 8) and 0xFF).toByte(),
+                0x00,
+                0x00,
+                status.toByte(),
+                0x00,
+            ).also { arr ->
+                var x = 0
+                for (i in 0 until 10) x = x xor (arr[i].toInt() and 0xFF)
+                arr[10] = x.toByte()
+            }
+        }
+
+        // Single outlier impedance -> timeout falls back to feet-only with null impedance
+        val smNoisy = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        smNoisy.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:11").also { smNoisy.markConnected() }
+        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 510, status = 0x00))
+        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 690, status = 0x00))
+        val lockedNoisy = smNoisy.confirmFeetOnlyAfterTimeout()
+        assertThat(lockedNoisy.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(lockedNoisy.completedReport?.z50KhzOhm).isNull()
+
+        // Two consistent impedance frames + HR -> locks as 4E BIA with mean impedance
+        val smClean = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        smClean.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:12").also { smClean.markConnected() }
+        smClean.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00))
+        smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x00))
+        val finalSnap = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 504, status = 0x36))
+        assertThat(finalSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(finalSnap.completedReport?.effectiveTier).isEqualTo(ScaleTier.CULT_BF01_4E)
+        assertThat(finalSnap.completedReport?.z50KhzOhm).isWithin(0.1).of(503.0)
+        assertThat(finalSnap.completedReport?.heartRateBpm).isEqualTo(68)
+    }
+
+    @Test
+    fun parses_chipsea_0xca_single_and_locked_frames() {
+        val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        sm.markConnecting("Chipsea-BLE", "AA:BB:CC:DD:EE:33").also { sm.markConnected() }
+        // 0xCA 0x10 single unlocked live weight = 71.5 kg -> raw 715 (0x02CB), prop=0x00
+        val unlocked = byteArrayOf(0xCA.toByte(), 0x10, 0x04, 0x00, 0x00, 0x02, 0xCB.toByte())
+        val mid = sm.onRawPacket("fff1", unlocked)
+        assertThat(mid.phase).isEqualTo(WeighInPhase.WEIGHING_SETTLING)
+        assertThat(mid.liveWeightKg).isWithin(0.01).of(71.5)
+
+        // Locked 0xCA 0x10 frame (prop = 0x01)
+        val locked = ByteArray(18).also { arr ->
+            arr[0] = 0xCA.toByte()
+            arr[1] = 0x10
+            arr[2] = 0x0F
+            arr[3] = 0x00
+            arr[4] = 0x01
+            arr[5] = 0x02
+            arr[6] = 0xCB.toByte()
+        }
+        val done = sm.onRawPacket("fff1", locked)
+        assertThat(done.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(done.completedReport?.weightKg).isWithin(0.01).of(71.5)
+    }
+
+    @Test
+    fun build_lefu_fe01_user_profile_computes_xor_over_bytes_1_to_6() {
+        val pkt = CultBleConstants.buildLefuUserProfileCommand(
+            isMale = true,
+            activityOrdinal = 2,
+            heightCm = 178,
+            ageYears = 30,
+        )
+        assertThat(pkt).hasLength(8)
+        assertThat(pkt[0]).isEqualTo(0xFE.toByte())
+        assertThat(pkt[1]).isEqualTo(0x01)
+        var acc = 0
+        for (i in 1..6) acc = acc xor (pkt[i].toInt() and 0xFF)
+        assertThat(pkt[7]).isEqualTo(acc.toByte())
     }
 }

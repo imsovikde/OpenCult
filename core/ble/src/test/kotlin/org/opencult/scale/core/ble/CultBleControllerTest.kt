@@ -157,6 +157,35 @@ class CultBleControllerTest {
         assertThat(doneSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(doneSnap.completedReport?.weightKg).isWithin(0.01).of(74.80)
         assertThat(doneSnap.completedReport?.heartRateBpm).isEqualTo(68)
-        assertThat(doneSnap.completedReport?.metrics).hasSize(56)
+        assertThat(doneSnap.completedReport?.metrics).hasSize(61)
+    }
+
+    @Test
+    fun passive_target_match_handles_rpa_mac_rotation_by_name_and_service_uuid() {
+        val baseContext: Context = ApplicationProvider.getApplicationContext()
+        val controller = CultBleController(baseContext)
+        val savedTargets = mapOf(
+            "AA:BB:CC:DD:EE:01" to SavedScaleTarget(
+                address = "AA:BB:CC:DD:EE:01",
+                advertisedName = "CULT_PRO_01",
+                tier = ScaleTier.CULT_PRO_8E,
+            ),
+        )
+
+        val rpaMatch = controller.findPassiveTargetMatch(
+            address = "6E:99:12:34:56:78",
+            name = "CULT_PRO_01",
+            serviceUuids = listOf(CultBleConstants.SERVICE_SCALE),
+            passiveTargets = savedTargets,
+        )
+        assertThat(rpaMatch?.address).isEqualTo("AA:BB:CC:DD:EE:01")
+
+        val unrelated = controller.findPassiveTargetMatch(
+            address = "6E:99:12:34:56:79",
+            name = "Headphones",
+            serviceUuids = listOf(CultBleConstants.SERVICE_BATTERY),
+            passiveTargets = savedTargets,
+        )
+        assertThat(unrelated).isNull()
     }
 }

@@ -2,13 +2,17 @@ package org.opencult.scale.core.ble
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothGattCharacteristic
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanFilter
 import android.bluetooth.le.ScanResult
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
+import android.os.ParcelUuid
 import androidx.core.content.ContextCompat
 import com.welie.blessed.BluetoothCentralManager
 import com.welie.blessed.BluetoothCentralManagerCallback
@@ -21,9 +25,9 @@ import com.welie.blessed.WriteType
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.android.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +40,8 @@ import org.opencult.scale.core.bia.UserAnthropometry
 import java.time.Instant
 import java.time.ZoneId
 import java.util.UUID
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -62,11 +68,26 @@ data class BleHardwareUiState(
     val session: ScaleSessionSnapshot = ScaleSessionSnapshot(),
 )
 
+private enum class HandshakeProtocol {
+    ONEBYONE_FFF0,
+    CHIPSEA_CA,
+    RUNSTAR_FFB0,
+}
+
+private data class PendingHandshake(
+    val protocol: HandshakeProtocol,
+    val expectedNotifyCount: Int,
+    var confirmedNotifyCount: Int = 0,
+    var executed: Boolean = false,
+    var fallbackJob: Job? = null,
+)
+
 /**
- * Coordinates `blessed-kotlin` GATT scanning, `0xFFF0`/`0xFFF1`/`0xFFF4` handshake,
- * raw frame recording, foreground lifecycle-gated passive reconnect to known Cult MACs,
- * and `ScaleSessionStateMachine` lifecycle (`1200 ms` 0xDF grace deadline for INV-01)
- * on a dedicated BLE looper thread.
+ * Coordinates `blessed-kotlin` GATT scanning, CCCD-gated initialization handshakes
+ * (`0xFFF0`/`0xFFF1`/`0xFFF4` OneByone/Cult Pro, `0xFFF1`/`0xFFF2` Chipsea `0xCA`,
+ * `0xFFB0` Runstar), filtered scan rate-limiting (max 5 scans / 30s), RPA-resilient
+ * foreground passive auto-reconnect, and [ScaleSessionStateMachine] strictly on
+ * a single `OpenCultBleThread` looper.
  */
 @Singleton
 class CultBleController @Inject constructor(
@@ -89,6 +110,7 @@ class CultBleController @Inject constructor(
         start()
     }
     private val bleHandler = Handler(bleThread.looper)
+    private val bleDispatcher = bleHandler.asCoroutineDispatcher("OpenCultBle")
     private val coroutineErrorHandler = CoroutineExceptionHandler { _, throwable ->
         _state.update {
             it.copy(
@@ -100,7 +122,7 @@ class CultBleController @Inject constructor(
             )
         }
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + coroutineErrorHandler)
+    private val scope = CoroutineScope(SupervisorJob() + bleDispatcher + coroutineErrorHandler)
 
     private var centralManager: BluetoothCentralManager? = null
     private var activePeripheral: BluetoothPeripheral? = null
@@ -108,16 +130,38 @@ class CultBleController @Inject constructor(
     private var activeAnthropometry: UserAnthropometry? = null
     private var settleTimeoutJob: Job? = null
     private var dfGraceJob: Job? = null
+    private var deferredScanJob: Job? = null
+
+    private var passiveDesired: Boolean = false
+    private var cachedSavedTargets: List<SavedScaleTarget> = emptyList()
     private var passiveReconnectTargetMacs: Map<String, SavedScaleTarget> = emptyMap()
     private var passiveAnthropometryProvider: (suspend () -> UserAnthropometry)? = null
+
+    private val scanStartTimestampsMs = ArrayDeque<Long>()
+    private val pendingHandshakes = HashMap<String, PendingHandshake>()
+    private val retriedServiceCacheAddresses = HashSet<String>()
     private val runstarOutgoingSeq = AtomicInteger(0)
-    private val cacheLock = Any()
 
     private val _state = MutableStateFlow(BleHardwareUiState())
     val state: StateFlow<BleHardwareUiState> = _state.asStateFlow()
 
     private val discoveredMap = LinkedHashMap<String, DiscoveredScaleDevice>()
     private val peripheralCache = HashMap<String, BluetoothPeripheral>()
+
+    private inline fun onBleThread(crossinline block: () -> Unit) {
+        if (Looper.myLooper() == bleThread.looper) {
+            block()
+        } else {
+            bleHandler.post { block() }
+        }
+    }
+
+    internal fun flushBleLooperForTest(timeoutMs: Long = 2_000L): Boolean {
+        if (Looper.myLooper() == bleThread.looper) return true
+        val latch = CountDownLatch(1)
+        bleHandler.post { latch.countDown() }
+        return latch.await(timeoutMs, TimeUnit.MILLISECONDS)
+    }
 
     private fun hasBlePermissions(): Boolean {
         val scanGranted = ContextCompat.checkSelfPermission(
@@ -132,9 +176,7 @@ class CultBleController @Inject constructor(
     }
 
     private fun readAdapterEnabledSafely(): Boolean =
-        centralManager?.let { mgr ->
-            runCatching { mgr.isBluetoothEnabled }.getOrDefault(false)
-        } ?: runCatching {
+        runCatching {
             val btManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
             btManager?.adapter?.isEnabled == true
         }.getOrDefault(false)
@@ -148,7 +190,7 @@ class CultBleController @Inject constructor(
     @SuppressLint("MissingPermission")
     fun startScan(targetAnthropometry: UserAnthropometry, preferredTier: ScaleTier = ScaleTier.CULT_PRO_8E) {
         refreshPermissionAndAdapterState()
-        if (!_state.value.hasPermissions) {
+        if (!hasBlePermissions()) {
             _state.update {
                 it.copy(
                     isScanning = false,
@@ -160,6 +202,16 @@ class CultBleController @Inject constructor(
             }
             return
         }
+        onBleThread {
+            startScanOnBleLooper(targetAnthropometry, preferredTier)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun startScanOnBleLooper(
+        targetAnthropometry: UserAnthropometry,
+        preferredTier: ScaleTier,
+    ) {
         val mgr = ensureCentralManager() ?: return
         val btOn = runCatching { mgr.isBluetoothEnabled }.getOrDefault(false)
         if (!btOn) {
@@ -176,9 +228,7 @@ class CultBleController @Inject constructor(
             return
         }
         passiveReconnectTargetMacs = emptyMap()
-        synchronized(cacheLock) {
-            discoveredMap.clear()
-        }
+        discoveredMap.clear()
         activeAnthropometry = targetAnthropometry
         stateMachine = ScaleSessionStateMachine(targetAnthropometry, preferredTier)
         _state.update {
@@ -190,24 +240,12 @@ class CultBleController @Inject constructor(
                 session = ScaleSessionSnapshot(phase = WeighInPhase.SCANNING, detectedTier = preferredTier),
             )
         }
-        runCatching {
-            mgr.scanForPeripherals()
-        }.onFailure { err ->
-            _state.update {
-                it.copy(
-                    isScanning = false,
-                    session = it.session.copy(
-                        phase = WeighInPhase.ERROR,
-                        errorMessage = "Could not start BLE scan: ${err.message ?: err.javaClass.simpleName}",
-                    ),
-                )
-            }
-        }
+        scheduleOrStartScan(mgr, filters = null, passive = false)
     }
 
     /**
-     * Starts passive foreground-lifecycle-gated scanning for known saved Cult MACs (`INV-20`).
-     * Automatically connects when any saved Cult scale wakes up when the user steps onto it.
+     * Arms foreground-lifecycle-gated passive scanning using OS ScanFilters + RPA fallback
+     * so saved Cult scales auto-connect the instant the user steps on from any tab.
      */
     @SuppressLint("MissingPermission")
     fun startPassiveAutoReconnect(
@@ -215,35 +253,118 @@ class CultBleController @Inject constructor(
         anthropometryProvider: suspend () -> UserAnthropometry,
     ) {
         if (savedTargets.isEmpty()) return
-        val phase = _state.value.session.phase
-        if (phase != WeighInPhase.IDLE && phase != WeighInPhase.ERROR) return
         refreshPermissionAndAdapterState()
         if (!_state.value.hasPermissions || !_state.value.isBluetoothEnabled) return
-        val mgr = ensureCentralManager() ?: return
+        onBleThread {
+            cachedSavedTargets = savedTargets
+            passiveAnthropometryProvider = anthropometryProvider
+            passiveDesired = true
+            armPassiveIfIdleOnBleLooper()
+        }
+    }
 
-        passiveReconnectTargetMacs = savedTargets.associateBy { it.address.uppercase() }
-        passiveAnthropometryProvider = anthropometryProvider
+    @SuppressLint("MissingPermission")
+    private fun armPassiveIfIdleOnBleLooper() {
+        if (!passiveDesired || cachedSavedTargets.isEmpty()) return
+        val phase = _state.value.session.phase
+        if (phase != WeighInPhase.IDLE && phase != WeighInPhase.ERROR) return
+        if (!hasBlePermissions()) return
+        val mgr = ensureCentralManager() ?: return
+        if (!runCatching { mgr.isBluetoothEnabled }.getOrDefault(false)) return
+
+        passiveReconnectTargetMacs = cachedSavedTargets.associateBy { it.address.uppercase() }
         _state.update { it.copy(isScanning = true, isPassiveAutoConnecting = true) }
+        val filters = buildPassiveScanFilters(cachedSavedTargets)
+        scheduleOrStartScan(mgr, filters = filters, passive = true)
+    }
+
+    private fun buildPassiveScanFilters(savedTargets: List<SavedScaleTarget>): List<ScanFilter> {
+        val filters = ArrayList<ScanFilter>()
+        CultBleConstants.SUPPORTED_SCALE_SERVICE_UUIDS.forEach { uuid ->
+            filters.add(
+                ScanFilter.Builder()
+                    .setServiceUuid(ParcelUuid(uuid))
+                    .build(),
+            )
+        }
+        savedTargets.forEach { target ->
+            val addrUpper = target.address.uppercase()
+            if (BluetoothAdapter.checkBluetoothAddress(addrUpper)) {
+                filters.add(
+                    ScanFilter.Builder()
+                        .setDeviceAddress(addrUpper)
+                        .build(),
+                )
+            }
+        }
+        return filters
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun scheduleOrStartScan(
+        mgr: BluetoothCentralManager,
+        filters: List<ScanFilter>?,
+        passive: Boolean,
+    ) {
+        deferredScanJob?.cancel()
+        val now = System.currentTimeMillis()
+        while (scanStartTimestampsMs.isNotEmpty() && now - scanStartTimestampsMs.first() >= CultBleConstants.BLE_SCAN_WINDOW_MS) {
+            scanStartTimestampsMs.removeFirst()
+        }
+        if (scanStartTimestampsMs.size >= CultBleConstants.BLE_MAX_SCANS_PER_WINDOW) {
+            val oldest = scanStartTimestampsMs.first()
+            val waitMs = ((oldest + CultBleConstants.BLE_SCAN_WINDOW_MS) - now + 60L).coerceAtLeast(100L)
+            deferredScanJob = scope.launch {
+                delay(waitMs)
+                scheduleOrStartScan(mgr, filters, passive)
+            }
+            return
+        }
+        scanStartTimestampsMs.addLast(now)
         runCatching {
-            mgr.scanForPeripherals()
-        }.onFailure {
-            _state.update { st -> st.copy(isScanning = false, isPassiveAutoConnecting = false) }
+            mgr.stopScan()
+            if (!filters.isNullOrEmpty()) {
+                mgr.scanForPeripheralsUsingFilters(filters)
+            } else {
+                mgr.scanForPeripherals()
+            }
+        }.onFailure { err ->
+            if (passive) {
+                _state.update { st -> st.copy(isScanning = false, isPassiveAutoConnecting = false) }
+            } else {
+                _state.update {
+                    it.copy(
+                        isScanning = false,
+                        session = it.session.copy(
+                            phase = WeighInPhase.ERROR,
+                            errorMessage = "Could not start BLE scan: ${err.message ?: err.javaClass.simpleName}",
+                        ),
+                    )
+                }
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
     fun stopPassiveAutoReconnect() {
-        passiveReconnectTargetMacs = emptyMap()
-        if (_state.value.isPassiveAutoConnecting) {
-            runCatching { centralManager?.stopScan() }
-            _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false) }
+        onBleThread {
+            passiveDesired = false
+            passiveReconnectTargetMacs = emptyMap()
+            deferredScanJob?.cancel()
+            if (_state.value.isPassiveAutoConnecting) {
+                runCatching { centralManager?.stopScan() }
+                _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false) }
+            }
         }
     }
 
     @SuppressLint("MissingPermission")
     fun stopScan() {
-        runCatching { centralManager?.stopScan() }
-        _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false) }
+        onBleThread {
+            deferredScanJob?.cancel()
+            runCatching { centralManager?.stopScan() }
+            _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false) }
+        }
     }
 
     @SuppressLint("MissingPermission")
@@ -264,7 +385,18 @@ class CultBleController @Inject constructor(
             }
             return
         }
-        val peripheral = synchronized(cacheLock) { peripheralCache[address] } ?: return
+        onBleThread {
+            connectToDeviceOnBleLooper(address, anthropometry, tier)
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun connectToDeviceOnBleLooper(
+        address: String,
+        anthropometry: UserAnthropometry,
+        tier: ScaleTier,
+    ) {
+        val peripheral = peripheralCache[address] ?: return
         val mgr = ensureCentralManager() ?: return
         if (!runCatching { mgr.isBluetoothEnabled }.getOrDefault(false)) {
             _state.update {
@@ -279,16 +411,24 @@ class CultBleController @Inject constructor(
             }
             return
         }
-        stopScan()
+        deferredScanJob?.cancel()
+        runCatching { mgr.stopScan() }
         dfGraceJob?.cancel()
         settleTimeoutJob?.cancel()
         activeAnthropometry = anthropometry
         val resolvedName = safePeripheralName(peripheral)
-            ?: synchronized(cacheLock) { discoveredMap[address]?.name }
+            ?: discoveredMap[address]?.name
             ?: "Cult Scale"
         val sm = ScaleSessionStateMachine(anthropometry, tier).also { stateMachine = it }
         val snap = sm.markConnecting(resolvedName, address)
-        _state.update { it.copy(session = snap) }
+        _state.update {
+            it.copy(
+                isScanning = false,
+                isPassiveAutoConnecting = false,
+                session = snap,
+            )
+        }
+        retriedServiceCacheAddresses.remove(address.uppercase())
         runCatching {
             mgr.connect(peripheral, peripheralCallback)
         }.onFailure { err ->
@@ -304,16 +444,18 @@ class CultBleController @Inject constructor(
     }
 
     fun confirmFeetOnlyReading() {
-        val sm = stateMachine ?: return
-        settleTimeoutJob?.cancel()
-        dfGraceJob?.cancel()
-        val snap = sm.confirmFeetOnlyAfterTimeout()
-        _state.update { it.copy(session = snap) }
+        onBleThread {
+            val sm = stateMachine ?: return@onBleThread
+            settleTimeoutJob?.cancel()
+            dfGraceJob?.cancel()
+            val snap = sm.confirmFeetOnlyAfterTimeout()
+            _state.update { it.copy(session = snap) }
+        }
     }
 
     /**
      * Replays an exact captured BLE packet sequence deterministically (usable ONLY from the
-     * debug/live-inspector harness when no physical scale is on hand — never mislabeled hardware).
+     * debug/live-inspector harness when no physical scale is on hand).
      */
     fun replayFixtureSequence(
         anthropometry: UserAnthropometry,
@@ -322,38 +464,68 @@ class CultBleController @Inject constructor(
         deviceMac: String,
         frames: List<Pair<String, ByteArray>>,
     ) {
-        stopScan()
-        dfGraceJob?.cancel()
-        settleTimeoutJob?.cancel()
-        val sm = ScaleSessionStateMachine(anthropometry, tier).also { stateMachine = it }
-        sm.markConnecting(deviceName, deviceMac)
-        sm.markConnected()
-        sm.onBatteryRead(86)
-        scope.launch {
-            var latest = sm.current()
-            _state.update { it.copy(session = latest) }
-            frames.forEach { (charUuid, bytes) ->
-                delay(180L)
-                latest = sm.onRawPacket(charUuid, bytes)
-                _state.update { it.copy(session = latest) }
+        onBleThread {
+            deferredScanJob?.cancel()
+            runCatching { centralManager?.stopScan() }
+            dfGraceJob?.cancel()
+            settleTimeoutJob?.cancel()
+            val sm = ScaleSessionStateMachine(anthropometry, tier).also { stateMachine = it }
+            sm.markConnecting(deviceName, deviceMac)
+            sm.markConnected()
+            sm.onBatteryRead(86)
+            scope.launch {
+                var latest = sm.current()
+                _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false, session = latest) }
+                frames.forEach { (charUuid, bytes) ->
+                    delay(180L)
+                    latest = sm.onRawPacket(charUuid, bytes)
+                    _state.update { it.copy(session = latest) }
+                }
+                if (sm.has8EImpedanceReadyAndAwaitingDf()) {
+                    delay(CultBleConstants.DF_GRACE_DEADLINE_MS)
+                    _state.update { it.copy(session = sm.complete8EOnGraceDeadline()) }
+                }
             }
-            if (sm.has8EImpedanceReadyAndAwaitingDf()) {
-                delay(CultBleConstants.DF_GRACE_DEADLINE_MS)
-                _state.update { it.copy(session = sm.complete8EOnGraceDeadline()) }
+        }
+    }
+
+    /**
+     * Transitions the completed or closed weigh-in session cleanly back to [WeighInPhase.IDLE]
+     * and re-arms passive scale monitoring without losing the saved MAC target list.
+     */
+    @SuppressLint("MissingPermission")
+    fun clearCompletedSessionForIdle() {
+        onBleThread {
+            settleTimeoutJob?.cancel()
+            dfGraceJob?.cancel()
+            activePeripheral?.let { p ->
+                clearHandshake(p.address)
+                runCatching { centralManager?.cancelConnection(p) }
             }
+            activePeripheral = null
+            stateMachine = null
+            _state.update { it.copy(session = ScaleSessionSnapshot()) }
+            armPassiveIfIdleOnBleLooper()
         }
     }
 
     @SuppressLint("MissingPermission")
     fun disconnectAndReset() {
-        settleTimeoutJob?.cancel()
-        dfGraceJob?.cancel()
-        passiveReconnectTargetMacs = emptyMap()
-        runCatching { stopScan() }
-        activePeripheral?.let { runCatching { centralManager?.cancelConnection(it) } }
-        activePeripheral = null
-        stateMachine = null
-        _state.update { it.copy(session = ScaleSessionSnapshot()) }
+        onBleThread {
+            settleTimeoutJob?.cancel()
+            dfGraceJob?.cancel()
+            deferredScanJob?.cancel()
+            passiveDesired = false
+            passiveReconnectTargetMacs = emptyMap()
+            runCatching { centralManager?.stopScan() }
+            activePeripheral?.let { p ->
+                clearHandshake(p.address)
+                runCatching { centralManager?.cancelConnection(p) }
+            }
+            activePeripheral = null
+            stateMachine = null
+            _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false, session = ScaleSessionSnapshot()) }
+        }
     }
 
     private fun safePeripheralName(
@@ -409,37 +581,55 @@ class CultBleController @Inject constructor(
         )
     }
 
-    private val centralCallback = object : BluetoothCentralManagerCallback() {
+    internal fun findPassiveTargetMatch(
+        address: String,
+        name: String?,
+        serviceUuids: List<UUID>,
+        passiveTargets: Map<String, SavedScaleTarget>,
+    ): SavedScaleTarget? {
+        if (passiveTargets.isEmpty()) return null
+        passiveTargets[address.uppercase()]?.let { return it }
+        return passiveTargets.values.firstOrNull { saved ->
+            val nameMatches = name != null && name.equals(saved.advertisedName, ignoreCase = true)
+            val serviceSupportedName = CultBleConstants.isSupportedDeviceName(name) &&
+                CultBleConstants.isSupportedScaleService(serviceUuids)
+            nameMatches || serviceSupportedName
+        }
+    }
+
+    private val centralCallback: BluetoothCentralManagerCallback = object : BluetoothCentralManagerCallback() {
         override fun onDiscovered(peripheral: BluetoothPeripheral, scanResult: ScanResult) {
             val name = safePeripheralName(peripheral, scanResult)
             val serviceUuids = runCatching {
                 scanResult.scanRecord?.serviceUuids?.map { it.uuid }.orEmpty()
             }.getOrDefault(emptyList())
-            val addrUpper = peripheral.address.uppercase()
-            val savedTarget = passiveReconnectTargetMacs[addrUpper]
+            val matchedTarget = findPassiveTargetMatch(
+                address = peripheral.address,
+                name = name,
+                serviceUuids = serviceUuids,
+                passiveTargets = passiveReconnectTargetMacs,
+            )
             val device = evaluateDiscoveredScale(
                 name = name,
                 serviceUuids = serviceUuids,
                 address = peripheral.address,
                 rssi = scanResult.rssi,
-                savedTarget = savedTarget,
+                savedTarget = matchedTarget,
             ) ?: return
 
-            val devicesSnapshot = synchronized(cacheLock) {
-                peripheralCache[peripheral.address] = peripheral
-                val existing = discoveredMap[peripheral.address]
-                val finalName = if (name != null) name else existing?.name ?: device.name
-                discoveredMap[peripheral.address] = device.copy(name = finalName)
-                discoveredMap.values.toList()
-            }
+            peripheralCache[peripheral.address] = peripheral
+            val existing = discoveredMap[peripheral.address]
+            val finalName = name ?: existing?.name ?: device.name
+            discoveredMap[peripheral.address] = device.copy(name = finalName)
+            val devicesSnapshot = discoveredMap.values.toList()
             _state.update { it.copy(discoveredDevices = devicesSnapshot) }
 
-            if (savedTarget != null && _state.value.isPassiveAutoConnecting) {
+            if (matchedTarget != null && _state.value.isPassiveAutoConnecting) {
                 passiveReconnectTargetMacs = emptyMap()
                 val provider = passiveAnthropometryProvider ?: return
                 scope.launch {
                     val anthro = provider()
-                    connectToDevice(peripheral.address, anthro, device.suggestedTier)
+                    connectToDeviceOnBleLooper(peripheral.address, anthro, matchedTarget.tier)
                 }
             }
         }
@@ -452,6 +642,7 @@ class CultBleController @Inject constructor(
         }
 
         override fun onConnectionFailed(peripheral: BluetoothPeripheral, status: HciStatus) {
+            clearHandshake(peripheral.address)
             _state.update {
                 it.copy(
                     session = it.session.copy(
@@ -463,10 +654,12 @@ class CultBleController @Inject constructor(
         }
 
         override fun onDisconnected(peripheral: BluetoothPeripheral, status: HciStatus) {
+            clearHandshake(peripheral.address)
             activePeripheral = null
             settleTimeoutJob?.cancel()
             dfGraceJob?.cancel()
-            stateMachine?.let { sm ->
+            val sm = stateMachine
+            if (sm != null) {
                 val cur = sm.current()
                 if (cur.completedReport == null && cur.liveWeightKg != null) {
                     val finalized = if (sm.has8EImpedanceReadyAndAwaitingDf()) {
@@ -475,22 +668,38 @@ class CultBleController @Inject constructor(
                         sm.confirmFeetOnlyAfterTimeout()
                     }
                     _state.update { it.copy(session = finalized) }
+                    return
+                }
+                if (cur.completedReport != null) {
+                    return
                 }
             }
+            stateMachine = null
+            _state.update { it.copy(session = ScaleSessionSnapshot()) }
+            armPassiveIfIdleOnBleLooper()
         }
 
         override fun onScanFailed(scanFailure: ScanFailure) {
-            _state.update {
-                it.copy(
-                    isScanning = false,
-                    isPassiveAutoConnecting = false,
-                    session = it.session.copy(
-                        phase = WeighInPhase.ERROR,
-                        errorMessage = "BLE scan failed (${scanFailure.name})",
-                    ),
-                )
+            if (_state.value.isPassiveAutoConnecting) {
+                _state.update { it.copy(isScanning = false, isPassiveAutoConnecting = false) }
+            } else {
+                _state.update {
+                    it.copy(
+                        isScanning = false,
+                        isPassiveAutoConnecting = false,
+                        session = it.session.copy(
+                            phase = WeighInPhase.ERROR,
+                            errorMessage = "BLE scan failed (${scanFailure.name})",
+                        ),
+                    )
+                }
             }
         }
+    }
+
+    private fun clearHandshake(address: String) {
+        val removed = pendingHandshakes.remove(address.uppercase())
+        removed?.fallbackJob?.cancel()
     }
 
     private fun resolveWriteType(characteristic: BluetoothGattCharacteristic?): WriteType {
@@ -504,91 +713,79 @@ class CultBleController @Inject constructor(
         }
     }
 
-    private val peripheralCallback = object : BluetoothPeripheralCallback() {
+    private fun hasNotifyOrIndicate(ch: BluetoothGattCharacteristic): Boolean =
+        (ch.properties and (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0
+
+    private val peripheralCallback: BluetoothPeripheralCallback = object : BluetoothPeripheralCallback() {
+        @SuppressLint("MissingPermission")
         override fun onServicesDiscovered(peripheral: BluetoothPeripheral) {
             runCatching {
+                val addrKey = peripheral.address.uppercase()
                 val services = runCatching { peripheral.services }.getOrDefault(emptyList())
+                if (services.isEmpty() && retriedServiceCacheAddresses.add(addrKey)) {
+                    peripheral.clearServicesCache()
+                    scope.launch {
+                        delay(200L)
+                        centralManager?.connect(peripheral, this@CultBleController.peripheralCallback)
+                    }
+                    return
+                }
+
                 val fff0Service = services.firstOrNull { it.uuid == CultBleConstants.SERVICE_SCALE }
                 val ffb0Service = services.firstOrNull { it.uuid == CultBleConstants.SERVICE_RUNSTAR_FFB0 }
+                val devName = safePeripheralName(peripheral)
 
                 if (fff0Service != null) {
-                    val notifyChar = peripheral.getCharacteristic(
-                        CultBleConstants.SERVICE_SCALE,
-                        CultBleConstants.CHAR_NOTIFY,
-                    )
-                    if (notifyChar != null) {
-                        peripheral.observe(notifyChar, true) { bytes ->
+                    val fff4Notify = peripheral.getCharacteristic(CultBleConstants.SERVICE_SCALE, CultBleConstants.CHAR_NOTIFY)
+                    val fff1Char = peripheral.getCharacteristic(CultBleConstants.SERVICE_SCALE, CultBleConstants.CHAR_WRITE)
+                    val fff2Fallback = peripheral.getCharacteristic(CultBleConstants.SERVICE_SCALE, CultBleConstants.CHAR_CHIPSEA_TX)
+                    val isChipsea = CultBleConstants.isChipseaDeviceName(devName) ||
+                        ((fff4Notify == null || !hasNotifyOrIndicate(fff4Notify)) && fff1Char != null && hasNotifyOrIndicate(fff1Char))
+
+                    if (isChipsea && fff1Char != null) {
+                        scheduleHandshakeAfterCccd(peripheral, HandshakeProtocol.CHIPSEA_CA, expectedNotifyCount = 1)
+                        peripheral.observe(fff1Char, true) { bytes ->
+                            handleNotification(peripheral, CultBleConstants.CHAR_CHIPSEA_RX_SHORT, bytes)
+                        }
+                    } else if (fff4Notify != null) {
+                        val subscribeFff2 = fff2Fallback != null && hasNotifyOrIndicate(fff2Fallback)
+                        scheduleHandshakeAfterCccd(
+                            peripheral,
+                            HandshakeProtocol.ONEBYONE_FFF0,
+                            expectedNotifyCount = if (subscribeFff2) 2 else 1,
+                        )
+                        peripheral.observe(fff4Notify, true) { bytes ->
                             handleNotification(peripheral, CultBleConstants.CHAR_NOTIFY_SHORT, bytes)
                         }
-                    }
-
-                    val writeChar = peripheral.getCharacteristic(
-                        CultBleConstants.SERVICE_SCALE,
-                        CultBleConstants.CHAR_WRITE,
-                    )
-                    if (writeChar != null) {
-                        val writeType = resolveWriteType(writeChar)
-                        peripheral.writeCharacteristic(
-                            writeChar,
-                            CultBleConstants.buildModeSetupCommand(unitCode = CultBleConstants.UNIT_KG),
-                            writeType,
-                        )
-                        val zdt = Instant.now().atZone(ZoneId.systemDefault())
-                        peripheral.writeCharacteristic(
-                            writeChar,
-                            CultBleConstants.buildRtcSyncCommand(
-                                year = zdt.year,
-                                month = zdt.monthValue,
-                                day = zdt.dayOfMonth,
-                                hour = zdt.hour,
-                                minute = zdt.minute,
-                                second = zdt.second,
-                            ),
-                            writeType,
-                        )
-                        val tier = stateMachine?.current()?.detectedTier
-                        val devName = safePeripheralName(peripheral)
-                        if (tier == ScaleTier.CULT_BF01_4E || CultBleConstants.isOneByoneOrBf01DeviceName(devName)) {
-                            settleTimeoutJob?.cancel()
-                            settleTimeoutJob = scope.launch {
-                                delay(CultBleConstants.HANDSHAKE_SETTLE_DELAY_MS)
-                                runCatching {
-                                    peripheral.writeCharacteristic(
-                                        writeChar,
-                                        CultBleConstants.buildRequestHistoryCommand(),
-                                        writeType,
-                                    )
-                                }
+                        if (subscribeFff2 && fff2Fallback != null) {
+                            peripheral.observe(fff2Fallback, true) { bytes ->
+                                handleNotification(peripheral, CultBleConstants.CHAR_CHIPSEA_TX_SHORT, bytes)
                             }
                         }
                     }
-                }
-
-                if (ffb0Service != null) {
-                    peripheral.getCharacteristic(
-                        CultBleConstants.SERVICE_RUNSTAR_FFB0,
-                        CultBleConstants.CHAR_RUNSTAR_LIVE,
-                    )?.let { liveChar ->
-                        peripheral.observe(liveChar, true) { bytes ->
+                } else if (ffb0Service != null) {
+                    var count = 0
+                    val liveChar = peripheral.getCharacteristic(CultBleConstants.SERVICE_RUNSTAR_FFB0, CultBleConstants.CHAR_RUNSTAR_LIVE)
+                    val resultChar = peripheral.getCharacteristic(CultBleConstants.SERVICE_RUNSTAR_FFB0, CultBleConstants.CHAR_RUNSTAR_RESULT)
+                    if (liveChar != null) count++
+                    if (resultChar != null) count++
+                    if (count > 0) {
+                        scheduleHandshakeAfterCccd(peripheral, HandshakeProtocol.RUNSTAR_FFB0, expectedNotifyCount = count)
+                    }
+                    liveChar?.let { ch ->
+                        peripheral.observe(ch, true) { bytes ->
                             handleNotification(peripheral, CultBleConstants.CHAR_RUNSTAR_LIVE_SHORT, bytes)
                         }
                     }
-                    peripheral.getCharacteristic(
-                        CultBleConstants.SERVICE_RUNSTAR_FFB0,
-                        CultBleConstants.CHAR_RUNSTAR_RESULT,
-                    )?.let { resultChar ->
-                        peripheral.observe(resultChar, true) { bytes ->
+                    resultChar?.let { ch ->
+                        peripheral.observe(ch, true) { bytes ->
                             handleNotification(peripheral, CultBleConstants.CHAR_RUNSTAR_RESULT_SHORT, bytes)
                         }
                     }
-                }
-
-                if (fff0Service == null && ffb0Service == null) {
+                } else {
                     services.forEach { svc ->
                         svc.characteristics.orEmpty().forEach { ch ->
-                            val canNotify = (ch.properties and
-                                (BluetoothGattCharacteristic.PROPERTY_NOTIFY or BluetoothGattCharacteristic.PROPERTY_INDICATE)) != 0
-                            if (canNotify) {
+                            if (hasNotifyOrIndicate(ch)) {
                                 val shortUuid = ch.uuid.toString().take(8)
                                 runCatching {
                                     peripheral.observe(ch, true) { bytes ->
@@ -621,6 +818,129 @@ class CultBleController @Inject constructor(
                     )
                 }
             }
+        }
+
+        override fun onNotificationStateUpdate(
+            peripheral: BluetoothPeripheral,
+            characteristic: BluetoothGattCharacteristic,
+            status: GattStatus,
+        ) {
+            val plan = pendingHandshakes[peripheral.address.uppercase()] ?: return
+            if (status == GattStatus.SUCCESS) {
+                plan.confirmedNotifyCount += 1
+                if (plan.confirmedNotifyCount >= 1) {
+                    executePendingHandshakeOnce(peripheral)
+                }
+            }
+        }
+
+        private fun scheduleHandshakeAfterCccd(
+            peripheral: BluetoothPeripheral,
+            protocol: HandshakeProtocol,
+            expectedNotifyCount: Int,
+        ) {
+            val addrKey = peripheral.address.uppercase()
+            clearHandshake(addrKey)
+            val plan = PendingHandshake(
+                protocol = protocol,
+                expectedNotifyCount = expectedNotifyCount,
+            )
+            plan.fallbackJob = scope.launch {
+                delay(CultBleConstants.CCCD_INIT_FALLBACK_DELAY_MS)
+                executePendingHandshakeOnce(peripheral)
+            }
+            pendingHandshakes[addrKey] = plan
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun executePendingHandshakeOnce(peripheral: BluetoothPeripheral) {
+            val plan = pendingHandshakes[peripheral.address.uppercase()] ?: return
+            if (plan.executed) return
+            plan.executed = true
+            plan.fallbackJob?.cancel()
+            when (plan.protocol) {
+                HandshakeProtocol.ONEBYONE_FFF0 -> writeOneByoneInitCommands(peripheral)
+                HandshakeProtocol.CHIPSEA_CA -> writeChipseaInitCommand(peripheral)
+                HandshakeProtocol.RUNSTAR_FFB0 -> Unit
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun writeOneByoneInitCommands(peripheral: BluetoothPeripheral) {
+            val writeChar = peripheral.getCharacteristic(
+                CultBleConstants.SERVICE_SCALE,
+                CultBleConstants.CHAR_WRITE,
+            ) ?: return
+            val writeType = resolveWriteType(writeChar)
+            peripheral.writeCharacteristic(
+                writeChar,
+                CultBleConstants.buildModeSetupCommand(unitCode = CultBleConstants.UNIT_KG),
+                writeType,
+            )
+            val zdt = Instant.now().atZone(ZoneId.systemDefault())
+            peripheral.writeCharacteristic(
+                writeChar,
+                CultBleConstants.buildRtcSyncCommand(
+                    year = zdt.year,
+                    month = zdt.monthValue,
+                    day = zdt.dayOfMonth,
+                    hour = zdt.hour,
+                    minute = zdt.minute,
+                    second = zdt.second,
+                ),
+                writeType,
+            )
+            val tier = stateMachine?.current()?.detectedTier
+            val devName = safePeripheralName(peripheral)
+            val anthro = activeAnthropometry
+            if (anthro != null && (tier == ScaleTier.CULT_PRO_8E || devName?.contains("BODYPOD", ignoreCase = true) == true)) {
+                peripheral.writeCharacteristic(
+                    writeChar,
+                    CultBleConstants.buildLefuUserProfileCommand(
+                        isMale = anthro.sex == BiologicalSex.MALE,
+                        activityOrdinal = anthro.activityLevel.ordinal,
+                        heightCm = anthro.heightCm.toInt(),
+                        ageYears = anthro.ageYears,
+                    ),
+                    WriteType.WITH_RESPONSE,
+                )
+            }
+            if (tier == ScaleTier.CULT_BF01_4E || CultBleConstants.isOneByoneOrBf01DeviceName(devName)) {
+                settleTimeoutJob?.cancel()
+                settleTimeoutJob = scope.launch {
+                    delay(CultBleConstants.HANDSHAKE_SETTLE_DELAY_MS)
+                    runCatching {
+                        peripheral.writeCharacteristic(
+                            writeChar,
+                            CultBleConstants.buildRequestHistoryCommand(),
+                            writeType,
+                        )
+                    }
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun writeChipseaInitCommand(peripheral: BluetoothPeripheral) {
+            val txChar = peripheral.getCharacteristic(
+                CultBleConstants.SERVICE_SCALE,
+                CultBleConstants.CHAR_CHIPSEA_TX,
+            ) ?: return
+            val anthro = activeAnthropometry ?: return
+            val zdt = Instant.now().atZone(ZoneId.systemDefault())
+            val payload = CultBleConstants.buildChipseaUserSyncV10(
+                userId = 1,
+                isMale = anthro.sex == BiologicalSex.MALE,
+                ageYears = anthro.ageYears,
+                heightCm = anthro.heightCm.toInt(),
+                yearTwoDigits = zdt.year % 100,
+                month = zdt.monthValue,
+                day = zdt.dayOfMonth,
+                hour = zdt.hour,
+                minute = zdt.minute,
+                second = zdt.second,
+            )
+            peripheral.writeCharacteristic(txChar, payload, resolveWriteType(txChar))
         }
 
         private fun handleNotification(

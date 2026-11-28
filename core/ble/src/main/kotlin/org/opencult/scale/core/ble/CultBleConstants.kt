@@ -6,6 +6,8 @@ object CultBleConstants {
     val SERVICE_SCALE: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
     val CHAR_WRITE: UUID = UUID.fromString("0000fff1-0000-1000-8000-00805f9b34fb")
     val CHAR_NOTIFY: UUID = UUID.fromString("0000fff4-0000-1000-8000-00805f9b34fb")
+    val CHAR_CHIPSEA_RX: UUID = UUID.fromString("0000fff1-0000-1000-8000-00805f9b34fb")
+    val CHAR_CHIPSEA_TX: UUID = UUID.fromString("0000fff2-0000-1000-8000-00805f9b34fb")
 
     val SERVICE_RUNSTAR_FFB0: UUID = UUID.fromString("0000ffb0-0000-1000-8000-00805f9b34fb")
     val CHAR_RUNSTAR_WRITE: UUID = UUID.fromString("0000ffb1-0000-1000-8000-00805f9b34fb")
@@ -30,6 +32,8 @@ object CultBleConstants {
     const val SERVICE_SCALE_SHORT = "fff0"
     const val CHAR_WRITE_SHORT = "fff1"
     const val CHAR_NOTIFY_SHORT = "fff4"
+    const val CHAR_CHIPSEA_RX_SHORT = "fff1"
+    const val CHAR_CHIPSEA_TX_SHORT = "fff2"
     const val SERVICE_RUNSTAR_SHORT = "ffb0"
     const val CHAR_RUNSTAR_WRITE_SHORT = "ffb1"
     const val CHAR_RUNSTAR_LIVE_SHORT = "ffb2"
@@ -41,6 +45,11 @@ object CultBleConstants {
 
     const val HANDSHAKE_SETTLE_DELAY_MS = 3000L
     const val DF_GRACE_DEADLINE_MS = 1200L
+    const val CCCD_INIT_FALLBACK_DELAY_MS = 350L
+    const val BLE_SCAN_WINDOW_MS = 30_000L
+    const val BLE_MAX_SCANS_PER_WINDOW = 5
+    const val CS_BF01_IMPEDANCE_TOLERANCE_OHM = 3.0
+    const val CS_BF01_MIN_CONSISTENT_IMPEDANCE_FRAMES = 2
     const val EXPECTED_8E_DF_FRAMES = 4
     const val WEIGHT_LOCK_FRAMES = 3
     const val HR_LOCK_FRAMES = 3
@@ -52,6 +61,7 @@ object CultBleConstants {
             upper.contains("BODYPOD") ||
             upper.startsWith("1BYONE") ||
             upper.contains("HEALTH SCALE") ||
+            upper.contains("CHIPSEA") ||
             upper.startsWith("RUNSTAR") ||
             upper.contains("FG2202") ||
             upper.contains("YUNMAI") ||
@@ -62,6 +72,9 @@ object CultBleConstants {
             upper.contains("HOFFEN")
     }
 
+    fun isChipseaDeviceName(name: String?): Boolean =
+        name?.contains("CHIPSEA", ignoreCase = true) == true
+
     fun isSupportedScaleService(serviceUuids: Collection<UUID>): Boolean =
         serviceUuids.any { it in SUPPORTED_SCALE_SERVICE_UUIDS }
 
@@ -69,7 +82,8 @@ object CultBleConstants {
         name: String?,
         serviceUuids: Collection<UUID>,
     ): org.opencult.scale.core.bia.ScaleTier = when {
-        isOneByoneOrBf01DeviceName(name) -> org.opencult.scale.core.bia.ScaleTier.CULT_BF01_4E
+        isOneByoneOrBf01DeviceName(name) || isChipseaDeviceName(name) ->
+            org.opencult.scale.core.bia.ScaleTier.CULT_BF01_4E
         SERVICE_RUNSTAR_FFB0 in serviceUuids && name.orEmpty().contains("FG2202", ignoreCase = true) ->
             org.opencult.scale.core.bia.ScaleTier.CULT_BF01_4E
         else -> org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E
@@ -131,6 +145,43 @@ object CultBleConstants {
         return sum and 0x1F
     }
 
+    /** Chipsea v1.0 20-byte user & RTC sync command (adapted from openScale GPL-3.0 `ChipseaBleLib`). */
+    fun buildChipseaUserSyncV10(
+        userId: Int,
+        isMale: Boolean,
+        ageYears: Int,
+        heightCm: Int,
+        yearTwoDigits: Int,
+        month: Int,
+        day: Int,
+        hour: Int,
+        minute: Int,
+        second: Int,
+    ): ByteArray {
+        val frame = ByteArray(20)
+        frame[0] = 0xCA.toByte()
+        frame[1] = 0x10
+        frame[2] = 14
+        frame[3] = 1
+        frame[4] = (yearTwoDigits % 100).toByte()
+        frame[5] = month.coerceIn(1, 12).toByte()
+        frame[6] = day.coerceIn(1, 31).toByte()
+        frame[7] = hour.coerceIn(0, 23).toByte()
+        frame[8] = minute.coerceIn(0, 59).toByte()
+        frame[9] = second.coerceIn(0, 59).toByte()
+        frame[10] = (userId ushr 24).toByte()
+        frame[11] = (userId ushr 16).toByte()
+        frame[12] = (userId ushr 8).toByte()
+        frame[13] = userId.toByte()
+        frame[14] = if (isMale) 1 else 0
+        frame[15] = ageYears.coerceIn(1, 120).toByte()
+        frame[16] = heightCm.coerceIn(50, 250).toByte()
+        var xor = 0
+        for (i in 1..16) xor = xor xor (frame[i].toInt() and 0xFF)
+        frame[17] = (xor and 0xFF).toByte()
+        return frame
+    }
+
     /** Mode setup packet `FD 37 <unit> <group> 00..00 <xor>`, XOR computed dynamically across bytes 0..9. */
     fun buildModeSetupCommand(unitCode: Int = UNIT_KG, group: Int = 0x01): ByteArray {
         val payload = byteArrayOf(
@@ -151,6 +202,36 @@ object CultBleConstants {
 
     fun buildModeSetupCommand(unitKg: Boolean): ByteArray =
         buildModeSetupCommand(unitCode = if (unitKg) UNIT_KG else UNIT_LB)
+
+    /** Lefu / BodyPod2 user profile frame `FE 01 <sex> <activity> <heightCm> <age> 01 <xor(1..6)>` (openScale GPL-3.0). */
+    fun buildLefuUserProfileCommand(
+        isMale: Boolean,
+        activityOrdinal: Int,
+        heightCm: Int,
+        ageYears: Int,
+    ): ByteArray {
+        val activity = when (activityOrdinal) {
+            0, 1 -> 0
+            2 -> 1
+            else -> 2
+        }
+        val frame = byteArrayOf(
+            0xFE.toByte(),
+            0x01,
+            (if (isMale) 1 else 0).toByte(),
+            activity.toByte(),
+            heightCm.coerceIn(50, 250).toByte(),
+            ageYears.coerceIn(1, 120).toByte(),
+            0x01,
+            0x00,
+        )
+        var acc = 0
+        for (i in 1 until 7) {
+            acc = acc xor (frame[i].toInt() and 0xFF)
+        }
+        frame[7] = (acc and 0xFF).toByte()
+        return frame
+    }
 
     /** History query command `F2 00`. */
     fun buildRequestHistoryCommand(): ByteArray = byteArrayOf(0xF2.toByte(), 0x00)

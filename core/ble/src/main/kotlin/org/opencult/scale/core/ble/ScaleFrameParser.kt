@@ -110,6 +110,20 @@ sealed interface ParsedScaleFrame {
         }
     }
 
+    data class ChipseaMeasurementFrame(
+        val weightKg: Double,
+        val locked: Boolean,
+        val bodyFatPct: Double? = null,
+        val waterPct: Double? = null,
+        val musclePct: Double? = null,
+        val bmrKcal: Int? = null,
+        val visceralFat: Double? = null,
+        val boneKg: Double? = null,
+        val historyIsoTimestamp: String? = null,
+        override val checksumValid: Boolean = true,
+        override val packetTypeHex: String = "0xCA",
+    ) : ParsedScaleFrame
+
     data class UnknownFrame(
         override val packetTypeHex: String,
         val payloadHex: String,
@@ -139,6 +153,7 @@ object ScaleFrameParser {
             0xCF -> parse0xCf(bytes, expectedTier, deviceName)
             0xBE -> parse0xBe(bytes)
             0xDF -> parse0xDf(bytes)
+            0xCA -> parseChipsea0xCaStateless(bytes)
             else -> ParsedScaleFrame.UnknownFrame(
                 packetTypeHex = String.format(Locale.US, "0x%02X", opcode),
                 payloadHex = bytes.toHexLower(),
@@ -146,6 +161,13 @@ object ScaleFrameParser {
             )
         }
     }
+
+    fun parseChipsea0xCaStateless(bytes: ByteArray): ParsedScaleFrame =
+        ChipseaFrameAssembler().feed(bytes) ?: ParsedScaleFrame.UnknownFrame(
+            packetTypeHex = "0xCA",
+            payloadHex = bytes.toHexLower(),
+            checksumValid = true,
+        )
 
     /**
      * Parses `0xFFB0` (`0xFFB2`/`0xFFB3`) 20-byte Runstar / Icomon scale frames
@@ -348,8 +370,11 @@ object ScaleFrameParser {
             val hi = bytes[3 + idx * 2].toInt() and 0xFF
             (hi shl 8) or lo
         }
-        val factor = 0.1
-        val scaled = rawChannels.map { it / 10.0 }
+        // Auto-calibrate unit scale factor: BodyPod2 / Cult Pro 8E sends deci-ohms (limbs 1500..6500);
+        // some firmware revisions emit direct 1-ohm values (limbs 150..900).
+        val useDeciOhm = rawChannels.any { it > 1000 } || rawChannels.all { it == 0 }
+        val factor = if (useDeciOhm) 0.1 else 1.0
+        val scaled = rawChannels.map { if (useDeciOhm) it / 10.0 else it.toDouble() }
         return ParsedScaleFrame.DualFreqImpedancePacket(
             packetIndex = packetIndex,
             rawUint16Channels = rawChannels,

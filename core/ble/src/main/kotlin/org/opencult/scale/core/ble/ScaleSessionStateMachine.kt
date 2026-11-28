@@ -53,8 +53,10 @@ class ScaleSessionStateMachine(
     private var lastWeightKg: Double? = null
     private var sameWeightStreak = 0
     private var latestSingleFreqImp: Double? = null
+    private val csBf01ImpedanceCandidates = ArrayList<Double>()
     private var seqCounter = 0
     private var pendingRunstarPart1: ByteArray? = null
+    private val chipseaAssembler = ChipseaFrameAssembler()
 
     fun current(): ScaleSessionSnapshot = snapshot
 
@@ -83,7 +85,12 @@ class ScaleSessionStateMachine(
         bytes: ByteArray,
         timestampMs: Long = System.currentTimeMillis(),
     ): ScaleSessionSnapshot {
-        val parsed = ScaleFrameParser.parse(bytes, requestedTier, snapshot.deviceName, characteristicUuid)
+        val opcode = if (bytes.isNotEmpty()) bytes[0].toInt() and 0xFF else 0
+        val parsed: ParsedScaleFrame = if (opcode == 0xCA) {
+            chipseaAssembler.feed(bytes) ?: ParsedScaleFrame.UnknownFrame("0xCA", bytes.toHexLower(), true)
+        } else {
+            ScaleFrameParser.parse(bytes, requestedTier, snapshot.deviceName, characteristicUuid)
+        }
         val impedList = when (parsed) {
             is ParsedScaleFrame.DualFreqImpedancePacket -> parsed.scaledOhmChannels
             is ParsedScaleFrame.WeightFrame -> parsed.singleFreq50KhzOhm?.let { listOf(it) } ?: emptyList()
@@ -115,6 +122,7 @@ class ScaleSessionStateMachine(
             }
             is ParsedScaleFrame.RunstarDeviceInfoFrame -> Unit
             is ParsedScaleFrame.RunstarFinalFrame -> handleRunstarFinalFrame(parsed)
+            is ParsedScaleFrame.ChipseaMeasurementFrame -> handleChipseaFrame(parsed)
             is ParsedScaleFrame.UnknownFrame -> Unit
         }
         return snapshot
@@ -139,15 +147,28 @@ class ScaleSessionStateMachine(
             maybeComplete8ESession(forceAfterGrace = true)
             return snapshot
         }
-        finalizeFeetOnly(w, snapshot.heartRateBpm)
+        if (requestedTier == ScaleTier.CULT_BF01_4E) {
+            finalizeBf01OrFeetOnly(w, snapshot.heartRateBpm)
+        } else {
+            finalizeFeetOnly(w, snapshot.heartRateBpm)
+        }
         return snapshot
     }
 
     private fun handleWeightFrame(frame: ParsedScaleFrame.WeightFrame) {
         if (!frame.checksumValid || frame.weightKg < 2.0) return
 
-        if (frame.singleFreq50KhzOhm != null) {
-            latestSingleFreqImp = frame.singleFreq50KhzOhm
+        val imp = frame.singleFreq50KhzOhm
+        if (imp != null && !frame.isSettling) {
+            if (requestedTier == ScaleTier.CULT_BF01_4E) {
+                csBf01ImpedanceCandidates.add(imp)
+                val stableZ = stableConsistentImpedance(csBf01ImpedanceCandidates)
+                if (stableZ != null) {
+                    latestSingleFreqImp = stableZ
+                }
+            } else {
+                latestSingleFreqImp = imp
+            }
         }
 
         val prevW = lastWeightKg
@@ -166,22 +187,16 @@ class ScaleSessionStateMachine(
         )
 
         if (requestedTier == ScaleTier.CULT_BF01_4E) {
-            val readyByStreak = sameWeightStreak >= CultBleConstants.WEIGHT_LOCK_FRAMES
+            val weightSettled = sameWeightStreak >= CultBleConstants.WEIGHT_LOCK_FRAMES && !frame.isSettling
             val bodyFrameSettled = frame.isBf01Locked && !frame.isSettling
-            val locked = readyByStreak || (bodyFrameSettled && (frame.singleFreq50KhzOhm != null || updatedHr != null))
-            if (locked) {
-                val report = BodyMetricsEngine.calculate(
-                    anthropometry = anthropometry,
-                    requestedTier = ScaleTier.CULT_BF01_4E,
-                    weightKg = frame.weightKg,
-                    heartRateBpm = updatedHr,
-                    singleFreq50KhzOhm = latestSingleFreqImp,
-                )
-                snapshot = snapshot.copy(
-                    phase = WeighInPhase.LOCKED_COMPLETE,
-                    detectedTier = report.effectiveTier,
-                    completedReport = report,
-                )
+            val hasStableBf01Biometrics = latestSingleFreqImp != null && updatedHr != null
+            val singleFrameWithHr = bodyFrameSettled && latestSingleFreqImp != null && updatedHr != null
+            if (singleFrameWithHr || (weightSettled && hasStableBf01Biometrics)) {
+                finalizeBf01OrFeetOnly(frame.weightKg, updatedHr)
+            } else if (weightSettled || bodyFrameSettled) {
+                // Enter two-phase wait (FEET_ONLY_LOCKED -> settle timeout / disconnect) so Phase 2
+                // HR & consistent impedance frames finish before committing.
+                snapshot = snapshot.copy(phase = WeighInPhase.FEET_ONLY_LOCKED)
             } else {
                 snapshot = snapshot.copy(phase = WeighInPhase.WEIGHING_SETTLING)
             }
@@ -204,6 +219,57 @@ class ScaleSessionStateMachine(
                 }
             }
         }
+    }
+
+    private fun stableConsistentImpedance(samples: List<Double>): Double? {
+        if (samples.size < CultBleConstants.CS_BF01_MIN_CONSISTENT_IMPEDANCE_FRAMES) return null
+        val tail = samples.takeLast(CultBleConstants.CS_BF01_MIN_CONSISTENT_IMPEDANCE_FRAMES)
+        val spread = (tail.maxOrNull() ?: 0.0) - (tail.minOrNull() ?: 0.0)
+        return if (spread <= CultBleConstants.CS_BF01_IMPEDANCE_TOLERANCE_OHM) {
+            tail.average()
+        } else {
+            null
+        }
+    }
+
+    private fun finalizeBf01OrFeetOnly(weightKg: Double, hr: Int?) {
+        val verifiedZ = latestSingleFreqImp
+        val effectiveRequestedTier = if (verifiedZ != null) ScaleTier.CULT_BF01_4E else ScaleTier.CULT_PRO_FEET_ONLY
+        val report = BodyMetricsEngine.calculate(
+            anthropometry = anthropometry,
+            requestedTier = effectiveRequestedTier,
+            weightKg = weightKg,
+            heartRateBpm = hr,
+            singleFreq50KhzOhm = verifiedZ,
+        )
+        snapshot = snapshot.copy(
+            phase = WeighInPhase.LOCKED_COMPLETE,
+            detectedTier = report.effectiveTier,
+            completedReport = report,
+        )
+    }
+
+    private fun handleChipseaFrame(frame: ParsedScaleFrame.ChipseaMeasurementFrame) {
+        if (snapshot.completedReport != null || frame.weightKg < 2.0) return
+        if (!frame.locked) {
+            snapshot = snapshot.copy(
+                phase = WeighInPhase.WEIGHING_SETTLING,
+                liveWeightKg = frame.weightKg,
+            )
+            return
+        }
+        val report = BodyMetricsEngine.calculate(
+            anthropometry = anthropometry,
+            requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
+            weightKg = frame.weightKg,
+            heartRateBpm = snapshot.heartRateBpm,
+        )
+        snapshot = snapshot.copy(
+            phase = WeighInPhase.LOCKED_COMPLETE,
+            liveWeightKg = frame.weightKg,
+            detectedTier = report.effectiveTier,
+            completedReport = report,
+        )
     }
 
     private fun handleDualFreqImpedance(pkt: ParsedScaleFrame.DualFreqImpedancePacket) {
