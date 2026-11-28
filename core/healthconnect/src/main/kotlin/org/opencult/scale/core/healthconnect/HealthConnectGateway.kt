@@ -11,7 +11,9 @@ import androidx.health.connect.client.records.BasalMetabolicRateRecord
 import androidx.health.connect.client.records.BodyFatRecord
 import androidx.health.connect.client.records.BodyWaterMassRecord
 import androidx.health.connect.client.records.BoneMassRecord
+import androidx.health.connect.client.records.ExerciseSessionRecord
 import androidx.health.connect.client.records.HeartRateRecord
+import androidx.health.connect.client.records.HeartRateVariabilityRmssdRecord
 import androidx.health.connect.client.records.HeightRecord
 import androidx.health.connect.client.records.LeanBodyMassRecord
 import androidx.health.connect.client.records.Record
@@ -35,11 +37,17 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import org.opencult.scale.core.bia.RecoveryInput
+import org.opencult.scale.core.bia.RecoveryReadinessReport
+import org.opencult.scale.core.bia.RecoveryScoreEngine
+import org.opencult.scale.core.bia.RecoverySleepStageSummary
+import org.opencult.scale.core.bia.RecoveryWorkoutSummary
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -64,6 +72,32 @@ data class DailyHealthContext(
     val totalCaloriesKcal: Int?,
     val activeCaloriesKcal: Int? = null,
     val restingHeartRateBpm: Int? = null,
+)
+
+data class RecoveryHealthContext(
+    val date: LocalDate,
+    val sleepDurationMinutes: Int? = null,
+    val sleepStages: RecoverySleepStageSummary? = null,
+    val hrvRmssdMs: Double? = null,
+    val hrvBaseline30dMs: Double? = null,
+    val restingHrBpm: Int? = null,
+    val restingHrBaseline30dBpm: Double? = null,
+    val workoutsLast48h: List<RecoveryWorkoutSummary> = emptyList(),
+    val hasSleepPermission: Boolean = false,
+    val hasExercisePermission: Boolean = false,
+    val hasHrvPermission: Boolean = false,
+    val hasRestingHrPermission: Boolean = false,
+)
+
+data class RecoveryWithContext(
+    val context: RecoveryHealthContext,
+    val report: RecoveryReadinessReport,
+)
+
+data class HealthConnectPermissionSummary(
+    val grantedCount: Int,
+    val totalRequested: Int,
+    val missingPermissions: Set<String>,
 )
 
 data class HealthConnectWriteSummary(
@@ -97,6 +131,11 @@ interface HealthConnectPlatformClient {
     suspend fun insertRecords(records: List<Record>): List<String>
     suspend fun deleteRecordsByClientId(recordType: KClass<out Record>, clientIds: List<String>)
     suspend fun readDailyContext(date: LocalDate, includeRestingHr: Boolean = false): DailyHealthContext
+    suspend fun readRecoveryContext(
+        date: LocalDate,
+        lookbackDays: Int = 30,
+        includeRestingHr: Boolean = false,
+    ): RecoveryHealthContext = RecoveryHealthContext(date)
     suspend fun getWeightChangesToken(): String
     suspend fun fetchExternalWeightChanges(token: String, selfPackageName: String): ExternalChangesBatch
 }
@@ -185,6 +224,182 @@ class AndroidHealthConnectPlatformClient @Inject constructor(
             activeCaloriesKcal = activeKcal,
             restingHeartRateBpm = restingHr,
         )
+    }
+
+    override suspend fun readRecoveryContext(
+        date: LocalDate,
+        lookbackDays: Int,
+        includeRestingHr: Boolean,
+    ): RecoveryHealthContext {
+        val client = clientOrNull() ?: return RecoveryHealthContext(date)
+        val granted = runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+        val hasSleep = HealthPermission.getReadPermission(SleepSessionRecord::class) in granted
+        val hasExercise = HealthPermission.getReadPermission(ExerciseSessionRecord::class) in granted
+        val hasHrv = HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class) in granted
+        val hasRhr = includeRestingHr && HealthPermission.getReadPermission(RestingHeartRateRecord::class) in granted
+
+        val zone = ZoneId.systemDefault()
+        val endOfDate = minOf(Instant.now(), date.plusDays(1).atStartOfDay(zone).toInstant())
+        val sleepStart = date.minusDays(1).atTime(18, 0).atZone(zone).toInstant()
+        val sleepEnd = date.plusDays(1).atStartOfDay(zone).toInstant()
+        val baselineStart = date.minusDays(lookbackDays.toLong().coerceAtLeast(7L)).atStartOfDay(zone).toInstant()
+        val workoutStart = endOfDate.minus(48, ChronoUnit.HOURS)
+        val recentHrvCutoff = date.minusDays(1).atStartOfDay(zone).toInstant()
+
+        var sleepMins: Int? = null
+        var sleepStagesSummary: RecoverySleepStageSummary? = null
+        if (hasSleep) {
+            runCatching {
+                val resp = client.readRecords(
+                    ReadRecordsRequest(
+                        recordType = SleepSessionRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(sleepStart, sleepEnd),
+                    ),
+                )
+                if (resp.records.isNotEmpty()) {
+                    var deep = 0
+                    var rem = 0
+                    var light = 0
+                    var awake = 0
+                    var fallbackTotal = 0
+                    resp.records.forEach { rec ->
+                        val stages = rec.stages
+                        if (stages.isNotEmpty()) {
+                            stages.forEach { st ->
+                                val mins = Duration.between(st.startTime, st.endTime).toMinutes().toInt().coerceAtLeast(0)
+                                when (st.stage) {
+                                    SleepSessionRecord.STAGE_TYPE_DEEP -> deep += mins
+                                    SleepSessionRecord.STAGE_TYPE_REM -> rem += mins
+                                    SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> light += mins
+                                    SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> awake += mins
+                                }
+                            }
+                        } else {
+                            fallbackTotal += Duration.between(rec.startTime, rec.endTime).toMinutes().toInt().coerceAtLeast(0)
+                        }
+                    }
+                    val stageSleepTotal = deep + rem + light
+                    if (stageSleepTotal > 0) {
+                        sleepStagesSummary = RecoverySleepStageSummary(
+                            deepMinutes = deep,
+                            remMinutes = rem,
+                            lightMinutes = light,
+                            awakeMinutes = awake,
+                        )
+                        sleepMins = stageSleepTotal
+                    } else if (fallbackTotal > 0) {
+                        sleepMins = fallbackTotal
+                    }
+                }
+            }
+        }
+
+        val workouts = if (hasExercise) {
+            runCatching {
+                client.readRecords(
+                    ReadRecordsRequest(
+                        recordType = ExerciseSessionRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(workoutStart, endOfDate),
+                    ),
+                ).records.map { ex ->
+                    val mins = Duration.between(ex.startTime, ex.endTime).toMinutes().toInt().coerceAtLeast(1)
+                    val category = exerciseLabel(ex.exerciseType)
+                    RecoveryWorkoutSummary(
+                        startEpochMillis = ex.startTime.toEpochMilli(),
+                        endEpochMillis = ex.endTime.toEpochMilli(),
+                        title = ex.title?.takeIf { it.isNotBlank() } ?: category,
+                        category = category,
+                        durationMinutes = mins,
+                    )
+                }.sortedByDescending { it.endEpochMillis }
+            }.getOrDefault(emptyList())
+        } else {
+            emptyList()
+        }
+
+        var hrvToday: Double? = null
+        var hrvBaseline: Double? = null
+        if (hasHrv) {
+            runCatching {
+                val hrvRecords = client.readRecords(
+                    ReadRecordsRequest(
+                        recordType = HeartRateVariabilityRmssdRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(baselineStart, sleepEnd),
+                    ),
+                ).records.sortedBy { it.time }
+                val latest = hrvRecords.lastOrNull { !it.time.isBefore(recentHrvCutoff) } ?: hrvRecords.lastOrNull()
+                hrvToday = latest?.heartRateVariabilityMillis
+                val prior = hrvRecords.filter { it !== latest }.map { it.heartRateVariabilityMillis }
+                hrvBaseline = if (prior.size >= 2) {
+                    prior.average()
+                } else if (hrvRecords.size >= 2) {
+                    hrvRecords.map { it.heartRateVariabilityMillis }.average()
+                } else {
+                    null
+                }
+            }
+        }
+
+        var rhrToday: Int? = null
+        var rhrBaseline: Double? = null
+        if (hasRhr) {
+            runCatching {
+                val rhrRecords = client.readRecords(
+                    ReadRecordsRequest(
+                        recordType = RestingHeartRateRecord::class,
+                        timeRangeFilter = TimeRangeFilter.between(baselineStart, sleepEnd),
+                    ),
+                ).records.sortedBy { it.time }
+                val todaySamples = rhrRecords.filter { !it.time.isBefore(date.atStartOfDay(zone).toInstant()) }
+                rhrToday = if (todaySamples.isNotEmpty()) {
+                    todaySamples.map { it.beatsPerMinute }.average().roundToInt()
+                } else {
+                    rhrRecords.lastOrNull { !it.time.isBefore(recentHrvCutoff) }?.beatsPerMinute?.toInt()
+                }
+                if (rhrRecords.size >= 2) {
+                    rhrBaseline = rhrRecords.map { it.beatsPerMinute.toDouble() }.average()
+                }
+            }
+        }
+
+        return RecoveryHealthContext(
+            date = date,
+            sleepDurationMinutes = sleepMins,
+            sleepStages = sleepStagesSummary,
+            hrvRmssdMs = hrvToday,
+            hrvBaseline30dMs = hrvBaseline,
+            restingHrBpm = rhrToday,
+            restingHrBaseline30dBpm = rhrBaseline,
+            workoutsLast48h = workouts,
+            hasSleepPermission = hasSleep,
+            hasExercisePermission = hasExercise,
+            hasHrvPermission = hasHrv,
+            hasRestingHrPermission = hasRhr,
+        )
+    }
+
+    private fun exerciseLabel(type: Int): String = when (type) {
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING,
+        ExerciseSessionRecord.EXERCISE_TYPE_RUNNING_TREADMILL,
+        -> "Run"
+        ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING,
+        ExerciseSessionRecord.EXERCISE_TYPE_WEIGHTLIFTING,
+        ExerciseSessionRecord.EXERCISE_TYPE_CALISTHENICS,
+        -> "Strength"
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING,
+        ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY,
+        -> "Cycling"
+        ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING -> "HIIT"
+        ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "Walk"
+        ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> "Hike"
+        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
+        ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_OPEN_WATER,
+        -> "Swim"
+        ExerciseSessionRecord.EXERCISE_TYPE_YOGA,
+        ExerciseSessionRecord.EXERCISE_TYPE_PILATES,
+        ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING,
+        -> "Mobility"
+        else -> "Workout"
     }
 
     override suspend fun getWeightChangesToken(): String {
@@ -284,6 +499,8 @@ class HealthConnectGateway @Inject constructor(
         val READ_PERMISSIONS: Set<String> = setOf(
             HealthPermission.getReadPermission(StepsRecord::class),
             HealthPermission.getReadPermission(SleepSessionRecord::class),
+            HealthPermission.getReadPermission(ExerciseSessionRecord::class),
+            HealthPermission.getReadPermission(HeartRateVariabilityRmssdRecord::class),
             HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class),
             HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class),
             HealthPermission.getReadPermission(WeightRecord::class),
@@ -333,6 +550,23 @@ class HealthConnectGateway @Inject constructor(
     }
 
     suspend fun getGrantedPermissions(): Set<String> = platformClient.getGrantedPermissions()
+
+    suspend fun getPermissionSummary(
+        includeRestingHr: Boolean = false,
+        includeBackgroundRead: Boolean = false,
+    ): HealthConnectPermissionSummary {
+        val requested = supportedRequestedPermissions(
+            includeRestingHr = includeRestingHr,
+            includeBackgroundRead = includeBackgroundRead,
+        )
+        val granted = runCatching { platformClient.getGrantedPermissions() }.getOrDefault(emptySet())
+        val grantedFromRequested = requested.intersect(granted)
+        return HealthConnectPermissionSummary(
+            grantedCount = grantedFromRequested.size,
+            totalRequested = requested.size,
+            missingPermissions = requested - granted,
+        )
+    }
 
     suspend fun syncMeasurement(
         measurement: MeasurementEntity,
@@ -553,6 +787,50 @@ class HealthConnectGateway @Inject constructor(
         } else {
             DailyHealthContext(date, null, null, null)
         }
+
+    suspend fun readTodayRecoveryContext(
+        date: LocalDate = LocalDate.now(),
+        lookbackDays: Int = 30,
+        includeRestingHr: Boolean = false,
+    ): RecoveryHealthContext =
+        if (platformClient.getAvailability() == HealthConnectAvailability.AVAILABLE) {
+            runCatching { platformClient.readRecoveryContext(date, lookbackDays, includeRestingHr) }
+                .getOrElse { RecoveryHealthContext(date) }
+        } else {
+            RecoveryHealthContext(date)
+        }
+
+    suspend fun evaluateRecoveryReadiness(
+        date: LocalDate = LocalDate.now(),
+        measuredAtEpochMillis: Long = System.currentTimeMillis(),
+        scaleHrBpm: Int? = null,
+        ecwTbwRatio: Double? = null,
+        tbwPct: Double? = null,
+        sexIsMale: Boolean = true,
+        includeRestingHr: Boolean = false,
+        targetSleepMinutes: Int = 450,
+    ): RecoveryWithContext {
+        val hc = readTodayRecoveryContext(date, includeRestingHr = includeRestingHr)
+        val report = RecoveryScoreEngine.evaluate(
+            RecoveryInput(
+                measuredAtEpochMillis = measuredAtEpochMillis,
+                targetSleepMinutes = targetSleepMinutes,
+                sleepDurationMinutes = hc.sleepDurationMinutes,
+                sleepStages = hc.sleepStages,
+                hrvRmssdMs = hc.hrvRmssdMs,
+                hrvBaseline30dMs = hc.hrvBaseline30dMs,
+                restingHrBpm = hc.restingHrBpm,
+                restingHrBaseline30dBpm = hc.restingHrBaseline30dBpm,
+                scaleHrBpm = scaleHrBpm,
+                workoutsLast48h = hc.workoutsLast48h,
+                hasWorkoutHistoryAccess = hc.hasExercisePermission,
+                ecwTbwRatio = ecwTbwRatio,
+                tbwPct = tbwPct,
+                sexIsMale = sexIsMale,
+            ),
+        )
+        return RecoveryWithContext(context = hc, report = report)
+    }
 
     suspend fun pollExternalWeights(currentToken: String?): ExternalChangesBatch? {
         if (platformClient.getAvailability() != HealthConnectAvailability.AVAILABLE) return null

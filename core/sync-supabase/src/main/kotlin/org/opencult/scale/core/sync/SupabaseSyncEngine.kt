@@ -223,9 +223,10 @@ class SupabaseSyncEngine @Inject constructor(
                 }
             }
             val activeSession = sb.auth.currentSessionOrNull()
-            if (activeSession != null && !activeSession.user?.id.isNullOrBlank()) {
+            val userId = activeSession?.user?.id
+            if (activeSession != null && !userId.isNullOrBlank()) {
                 AuthActionOutcome.SignedIn(
-                    accountId = activeSession.user!!.id,
+                    accountId = userId,
                     email = activeSession.user?.email ?: normalized,
                 )
             } else {

@@ -17,6 +17,8 @@ import org.junit.runner.RunWith
 import org.opencult.scale.core.bia.BiologicalSex
 import org.opencult.scale.core.bia.BodyMetricsEngine
 import org.opencult.scale.core.bia.DualFreqImpedance
+import org.opencult.scale.core.bia.RecoverySleepStageSummary
+import org.opencult.scale.core.bia.RecoveryWorkoutSummary
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.UserAnthropometry
 import org.opencult.scale.core.database.OpenCultDatabase
@@ -41,6 +43,7 @@ class HealthConnectGatewayTest {
         val inserted = mutableListOf<Record>()
         val deletedClientIds = mutableListOf<String>()
         var nextChanges = ExternalChangesBatch("tok-2", emptyList(), emptyList())
+        var nextRecoveryContext: RecoveryHealthContext? = null
 
         override fun getAvailability() = HealthConnectAvailability.AVAILABLE
         override fun isFeatureAvailable(feature: Int): Boolean = feature !in unsupportedFeatures
@@ -54,6 +57,32 @@ class HealthConnectGatewayTest {
         }
         override suspend fun readDailyContext(date: LocalDate, includeRestingHr: Boolean) =
             DailyHealthContext(date, 8450L, 450L, 2180, activeCaloriesKcal = 620, restingHeartRateBpm = if (includeRestingHr) 58 else null)
+        override suspend fun readRecoveryContext(
+            date: LocalDate,
+            lookbackDays: Int,
+            includeRestingHr: Boolean,
+        ) = nextRecoveryContext ?: RecoveryHealthContext(
+            date = date,
+            sleepDurationMinutes = 460,
+            sleepStages = RecoverySleepStageSummary(deepMinutes = 95, remMinutes = 90, lightMinutes = 250, awakeMinutes = 25),
+            hrvRmssdMs = 64.0,
+            hrvBaseline30dMs = 56.0,
+            restingHrBpm = if (includeRestingHr) 54 else null,
+            restingHrBaseline30dBpm = if (includeRestingHr) 57.0 else null,
+            workoutsLast48h = listOf(
+                RecoveryWorkoutSummary(
+                    startEpochMillis = 1_759_940_000_000L,
+                    endEpochMillis = 1_759_942_700_000L,
+                    title = "Strength",
+                    category = "Strength",
+                    durationMinutes = 45,
+                ),
+            ),
+            hasSleepPermission = true,
+            hasExercisePermission = true,
+            hasHrvPermission = true,
+            hasRestingHrPermission = includeRestingHr,
+        )
         override suspend fun getWeightChangesToken() = "tok-1"
         override suspend fun fetchExternalWeightChanges(token: String, selfPackageName: String) = nextChanges
     }
@@ -195,5 +224,28 @@ class HealthConnectGatewayTest {
         assertThat(perms).contains(HealthConnectGateway.OPT_IN_RESTING_HR_PERMISSION)
         assertThat(perms).doesNotContain(HealthPermission.PERMISSION_READ_HEALTH_DATA_HISTORY)
         assertThat(perms).doesNotContain(HealthConnectGateway.OPT_IN_BACKGROUND_READ_PERMISSION)
+    }
+
+    @Test
+    fun evaluates_recovery_readiness_with_sleep_stages_workouts_hrv_and_hydration() = runTest {
+        val fake = FakePlatformClient()
+        val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
+
+        val res = gw.evaluateRecoveryReadiness(
+            date = LocalDate.of(2026, 11, 28),
+            measuredAtEpochMillis = 1_760_000_000_000L,
+            scaleHrBpm = 56,
+            ecwTbwRatio = 0.378,
+            tbwPct = 57.2,
+            sexIsMale = true,
+            includeRestingHr = true,
+        )
+
+        assertThat(res.context.sleepStages?.deepMinutes).isEqualTo(95)
+        assertThat(res.context.workoutsLast48h).hasSize(1)
+        assertThat(res.report.overallScore).isNotNull()
+        assertThat(res.report.missingSignals).isEmpty()
+        val summary = gw.getPermissionSummary(includeRestingHr = true)
+        assertThat(summary.grantedCount).isAtLeast(10)
     }
 }
