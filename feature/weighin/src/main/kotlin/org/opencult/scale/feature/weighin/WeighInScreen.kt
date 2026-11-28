@@ -14,6 +14,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -32,6 +34,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -66,6 +69,7 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -78,6 +82,7 @@ import org.opencult.scale.core.audio.OpenCultSoundEngine
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.UserAnthropometry
 import org.opencult.scale.core.ble.BleHardwareUiState
+import org.opencult.scale.core.ble.CultBleConstants
 import org.opencult.scale.core.ble.CultBleController
 import org.opencult.scale.core.ble.DiscoveredScaleDevice
 import org.opencult.scale.core.ble.ScaleSessionSnapshot
@@ -87,7 +92,6 @@ import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.RawPacketDraft
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
-import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
@@ -98,6 +102,7 @@ import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.sync.ActiveMemberSession
+import org.opencult.scale.core.sync.SecureVault
 import org.opencult.scale.core.sync.SupabaseSyncEngine
 import org.opencult.scale.core.sync.WeighInCommitCoordinator
 import org.opencult.scale.core.sync.WeighInCommitInput
@@ -120,7 +125,15 @@ class WeighInViewModel @Inject constructor(
     private val activeMemberSession: ActiveMemberSession,
     private val soundEngine: OpenCultSoundEngine,
     private val commitCoordinator: WeighInCommitCoordinator,
+    vault: SecureVault,
 ) : ViewModel() {
+
+    val initialPreferredTier: ScaleTier =
+        if (vault.getPreferredScaleModel() == ScaleTier.CULT_BF01_4E.name) {
+            ScaleTier.CULT_BF01_4E
+        } else {
+            ScaleTier.CULT_PRO_8E
+        }
 
     val bleState = bleController.state
 
@@ -241,7 +254,7 @@ fun WeighInScreen(
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    var selectedTier by remember { mutableStateOf(ScaleTier.CULT_PRO_8E) }
+    var selectedTier by remember(viewModel.initialPreferredTier) { mutableStateOf(viewModel.initialPreferredTier) }
     var ambiguousChooserState by remember { mutableStateOf<Pair<String, List<HouseholdProfileEntity>>?>(null) }
     var isCommitting by remember { mutableStateOf(false) }
 
@@ -255,6 +268,25 @@ fun WeighInScreen(
 
     LaunchedEffect(bleGranted, bluetoothEnabled) {
         viewModel.refreshPermissions()
+    }
+
+    val effectiveBleGranted = bleGranted && bleState.hasPermissions
+    val effectiveBtOn = bluetoothEnabled && bleState.isBluetoothEnabled
+
+    LaunchedEffect(effectiveBleGranted, effectiveBtOn, bleState.session.phase, bleState.isScanning) {
+        if (effectiveBleGranted && effectiveBtOn && bleState.session.phase == WeighInPhase.IDLE && !bleState.isScanning) {
+            val anthro = viewModel.getActiveAnthropometry()
+            viewModel.startRealBleScan(selectedTier, anthro)
+        }
+    }
+
+    LaunchedEffect(lastCommitResult?.measurementId, lastCommitResult?.isAmbiguous, ambiguousChooserState) {
+        val res = lastCommitResult
+        if (res != null && !res.isAmbiguous && ambiguousChooserState == null) {
+            delay(1500L)
+            viewModel.clearSessionForIdle()
+            onClose()
+        }
     }
 
     LaunchedEffect(bleState.session.phase, bleState.session.completedReport) {
@@ -304,9 +336,6 @@ fun WeighInScreen(
         }
         prevStreak = s.stableFrameCount
     }
-
-    val effectiveBleGranted = bleGranted && bleState.hasPermissions
-    val effectiveBtOn = bluetoothEnabled && bleState.isBluetoothEnabled
 
     WeighInContent(
         bleState = bleState,
@@ -379,12 +408,14 @@ fun WeighInScreen(
                 scope.launch {
                     viewModel.resolveAmbiguousMember(chooser.first, profileId)
                     ambiguousChooserState = null
-                    onMeasurementCommitted(chooser.first)
+                    viewModel.clearSessionForIdle()
+                    onClose()
                 }
             },
             onDismiss = {
                 ambiguousChooserState = null
-                onMeasurementCommitted(chooser.first)
+                viewModel.clearSessionForIdle()
+                onClose()
             },
         )
     }
@@ -509,14 +540,6 @@ fun WeighInContent(
             }
         }
 
-        if (session.phase == WeighInPhase.FEET_ONLY_LOCKED) {
-            OpenCultSecondaryButton(
-                text = "Lock Feet-Only Now (No Handle BIA)",
-                onClick = onConfirmFeetOnly,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
         if (session.completedReport != null) {
             if (commitResult != null && !commitResult.isAmbiguous) {
                 OpenCultBentoCard(
@@ -525,87 +548,86 @@ fun WeighInContent(
                     borderColor = colors.bentoSageAccent.copy(alpha = 0.45f),
                 ) {
                     Text(
-                        text = "Auto-Saved for ${commitResult.assignedProfileName}",
+                        text = "Saved & Synced to Health Connect",
                         style = OpenCultTheme.typography.sectionTitle,
                         color = colors.bentoSageMuted,
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = "Room Saved  |  Health Connect (${commitResult.hcWrittenRecords} synced)  |  Cloud Queued",
+                        text = "Saved for ${commitResult.assignedProfileName}. Returning to Home...",
                         style = OpenCultTheme.typography.body,
                         color = colors.textPrimary,
                     )
                 }
+                OpenCultSecondaryButton(
+                    text = "View Full Report",
+                    onClick = { onViewCommittedReport(commitResult.measurementId) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            } else {
+                OpenCultBentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = colors.cobaltSubtle,
+                ) {
+                    Text(
+                        text = "Saving & syncing reading...",
+                        style = OpenCultTheme.typography.buttonLabel,
+                        color = colors.brandCobalt,
+                    )
+                }
+            }
+        }
+
+        // Show action CTA only when a permission/adapter/error needs user action
+        if (!bleGranted || !bluetoothEnabled || session.phase == WeighInPhase.ERROR) {
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f
+            val primaryLabel = when {
+                !bleGranted -> "Allow Bluetooth Access"
+                !bluetoothEnabled -> "Turn On Bluetooth"
+                else -> "Try Again"
+            }
+            if (largeFont || bleGranted) {
+                OpenCultPrimaryButton(
+                    text = primaryLabel,
+                    onClick = onScanOrGateClick,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (!bleGranted) {
+                    OpenCultSecondaryButton(
+                        text = "Open App Settings",
+                        onClick = onOpenAppSettings,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     OpenCultPrimaryButton(
-                        text = "View Metrics",
-                        onClick = { onViewCommittedReport(commitResult.measurementId) },
+                        text = primaryLabel,
+                        onClick = onScanOrGateClick,
                         modifier = Modifier.weight(1f),
                     )
                     OpenCultSecondaryButton(
-                        text = "Done",
-                        onClick = onClose,
-                        modifier = Modifier.weight(0.6f),
+                        text = "Settings",
+                        onClick = onOpenAppSettings,
+                        modifier = Modifier.weight(0.55f),
                     )
                 }
-            } else {
-                OpenCultPrimaryButton(
-                    text = if (isCommitting) "Auto-Saving..." else "Save & Sync Reading",
-                    enabled = !isCommitting,
-                    onClick = onCommitMeasurement,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
-        // Primary hardware action button with automatic BLE permission / adapter gating
-        val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f
-        val primaryLabel = when {
-            !bleGranted -> "Allow Bluetooth Access"
-            !bluetoothEnabled -> "Turn On Bluetooth"
-            bleState.isScanning -> "Stop Scanning"
-            else -> "Scan Cult Scale"
-        }
-        val secondaryLabel = if (!bleGranted) "Settings" else "Perms"
-        val secondaryAction = if (!bleGranted) onOpenAppSettings else onRequestBlePermissions
-        if (largeFont) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OpenCultPrimaryButton(
-                    text = primaryLabel,
-                    onClick = onScanOrGateClick,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                OpenCultSecondaryButton(
-                    text = if (!bleGranted) "Open App Settings" else "Bluetooth Permissions",
-                    onClick = secondaryAction,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OpenCultPrimaryButton(
-                    text = primaryLabel,
-                    onClick = onScanOrGateClick,
-                    modifier = Modifier.weight(1f),
-                )
-                OpenCultSecondaryButton(
-                    text = secondaryLabel,
-                    onClick = secondaryAction,
-                    modifier = Modifier.weight(0.5f),
-                )
             }
         }
 
         bleState.discoveredDevices.forEach { dev ->
+            val signalLabel = when {
+                dev.rssi >= -60 -> "Strong signal"
+                dev.rssi >= -75 -> "Good signal"
+                else -> "Nearby"
+            }
+            val displayScaleName = CultBleConstants.consumerDiscoveryName(
+                rawName = dev.rawAdvertisedName.ifBlank { dev.name },
+                tier = dev.suggestedTier,
+            )
             OpenCultBentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 onClick = { onConnectDiscovered(dev) },
@@ -622,31 +644,22 @@ fun WeighInContent(
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = dev.name,
+                            text = displayScaleName,
                             style = OpenCultTheme.typography.buttonLabel,
                             color = colors.textPrimary,
                             maxLines = 2,
                         )
                         Text(
-                            text = "${dev.address}  (${dev.rssi} dBm)",
-                            style = OpenCultTheme.typography.monoHex,
+                            text = signalLabel,
+                            style = OpenCultTheme.typography.microLabel,
                             color = colors.textMuted,
-                            maxLines = 2,
+                            maxLines = 1,
                         )
                     }
                     OpenCultStatusChip(label = "Connect")
                 }
             }
         }
-
-        OpenCultPillSelectorRow(
-            options = persistentListOf(
-                PillOption(ScaleTier.CULT_PRO_8E, "Cult Pro (8E)"),
-                PillOption(ScaleTier.CULT_BF01_4E, "CS-BF01 (4E)"),
-            ),
-            selected = if (selectedTier == ScaleTier.CULT_BF01_4E) ScaleTier.CULT_BF01_4E else ScaleTier.CULT_PRO_8E,
-            onSelect = onSelectTier,
-        )
 
         OpenCultBentoCard(
             modifier = Modifier.fillMaxWidth(),
@@ -660,15 +673,15 @@ fun WeighInContent(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Lock to Active Member (${memberContext.activeProfile?.displayName ?: "Primary"})",
+                        text = "Always save to ${memberContext.activeProfile?.displayName ?: "Primary"}",
                         style = OpenCultTheme.typography.buttonLabel,
                         color = colors.textPrimary,
                     )
                     Text(
                         text = if (memberContext.memberLockEnabled) {
-                            "Bypasses weight-window auto-match and attributes this weigh-in directly to ${memberContext.activeProfile?.displayName ?: "active member"}."
+                            "This reading will be assigned directly to ${memberContext.activeProfile?.displayName ?: "your active profile"}."
                         } else {
-                            "Auto-match picks household member by rolling baseline weight."
+                            "Automatically matches household members by weight, or switch above."
                         },
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
@@ -825,11 +838,11 @@ private fun WeighInStageSearchCard(
         ) {
             val headline = when {
                 !bleGranted -> "Bluetooth Access Needed"
-                !bluetoothEnabled -> "Bluetooth Is Turned Off"
+                !bluetoothEnabled -> "Bluetooth Is Off"
                 session.phase == WeighInPhase.CONNECTING -> "Connecting to Scale..."
-                session.phase == WeighInPhase.ERROR -> "Hardware Notice"
-                bleState.isScanning -> "Scanning Nearby Scales..."
-                else -> "Ready to Connect"
+                session.phase == WeighInPhase.ERROR -> "Connection Interrupted"
+                bleState.isScanning -> "Searching for Your Scale..."
+                else -> "Step Onto Your Scale"
             }
             Text(
                 text = headline,
@@ -839,23 +852,26 @@ private fun WeighInStageSearchCard(
             )
             OpenCultStatusChip(
                 label = when {
-                    !bleGranted -> "Permission Required"
-                    !bluetoothEnabled -> "Adapter Off"
-                    session.phase == WeighInPhase.CONNECTING -> session.deviceMac.ifBlank { "Pairing..." }
+                    !bleGranted -> "Permission Needed"
+                    !bluetoothEnabled -> "Bluetooth Off"
+                    session.phase == WeighInPhase.CONNECTING -> CultBleConstants.consumerDiscoveryName(
+                        rawName = session.deviceName,
+                        tier = session.detectedTier,
+                    )
                     session.phase == WeighInPhase.ERROR -> "Retry Available"
-                    bleState.isScanning -> "GATT 0xFFF0 / 0xFFB0"
-                    else -> "Step On To Wake Scale"
+                    bleState.isScanning -> "Listening Nearby"
+                    else -> "Ready to Pair"
                 },
                 containerColor = if (session.phase == WeighInPhase.ERROR) colors.bentoPeachSurface else colors.cobaltSubtle,
                 contentColor = if (session.phase == WeighInPhase.ERROR) colors.bentoPeachFlame else colors.brandCobalt,
             )
             Text(
                 text = when {
-                    !bleGranted -> "Tap Allow Bluetooth Access below so OpenCult can discover your scale."
-                    !bluetoothEnabled -> "Enable Bluetooth to scan for Cult Pro 8E or CS-BF01 scales."
-                    session.phase == WeighInPhase.ERROR -> session.errorMessage ?: "Unable to communicate with scale."
-                    bleState.isScanning -> "Step briefly onto the glass platform to wake advertisements."
-                    else -> "Tap Scan Cult Scale below, then select your discovered scale."
+                    !bleGranted -> "Allow Bluetooth access above so OpenCult can find your scale."
+                    !bluetoothEnabled -> "Turn on Bluetooth to connect your Cult Smart Scale."
+                    session.phase == WeighInPhase.ERROR -> session.errorMessage ?: "Unable to reach the scale. Step back onto the glass."
+                    bleState.isScanning -> "Step barefoot onto the glass platform to begin."
+                    else -> "Step briefly onto the scale to wake it and begin automatically."
                 },
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
@@ -885,7 +901,7 @@ private fun WeighInStageSettleCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        OpenCultStatusChip(label = "Step 2  |  Stabilizing Weight")
+        OpenCultStatusChip(label = "Stabilizing Weight")
         val animatedSettleWeight by animateFloatAsState(
             targetValue = (session.liveWeightKg ?: 0.0).toFloat(),
             animationSpec = OpenCultMotion.telemetryGlide(reducedMotion),
@@ -912,7 +928,7 @@ private fun WeighInStageSettleCard(
             )
         }
         Text(
-            text = "Hold steady (${session.stableFrameCount}/3 locked frames)",
+            text = "Hold steady until your weight locks",
             style = OpenCultTheme.typography.body,
             color = colors.textSecondary,
         )
@@ -926,7 +942,11 @@ private fun WeighInStageContactCard(
 ) {
     val colors = OpenCultTheme.colors
     val isFeetOnly = session.phase == WeighInPhase.FEET_ONLY_LOCKED
-    val sweepFraction = if (isFeetOnly) 1f else (session.dfPacketCount.coerceIn(0, 4) / 4f).coerceAtLeast(0.2f)
+    val sweepFraction = if (isFeetOnly) {
+        if (session.heartRateBpm != null) 0.9f else 0.55f
+    } else {
+        (session.dfPacketCount.coerceIn(0, 4) / 4f).coerceAtLeast(0.2f)
+    }
     val sweepAnimated by animateFloatAsState(
         targetValue = sweepFraction,
         animationSpec = OpenCultMotion.telemetryGlide(reducedMotion),
@@ -941,15 +961,28 @@ private fun WeighInStageContactCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         OpenCultStatusChip(
-            label = if (isFeetOnly) "Weight Locked (Feet-Only)" else "Hold Handlebar Electrodes",
+            label = if (isFeetOnly) "Measuring Body & Heart Rate" else "Hold Handlebar Grips",
         )
         Text(
             text = session.liveWeightKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--.-- kg",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
         )
-        session.heartRateBpm?.let { hr ->
-            Text("$hr bpm", style = OpenCultTheme.typography.numericInline, color = colors.coralAlert)
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Favorite,
+                contentDescription = null,
+                tint = colors.coralAlert,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = session.heartRateBpm?.let { "$it bpm" } ?: "Detecting heart rate...",
+                style = OpenCultTheme.typography.numericInline,
+                color = if (session.heartRateBpm != null) colors.coralAlert else colors.textSecondary,
+            )
         }
         Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -970,21 +1003,24 @@ private fun WeighInStageContactCard(
                 )
             }
             Text(
-                text = if (isFeetOnly) "4 Pads" else "${session.dfPacketCount}/4",
+                text = if (isFeetOnly) "Analyzing" else "${(session.dfPacketCount * 25).coerceIn(20, 100)}%",
                 style = OpenCultTheme.typography.sectionTitle,
                 color = colors.textPrimary,
             )
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             OpenCultStatusChip(
-                label = "Feet Pads OK",
+                label = "Foot Sensors Active",
                 containerColor = colors.bentoSageSurface,
                 contentColor = colors.bentoSageMuted,
             )
             OpenCultStatusChip(
-                label = if (isFeetOnly) "Handles Open" else "8E Dual-Freq Active",
+                label = if (isFeetOnly) "Pulse Scanning" else "Handlebars Active",
             )
         }
     }
@@ -1006,7 +1042,7 @@ private fun WeighInStageCompleteCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         OpenCultStatusChip(
-            label = "Locked & Ready to Sync",
+            label = "Measurement Complete",
             containerColor = colors.bentoSageSurface,
             contentColor = colors.bentoSageMuted,
         )
@@ -1021,9 +1057,12 @@ private fun WeighInStageCompleteCard(
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OpenCultStatusChip(label = "$metricCount active metrics")
+            OpenCultStatusChip(label = "$metricCount metrics")
             OpenCultStatusChip(
-                label = if (session.detectedTier == ScaleTier.CULT_PRO_8E) "Cult Pro 8E" else "4E / Feet",
+                label = CultBleConstants.consumerModelName(
+                    tier = session.detectedTier,
+                    hardwareWasProFeetOnly = session.detectedTier == ScaleTier.CULT_PRO_FEET_ONLY,
+                ),
             )
         }
     }
@@ -1088,7 +1127,7 @@ private fun WeighInDaylight360Preview() {
                 isBluetoothEnabled = true,
                 isScanning = true,
                 discoveredDevices = listOf(
-                    DiscoveredScaleDevice("Cult Smart Scale Pro 8E Edition", "AA:BB:CC:DD:EE:01", -52, ScaleTier.CULT_PRO_8E),
+                    DiscoveredScaleDevice("Cult Smart Scale Pro", "AA:BB:CC:DD:EE:01", -52, ScaleTier.CULT_PRO_8E),
                 ),
                 session = ScaleSessionSnapshot(phase = WeighInPhase.SCANNING),
             ),

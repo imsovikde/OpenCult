@@ -46,7 +46,9 @@ import org.opencult.scale.core.bia.BodyMetricItem
 import org.opencult.scale.core.bia.BodyMetricsEngine
 import org.opencult.scale.core.bia.MetricCategory
 import org.opencult.scale.core.bia.MetricProvenance
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.filterForCapability
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
@@ -126,11 +128,11 @@ class MeasurementDetailViewModel @Inject constructor(
                 provenance = prov,
                 statusLabel = when {
                     base.statusLabel.isNotBlank() && v != null && prov == base.provenance -> base.statusLabel
-                    prov == MetricProvenance.DIRECT_HARDWARE -> "Direct"
-                    prov == MetricProvenance.DERIVED_8E_BIA -> "8E BIA"
-                    prov == MetricProvenance.DERIVED_4E_BIA -> "4E BIA"
+                    prov == MetricProvenance.DIRECT_HARDWARE -> "Measured"
+                    prov == MetricProvenance.DERIVED_8E_BIA -> "Body Scan"
+                    prov == MetricProvenance.DERIVED_4E_BIA -> "Body Scan"
                     prov == MetricProvenance.ANTHROPOMETRIC_ESTIMATE -> "Estimated"
-                    else -> "Requires 8E"
+                    else -> "Measured"
                 },
             )
         }.groupBy { it.category }
@@ -178,8 +180,12 @@ class MeasurementDetailViewModel @Inject constructor(
         val m = repository.getMeasurement(measurementId) ?: return "Measurement not found"
         val profile = repository.getProfile(m.profileId) ?: return "Profile not found"
         val modelName = when (m.source) {
-            ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro (8E)"
-            "ble_4e_feet" -> "Cult Scale (4E / Feet)"
+            ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
+            ScaleTier.CULT_BF01_4E.sourceWireName -> if (m.impedance50KhzOhm == null) {
+                "Cult Smart Scale Pro (Foot Sensors)"
+            } else {
+                "Cult Smart Scale"
+            }
             else -> "OpenCult Reading"
         }
         val summary = healthConnectGateway.syncMeasurement(m, profile, modelName)
@@ -206,8 +212,9 @@ private enum class DetailMetricFilter {
 fun MeasurementDetailScreen(
     measurementId: String,
     onBack: () -> Unit,
-    onOpenInspector: () -> Unit,
+    onOpenInspector: () -> Unit = {},
     modifier: Modifier = Modifier,
+    capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     viewModel: MeasurementDetailViewModel = hiltViewModel(),
 ) {
     val colors = OpenCultTheme.colors
@@ -218,7 +225,6 @@ fun MeasurementDetailScreen(
     var showReassign by remember { mutableStateOf(false) }
     var trendInspectMetric by remember { mutableStateOf<BodyMetricItem?>(null) }
     var metricFilter by remember { mutableStateOf(DetailMetricFilter.ALL) }
-    var hcSyncFeedback by remember { mutableStateOf<String?>(null) }
     val expandedCategories = remember {
         mutableStateMapOf(
             MetricCategory.CORE_WEIGHT to true,
@@ -285,90 +291,51 @@ fun MeasurementDetailScreen(
                 )
                 OpenCultStatusChip(label = detail.profile?.displayName ?: "Unassigned")
             }
+            val sourceTitle = when (m.source) {
+                ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
+                ScaleTier.CULT_BF01_4E.sourceWireName -> if (capabilityMode == ScaleCapabilityMode.PRO && m.impedance50KhzOhm == null) {
+                    "Cult Smart Scale Pro (Foot Sensors)"
+                } else {
+                    "Cult Smart Scale"
+                }
+                "health_connect_import" -> "Google Health Connect"
+                else -> "OpenCult Reading"
+            }
+            val timeFormatted = remember(m.measuredAtMs) {
+                Instant.ofEpochMilli(m.measuredAtMs)
+                    .atZone(ZoneId.systemDefault())
+                    .format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
+            }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Source: ${m.source}  |  State: ${m.assignmentState}",
+                text = "$sourceTitle  |  $timeFormatted",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(10.dp))
-            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f
-            if (largeFont) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        OpenCultSecondaryButton(
-                            text = "Reassign",
-                            onClick = { showReassign = true },
-                            modifier = Modifier.weight(1f),
-                        )
-                        OpenCultSecondaryButton(
-                            text = "Packets (${detail.rawPackets.size})",
-                            onClick = onOpenInspector,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                    OpenCultSecondaryButton(
-                        text = "Delete Measurement",
-                        onClick = {
-                            scope.launch {
-                                viewModel.deleteMeasurement(m.id)
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OpenCultSecondaryButton(
-                        text = "Reassign",
-                        onClick = { showReassign = true },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OpenCultSecondaryButton(
-                        text = "Packets (${detail.rawPackets.size})",
-                        onClick = onOpenInspector,
-                        modifier = Modifier.weight(1f),
-                    )
-                    OpenCultSecondaryButton(
-                        text = "Delete",
-                        onClick = {
-                            scope.launch {
-                                viewModel.deleteMeasurement(m.id)
-                                onBack()
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(Modifier.height(8.dp))
-            OpenCultSecondaryButton(
-                text = "Sync Health Connect",
-                onClick = {
-                    scope.launch {
-                        hcSyncFeedback = viewModel.syncMeasurementToHealthConnect(m.id)
-                        detail = viewModel.load(measurementId)
-                    }
-                },
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
-            hcSyncFeedback?.let { msg ->
-                Spacer(Modifier.height(6.dp))
-                Text(msg, style = OpenCultTheme.typography.body, color = colors.brandCobalt)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpenCultSecondaryButton(
+                    text = "Reassign",
+                    onClick = { showReassign = true },
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCultSecondaryButton(
+                    text = "Delete",
+                    onClick = {
+                        scope.launch {
+                            viewModel.deleteMeasurement(m.id)
+                            onBack()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
             }
         }
 
-        val allItems = detail.metricsByCategory.values.flatten()
+        val allItems = detail.metricsByCategory.values.flatten().filterForCapability(capabilityMode)
         val activeCount = allItems.count { it.value != null }
         if (allItems.isNotEmpty()) {
             OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
@@ -378,12 +345,12 @@ fun MeasurementDetailScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Biometric Parameters",
+                        text = "Body Parameters",
                         style = OpenCultTheme.typography.sectionTitle,
                         color = colors.textPrimary,
                     )
                     OpenCultStatusChip(
-                        label = "$activeCount / ${allItems.size} Active",
+                        label = "$activeCount parameters",
                         containerColor = if (activeCount == allItems.size) colors.bentoSageSurface else colors.cobaltSubtle,
                         contentColor = if (activeCount == allItems.size) colors.bentoSageMuted else colors.brandCobalt,
                     )
@@ -392,7 +359,7 @@ fun MeasurementDetailScreen(
                 OpenCultPillSelectorRow(
                     options = persistentListOf(
                         PillOption(DetailMetricFilter.ALL, "All ${allItems.size}"),
-                        PillOption(DetailMetricFilter.ACTIVE_ONLY, "Active ($activeCount)"),
+                        PillOption(DetailMetricFilter.ACTIVE_ONLY, "Measured ($activeCount)"),
                     ),
                     selected = metricFilter,
                     onSelect = { metricFilter = it },
@@ -401,23 +368,32 @@ fun MeasurementDetailScreen(
         }
 
         if (detail.hcLedger.isNotEmpty()) {
-            OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                Text("Health Connect Sync Ledger", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
-                Spacer(Modifier.height(6.dp))
-                detail.hcLedger.forEach { row ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(row.hcRecordType, style = OpenCultTheme.typography.body, color = colors.textSecondary)
-                        OpenCultStatusChip(label = "${row.syncStatus} v${row.clientRecordVersion}")
-                    }
+            OpenCultBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = colors.bentoSageSurface,
+                borderColor = colors.bentoSageAccent.copy(alpha = 0.4f),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Synced to Google Health Connect",
+                        style = OpenCultTheme.typography.buttonLabel,
+                        color = colors.bentoSageMuted,
+                    )
+                    OpenCultStatusChip(
+                        label = "${detail.hcLedger.size} metrics",
+                        containerColor = colors.cardSurface,
+                        contentColor = colors.bentoSageMuted,
+                    )
                 }
             }
         }
 
         MetricCategory.entries.forEach { category ->
-            val rawRows = detail.metricsByCategory[category].orEmpty()
+            val rawRows = detail.metricsByCategory[category].orEmpty().filterForCapability(capabilityMode)
             val rows = if (metricFilter == DetailMetricFilter.ACTIVE_ONLY) {
                 rawRows.filter { it.value != null }
             } else {
@@ -463,12 +439,12 @@ fun MeasurementDetailScreen(
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
-                                            text = "${metric.prdCode} ${metric.label}",
+                                            text = metric.label,
                                             style = OpenCultTheme.typography.body,
                                             color = colors.textPrimary,
                                         )
                                         Text(
-                                            text = "${metric.statusLabel} - ${metric.provenance.name.replace('_', ' ').lowercase()}",
+                                            text = metric.statusLabel,
                                             style = OpenCultTheme.typography.microLabel,
                                             color = colors.textMuted,
                                         )
@@ -528,12 +504,12 @@ fun MeasurementDetailScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "${inspectTarget.prdCode} ${inspectTarget.label}",
+                            text = inspectTarget.label,
                             style = OpenCultTheme.typography.sectionTitle,
                             color = colors.textPrimary,
                         )
                         Text(
-                            text = inspectTarget.statusLabel,
+                            text = inspectTarget.description.ifBlank { inspectTarget.statusLabel },
                             style = OpenCultTheme.typography.body,
                             color = colors.textSecondary,
                         )

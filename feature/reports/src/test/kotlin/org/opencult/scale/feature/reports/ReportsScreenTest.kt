@@ -10,6 +10,7 @@ import androidx.compose.ui.unit.Density
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.robolectric.RobolectricTestRunner
@@ -43,5 +44,21 @@ class ReportsScreenTest {
         composeRule.onNodeWithText("30D").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("All").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("All 58").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun reports_standard_mode_hides_pro_filters_and_jargon() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                ReportsScreenContent(
+                    state = ReportsUiState(),
+                    metricLookup = { _, _ -> null },
+                    capabilityMode = ScaleCapabilityMode.STANDARD,
+                )
+            }
+        }
+        composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pro 8E").assertDoesNotExist()
+        composeRule.onNodeWithText("4E / Feet").assertDoesNotExist()
     }
 }

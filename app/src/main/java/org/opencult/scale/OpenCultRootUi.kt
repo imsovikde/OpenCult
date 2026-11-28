@@ -23,6 +23,9 @@ import androidx.compose.ui.unit.dp
 import androidx.navigationevent.NavigationEventInfo
 import androidx.navigationevent.compose.NavigationBackHandler
 import androidx.navigationevent.compose.rememberNavigationEventState
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.designsystem.components.DetachedObsidianDock
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultDestination
@@ -55,7 +58,8 @@ fun OpenCultRootUi(
     bleGranted: Boolean,
     hcGrantedCount: Int,
     rationaleBanner: String? = null,
-    appVersionLabel: String = "v0.3.0",
+    appVersionLabel: String = "v0.4.0",
+    capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     onRequestBlePermissions: () -> Unit,
     onRequestHealthConnectPermissions: () -> Unit,
     onChangeThemeMode: (OpenCultThemeMode) -> Unit,
@@ -73,6 +77,23 @@ fun OpenCultRootUi(
     var activeTab by remember { mutableStateOf(OpenCultDestination.HOME) }
     var activeOverlay by remember { mutableStateOf<OverlayRoute?>(null) }
     val reducedMotion = OpenCultTheme.reducedMotion
+    val visibleDestinations = remember(capabilityMode) {
+        if (capabilityMode == ScaleCapabilityMode.STANDARD) {
+            persistentListOf(
+                OpenCultDestination.HOME,
+                OpenCultDestination.REPORTS,
+                OpenCultDestination.PROFILES,
+            )
+        } else {
+            OpenCultDestination.entries.toImmutableList()
+        }
+    }
+
+    LaunchedEffect(capabilityMode) {
+        if (capabilityMode == ScaleCapabilityMode.STANDARD && activeTab == OpenCultDestination.BODY_MAP) {
+            activeTab = OpenCultDestination.HOME
+        }
+    }
 
     LaunchedEffect(autoOpenWeighInSeq) {
         if (autoOpenWeighInSeq > 0 && isOnboarded && activeOverlay !is OverlayRoute.WeighIn) {
@@ -153,6 +174,7 @@ fun OpenCultRootUi(
                                         activeOverlay = null
                                     },
                                     onMeasurementCommitted = { id ->
+                                        onCloseWeighInSession()
                                         activeOverlay = OverlayRoute.MeasurementDetail(id)
                                     },
                                 )
@@ -162,6 +184,7 @@ fun OpenCultRootUi(
                                 )
                                 is OverlayRoute.MeasurementDetail -> MeasurementDetailScreen(
                                     measurementId = overlay.measurementId,
+                                    capabilityMode = capabilityMode,
                                     onBack = { activeOverlay = null },
                                     onOpenInspector = { activeOverlay = OverlayRoute.Inspector },
                                 )
@@ -179,14 +202,16 @@ fun OpenCultRootUi(
                             ) { destination ->
                                 when (destination) {
                                     OpenCultDestination.HOME -> HomeScreen(
+                                        capabilityMode = capabilityMode,
                                         onOpenWeighIn = { activeOverlay = OverlayRoute.WeighIn },
                                         onOpenMeasurementDetail = { id -> activeOverlay = OverlayRoute.MeasurementDetail(id) },
-                                        onOpenInspector = { activeOverlay = OverlayRoute.Inspector },
                                         onOpenProfiles = { activeTab = OpenCultDestination.PROFILES },
                                         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                                     )
                                     OpenCultDestination.BODY_MAP -> BodyMapScreen()
-                                    OpenCultDestination.REPORTS -> ReportsScreen()
+                                    OpenCultDestination.REPORTS -> ReportsScreen(
+                                        capabilityMode = capabilityMode,
+                                    )
                                     OpenCultDestination.PROFILES -> ProfilesScreen(
                                         currentThemeMode = themeMode,
                                         onChangeThemeMode = onChangeThemeMode,
@@ -201,6 +226,7 @@ fun OpenCultRootUi(
                     if (activeOverlay == null) {
                         DetachedObsidianDock(
                             selectedDestination = activeTab,
+                            visibleDestinations = visibleDestinations,
                             onSelectDestination = { activeTab = it },
                             onMeasureClick = { activeOverlay = OverlayRoute.WeighIn },
                             modifier = Modifier.align(Alignment.BottomCenter),

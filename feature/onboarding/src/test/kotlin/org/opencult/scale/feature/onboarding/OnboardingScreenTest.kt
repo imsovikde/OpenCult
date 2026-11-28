@@ -54,24 +54,24 @@ class OnboardingScreenTest {
         composeRule.onNodeWithText("Account & Sync").assertIsDisplayed()
         composeRule.onNodeWithText("Continue Offline (Local Storage Only)").performScrollTo().performClick()
 
-        // Step 3: Equal-height Permissions & HC 8-schema disclosure
+        // Step 3: Clean Guided 2-Card Permissions (No Technical Schema Clutter)
         composeRule.onNodeWithText("Bluetooth").assertIsDisplayed()
         composeRule.onNodeWithText("Health Connect").assertIsDisplayed()
-        composeRule.onNodeWithText("8 Health Connect Schemas vs Full Scale Dataset").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("8 Health Connect Schemas vs Full Scale Dataset").assertDoesNotExist()
         composeRule.onNodeWithText("Next: Scale & Profile").performScrollTo().performClick()
 
-        // Step 4: Only two physical Cult SKUs & empty anthropometry validation
-        composeRule.onNodeWithText("Cult Smart Scale Pro (8E)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Cult Scale CS-BF01 (4E)").performScrollTo().assertIsDisplayed()
+        // Step 4: Plain Cult Model Names & Validation
+        composeRule.onNodeWithText("Cult Smart Scale Pro").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().assertIsDisplayed()
 
         // Submitting empty form shows validation and does not fabricate defaults
-        composeRule.onNodeWithText("Enter OpenCult Dashboard").performScrollTo().performClick()
+        composeRule.onNodeWithText("Finish Setup").performScrollTo().performClick()
         assertThat(savedName).isNull()
 
         composeRule.onNodeWithText("Your name").performScrollTo().performTextInput("Alex")
         composeRule.onNodeWithText("170").performScrollTo().performTextInput("174")
-        composeRule.onNodeWithText("Cult Scale CS-BF01 (4E)").performScrollTo().performClick()
-        composeRule.onNodeWithText("Enter OpenCult Dashboard").performScrollTo().performClick()
+        composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().performClick()
+        composeRule.onNodeWithText("Finish Setup").performScrollTo().performClick()
 
         assertThat(savedName).isEqualTo("Alex")
         assertThat(savedHeight).isWithin(0.01).of(174.0)
@@ -131,9 +131,11 @@ class OnboardingScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Quick Scale Pairing (Optional)").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Scan & Pair Scale Now").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("CULT_PRO_8E").performScrollTo().performClick()
+        composeRule.onNodeWithText("Connect Your Scale").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Scan Nearby Scales").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("I'll Pair Later").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("AA:BB:CC:DD:EE:01").assertDoesNotExist()
+        composeRule.onNodeWithText("Strong signal").performScrollTo().performClick()
         assertThat(pairedMac).isEqualTo("AA:BB:CC:DD:EE:01")
     }
 }

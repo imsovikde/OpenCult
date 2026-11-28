@@ -36,9 +36,9 @@ class BodyMapScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("8-Electrode Body Map").assertIsDisplayed()
-        composeRule.onNodeWithText("8E Locked").assertIsDisplayed()
-        composeRule.onNodeWithText("8-Electrode Handle Capture Required").assertIsDisplayed()
+        composeRule.onNodeWithText("Body Segment Map").assertIsDisplayed()
+        composeRule.onNodeWithText("Handles Needed").assertIsDisplayed()
+        composeRule.onNodeWithText("Handlebar Scan Required").assertIsDisplayed()
     }
 
     @Test
@@ -79,7 +79,7 @@ class BodyMapScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("8E Verified").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Full Scan").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Segment Muscle").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Fat").performScrollTo().performClick()
         composeRule.onNodeWithText("Regional Fat Mass").performScrollTo().assertIsDisplayed()

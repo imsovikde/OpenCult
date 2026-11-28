@@ -46,8 +46,10 @@ import kotlinx.coroutines.flow.stateIn
 import org.opencult.scale.core.bia.BiologicalSex
 import org.opencult.scale.core.bia.BodyMetricItem
 import org.opencult.scale.core.bia.BodyMetricsEngine
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.UserAnthropometry
+import org.opencult.scale.core.bia.filterForCapability
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
@@ -83,9 +85,9 @@ enum class ReportRange(val days: Int?, val label: String) {
 }
 
 enum class ReportSourceFilter(val wireSource: String?, val label: String) {
-    ALL(null, "All Scales"),
-    PRO_8E("ble_8e_handles", "Pro 8E"),
-    FEET_4E("ble_4e_feet", "4E / Feet"),
+    ALL(null, "All Sources"),
+    PRO_8E("ble_8e_handles", "Scale Pro"),
+    FEET_4E("ble_4e_feet", "Smart Scale"),
     HC_IMPORT("health_connect_import", "Health Connect"),
 }
 
@@ -133,12 +135,14 @@ class ReportsViewModel @Inject constructor(
 @Composable
 fun ReportsScreen(
     modifier: Modifier = Modifier,
+    capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     viewModel: ReportsViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     ReportsScreenContent(
         state = state,
         metricLookup = viewModel::metricValue,
+        capabilityMode = capabilityMode,
         modifier = modifier,
     )
 }
@@ -148,10 +152,14 @@ fun ReportsScreenContent(
     state: ReportsUiState,
     metricLookup: (MeasurementEntity, String) -> Double?,
     modifier: Modifier = Modifier,
+    capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
 ) {
     val colors = OpenCultTheme.colors
     val scroll = rememberScrollState()
 
+    val visibleMetrics = remember(state.selectableMetrics, capabilityMode) {
+        state.selectableMetrics.filterForCapability(capabilityMode)
+    }
     var range by remember { mutableStateOf(ReportRange.DAYS_30) }
     var sourceFilter by remember { mutableStateOf(ReportSourceFilter.ALL) }
     var selectedMetricId by remember { mutableStateOf("weight_kg") }
@@ -162,8 +170,8 @@ fun ReportsScreenContent(
     var showCalendar by remember { mutableStateOf(false) }
     var showMetricPicker by remember { mutableStateOf(false) }
 
-    val activeMetricMeta = remember(selectedMetricId, state.selectableMetrics) {
-        state.selectableMetrics.firstOrNull { it.id == selectedMetricId } ?: state.selectableMetrics.first()
+    val activeMetricMeta = remember(selectedMetricId, visibleMetrics) {
+        visibleMetrics.firstOrNull { it.id == selectedMetricId } ?: visibleMetrics.first()
     }
 
     val memberScoped = remember(state.allMeasurements, selectedMemberFilterId) {
@@ -326,14 +334,27 @@ fun ReportsScreenContent(
             onSelect = { range = it },
         )
 
-        OpenCultPillSelectorRow(
-            options = persistentListOf(
-                PillOption(ReportSourceFilter.ALL, "All Scales"),
-                PillOption(ReportSourceFilter.PRO_8E, "Pro 8E"),
-                PillOption(ReportSourceFilter.FEET_4E, "4E / Feet"),
+        val sourceOptions = if (capabilityMode == ScaleCapabilityMode.PRO) {
+            persistentListOf(
+                PillOption(ReportSourceFilter.ALL, "All Sources"),
+                PillOption(ReportSourceFilter.PRO_8E, "Scale Pro"),
+                PillOption(ReportSourceFilter.FEET_4E, "Smart Scale"),
                 PillOption(ReportSourceFilter.HC_IMPORT, "Health Connect"),
-            ),
-            selected = sourceFilter,
+            )
+        } else {
+            persistentListOf(
+                PillOption(ReportSourceFilter.ALL, "All Readings"),
+                PillOption(ReportSourceFilter.FEET_4E, "Cult Smart Scale"),
+                PillOption(ReportSourceFilter.HC_IMPORT, "Health Connect"),
+            )
+        }
+        OpenCultPillSelectorRow(
+            options = sourceOptions,
+            selected = if (capabilityMode == ScaleCapabilityMode.STANDARD && sourceFilter == ReportSourceFilter.PRO_8E) {
+                ReportSourceFilter.ALL
+            } else {
+                sourceFilter
+            },
             onSelect = { sourceFilter = it },
         )
 
@@ -359,7 +380,7 @@ fun ReportsScreenContent(
                     options = persistentListOf(
                         PillOption("weight_kg", "Weight"),
                         PillOption("body_fat_pct", "Fat %"),
-                        PillOption("skeletal_muscle_mass_kg", "SMM"),
+                        PillOption("skeletal_muscle_mass_kg", "Muscle"),
                         PillOption("visceral_fat_index", "Visceral"),
                     ),
                     selected = selectedMetricId,
@@ -367,7 +388,7 @@ fun ReportsScreenContent(
                 )
             }
             OpenCultStatusChip(
-                label = "All ${state.selectableMetrics.size}",
+                label = "All ${visibleMetrics.size}",
                 modifier = Modifier.openCultMicroPress(role = Role.Button) { showMetricPicker = true },
             )
         }
@@ -380,7 +401,7 @@ fun ReportsScreenContent(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "${activeMetricMeta.prdCode} ${activeMetricMeta.label}",
+                    text = activeMetricMeta.label,
                     style = OpenCultTheme.typography.sectionTitle,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f),
@@ -473,9 +494,9 @@ fun ReportsScreenContent(
 
     if (showMetricPicker) {
         OpenCultPillSelectorSheet(
-            title = "Select Any Body Metric",
-            options = state.selectableMetrics.map {
-                PillOption(it.id, "${it.prdCode} ${it.label}", it.category.title)
+            title = "Select Body Parameter",
+            options = visibleMetrics.map {
+                PillOption(it.id, it.label, it.category.title)
             }.toImmutableList(),
             selected = selectedMetricId,
             onSelect = { selectedMetricId = it },

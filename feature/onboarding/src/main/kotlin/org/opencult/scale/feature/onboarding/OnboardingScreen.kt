@@ -77,6 +77,7 @@ import kotlinx.coroutines.launch
 import org.opencult.scale.core.bia.ActivityLevel
 import org.opencult.scale.core.bia.BiologicalSex
 import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.ble.CultBleConstants
 import org.opencult.scale.core.ble.CultBleController
 import org.opencult.scale.core.ble.DiscoveredScaleDevice
 import org.opencult.scale.core.database.OpenCultRepository
@@ -159,7 +160,7 @@ class OnboardingViewModel @Inject constructor(
                 id = UUID.randomUUID().toString(),
                 accountId = accountId,
                 bleMacOrId = device.address,
-                advertisedName = device.name,
+                advertisedName = device.rawAdvertisedName.ifBlank { device.name },
                 modelTier = if (device.suggestedTier == ScaleTier.CULT_BF01_4E) "cult_bf01_4e" else "cult_pro_8e",
                 electrodeCount = if (device.suggestedTier == ScaleTier.CULT_BF01_4E) 4 else 8,
                 lastSeenAtMs = now,
@@ -167,6 +168,7 @@ class OnboardingViewModel @Inject constructor(
                 updatedAtMs = now,
             ),
         )
+        vault.setPreferredScaleModel(device.suggestedTier.name)
         syncEngine.enqueueOutboxDrain()
     }
 
@@ -228,6 +230,9 @@ class OnboardingViewModel @Inject constructor(
         )
         repository.createOrUpdateProfile(profile)
         activeMemberSession.selectActiveProfile(id)
+        if (vault.getPreferredScaleModel() == null) {
+            vault.setPreferredScaleModel(preferredTier.name)
+        }
         vault.setOnboardingCompleted(true)
         syncEngine.enqueueOutboxDrain()
         return preferredTier.name
@@ -276,7 +281,10 @@ fun OnboardingScreen(
         onPairDiscoveredScale = { device ->
             scope.launch {
                 viewModel.pairScaleDevice(device)
-                pairedScaleName = "${device.name} (${device.address})"
+                pairedScaleName = CultBleConstants.consumerDiscoveryName(
+                    rawName = device.rawAdvertisedName.ifBlank { device.name },
+                    tier = device.suggestedTier,
+                )
             }
         },
         onRequestBlePermissions = onRequestBlePermissions,
@@ -416,6 +424,7 @@ fun OnboardingContent(
                     onContinueNext = { goToPage(3) },
                 )
                 else -> OnboardingProfileSetupPage(
+                    isCurrentPage = pagerState.currentPage == 3,
                     bleGranted = bleGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     discoveredScales = discoveredScales,
@@ -540,7 +549,7 @@ private fun OnboardingWelcomePage(
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Direct Cult BLE scale capture, 61 body metrics, two-way Health Connect sync, and optional cloud backup.",
+                        text = "Automatic Cult scale tracking, complete body composition trends, two-way Health Connect sync, and optional cloud backup.",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -561,12 +570,12 @@ private fun OnboardingWelcomePage(
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = "8E / 4E",
+                        text = "Auto Sync",
                         style = OpenCultTheme.typography.microLabel,
                         color = colors.brandCobalt,
                     )
                     Text(
-                        text = "61 metrics",
+                        text = "Full Metrics",
                         style = OpenCultTheme.typography.numericInline,
                         color = colors.textPrimary,
                     )
@@ -622,12 +631,12 @@ private fun OnboardingWelcomePage(
             )
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "Connects over Bluetooth LE without requiring GPS location permission. Raw frames stay visible in the Protocol Hub.",
+                text = "Connects directly to your Cult Smart Scale over Bluetooth without requiring location permission.",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(10.dp))
-            OpenCultStatusChip(label = "GPL-3.0 Open Source Telemetry")
+            OpenCultStatusChip(label = "Open-Source Companion")
         }
 
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
@@ -1076,12 +1085,12 @@ private fun OnboardingPermissionsPage(
         verticalArrangement = Arrangement.spacedBy(OpenCultTheme.spacing.bentoGap),
     ) {
         Text(
-            text = "Hardware & Health",
+            text = "Permissions",
             style = OpenCultTheme.typography.pageTitle,
             color = colors.textPrimary,
         )
         Text(
-            text = "Allow Bluetooth to connect your Cult scale and Health Connect to sync compatible records.",
+            text = "Allow Bluetooth to find nearby Cult scales and Health Connect to sync your measurements.",
             style = OpenCultTheme.typography.body,
             color = colors.textSecondary,
         )
@@ -1100,8 +1109,8 @@ private fun OnboardingPermissionsPage(
                 Spacer(Modifier.height(6.dp))
                 OpenCultStatusChip(
                     label = when {
-                        bleGranted && bluetoothEnabled -> "BLE Ready"
-                        bleGranted && !bluetoothEnabled -> "BT Off"
+                        bleGranted && bluetoothEnabled -> "Ready"
+                        bleGranted && !bluetoothEnabled -> "Bluetooth Off"
                         else -> "Needed"
                     },
                     containerColor = if (bleGranted && bluetoothEnabled) colors.bentoSageSurface else colors.bentoPeachSurface,
@@ -1109,7 +1118,7 @@ private fun OnboardingPermissionsPage(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Scans scales without GPS location access.",
+                    text = "Scans scales without location access.",
                     style = OpenCultTheme.typography.body,
                     color = colors.textSecondary,
                 )
@@ -1117,8 +1126,8 @@ private fun OnboardingPermissionsPage(
                 Spacer(Modifier.height(10.dp))
                 OpenCultSecondaryButton(
                     text = when {
-                        bleGranted && !bluetoothEnabled -> "Turn On BT"
-                        bleGranted -> "BLE Ready"
+                        bleGranted && !bluetoothEnabled -> "Turn On Bluetooth"
+                        bleGranted -> "Bluetooth Ready"
                         else -> "Allow Bluetooth"
                     },
                     onClick = {
@@ -1141,8 +1150,8 @@ private fun OnboardingPermissionsPage(
                 Spacer(Modifier.height(6.dp))
                 OpenCultStatusChip(
                     label = when (hcAvailability) {
-                        HealthConnectAvailability.AVAILABLE -> "HC: $hcGrantedCount perms"
-                        HealthConnectAvailability.UPDATE_REQUIRED -> "Update Req"
+                        HealthConnectAvailability.AVAILABLE -> if (hcGrantedCount > 0) "Connected ($hcGrantedCount)" else "Not Connected"
+                        HealthConnectAvailability.UPDATE_REQUIRED -> "Update Needed"
                         HealthConnectAvailability.UNAVAILABLE -> "Unavailable"
                     },
                     containerColor = if (hcGrantedCount > 0) colors.bentoSageSurface else colors.cobaltSubtle,
@@ -1150,7 +1159,7 @@ private fun OnboardingPermissionsPage(
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Optional 2-way Android Health sync.",
+                    text = "Two-way body, sleep, workouts & heart sync.",
                     style = OpenCultTheme.typography.body,
                     color = colors.textSecondary,
                 )
@@ -1158,9 +1167,9 @@ private fun OnboardingPermissionsPage(
                 Spacer(Modifier.height(10.dp))
                 OpenCultSecondaryButton(
                     text = when {
-                        hcAvailability == HealthConnectAvailability.UPDATE_REQUIRED -> "Update HC"
-                        hcGrantedCount > 0 -> "HC Settings"
-                        else -> "Allow Health"
+                        hcAvailability == HealthConnectAvailability.UPDATE_REQUIRED -> "Update Health"
+                        hcGrantedCount > 0 -> "Manage Access"
+                        else -> "Connect Health"
                     },
                     onClick = {
                         if (hcGrantedCount > 0 && hcAvailability == HealthConnectAvailability.AVAILABLE) {
@@ -1204,26 +1213,9 @@ private fun OnboardingPermissionsPage(
 
         if (!bleGranted) {
             OpenCultSecondaryButton(
-                text = "Open App Settings (If Permission Blocked)",
+                text = "Open App Settings",
                 onClick = onOpenAppSettings,
                 modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
-        OpenCultBentoCard(
-            modifier = Modifier.fillMaxWidth(),
-            containerColor = colors.cobaltSubtle,
-        ) {
-            Text(
-                text = "8 Health Connect Schemas vs Full Scale Dataset",
-                style = OpenCultTheme.typography.buttonLabel,
-                color = colors.brandCobalt,
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "Health Connect accepts 8 write record types (weight, body fat, lean mass, bone mass, body water, BMR, heart rate, height) and reads steps, sleep, workouts, and HRV. OpenCult preserves all 20+ CS-BF01 and 61 Cult Pro 8E metrics locally.",
-                style = OpenCultTheme.typography.body,
-                color = colors.textPrimary,
             )
         }
 
@@ -1256,6 +1248,7 @@ private fun OnboardingProfileSetupPage(
     onEnableBluetooth: () -> Unit = {},
     onScanScaleForPairing: (ScaleTier) -> Unit = {},
     onPairDiscoveredScale: (DiscoveredScaleDevice) -> Unit = {},
+    isCurrentPage: Boolean = false,
 ) {
     val colors = OpenCultTheme.colors
     val scroll = rememberScrollState()
@@ -1269,9 +1262,18 @@ private fun OnboardingProfileSetupPage(
     var activityLevel by remember { mutableStateOf(ActivityLevel.MODERATE) }
     var athleteMode by remember { mutableStateOf(false) }
     var selectedTier by remember { mutableStateOf(ScaleTier.CULT_PRO_8E) }
+    var didAutoScan by remember { mutableStateOf(false) }
+    var skippedPairNote by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var heightError by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isCurrentPage, bleGranted, bluetoothEnabled, pairedScaleName) {
+        if (isCurrentPage && bleGranted && bluetoothEnabled && pairedScaleName == null && !isScanningScales && !didAutoScan) {
+            didAutoScan = true
+            onScanScaleForPairing(selectedTier)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -1290,21 +1292,21 @@ private fun OnboardingProfileSetupPage(
 
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Your Cult Scale Hardware",
+                text = "Your Cult Scale",
                 style = OpenCultTheme.typography.sectionTitle,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "Choose your model. Pro detects feet-only weigh-ins automatically when handles are not held.",
+                text = "Choose your scale model. Cult Smart Scale Pro automatically handles feet-only weigh-ins too.",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(10.dp))
             OpenCultPillSelectorRow(
                 options = persistentListOf(
-                    PillOption(ScaleTier.CULT_PRO_8E, "Cult Smart Scale Pro (8E)"),
-                    PillOption(ScaleTier.CULT_BF01_4E, "Cult Scale CS-BF01 (4E)"),
+                    PillOption(ScaleTier.CULT_PRO_8E, "Cult Smart Scale Pro"),
+                    PillOption(ScaleTier.CULT_BF01_4E, "Cult Smart Scale"),
                 ),
                 selected = selectedTier,
                 onSelect = { selectedTier = it },
@@ -1317,13 +1319,16 @@ private fun OnboardingProfileSetupPage(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Quick Scale Pairing (Optional)",
+                        text = "Connect Your Scale",
                         style = OpenCultTheme.typography.buttonLabel,
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = pairedScaleName?.let { "Paired: $it" }
-                            ?: "Step onto your scale and scan now to enable automatic connect from any tab.",
+                        text = when {
+                            pairedScaleName != null -> "Paired with $pairedScaleName"
+                            skippedPairNote -> "You can pair a scale anytime from Settings."
+                            else -> "Step onto the glass to wake it, then tap your scale below."
+                        },
                         style = OpenCultTheme.typography.microLabel,
                         color = if (pairedScaleName != null) colors.bentoSageMuted else colors.textSecondary,
                     )
@@ -1344,9 +1349,11 @@ private fun OnboardingProfileSetupPage(
                     !bleGranted -> "Allow Bluetooth to Pair"
                     !bluetoothEnabled -> "Turn On Bluetooth"
                     isScanningScales -> "Stop Scale Scan"
-                    else -> "Scan & Pair Scale Now"
+                    pairedScaleName != null -> "Scan Another Scale"
+                    else -> "Scan Nearby Scales"
                 },
                 onClick = {
+                    skippedPairNote = false
                     when {
                         !bleGranted -> onRequestBlePermissions()
                         !bluetoothEnabled -> onEnableBluetooth()
@@ -1357,11 +1364,21 @@ private fun OnboardingProfileSetupPage(
             )
             discoveredScales.forEach { dev ->
                 Spacer(Modifier.height(6.dp))
+                val signalLabel = when {
+                    dev.rssi >= -60 -> "Strong signal"
+                    dev.rssi >= -75 -> "Good signal"
+                    else -> "Weak signal"
+                }
+                val displayScaleName = CultBleConstants.consumerDiscoveryName(
+                    rawName = dev.rawAdvertisedName.ifBlank { dev.name },
+                    tier = dev.suggestedTier,
+                )
                 OpenCultBentoCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = colors.subtlePillSurface,
                     onClick = {
                         selectedTier = dev.suggestedTier
+                        skippedPairNote = false
                         onPairDiscoveredScale(dev)
                     },
                 ) {
@@ -1371,12 +1388,23 @@ private fun OnboardingProfileSetupPage(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(dev.name, style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
-                            Text("${dev.address} (${dev.rssi} dBm)", style = OpenCultTheme.typography.monoHex, color = colors.textMuted)
+                            Text(displayScaleName, style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                            Text(signalLabel, style = OpenCultTheme.typography.microLabel, color = colors.textMuted)
                         }
                         OpenCultStatusChip(label = "Pair")
                     }
                 }
+            }
+            if (pairedScaleName == null) {
+                Spacer(Modifier.height(6.dp))
+                OpenCultSecondaryButton(
+                    text = "I'll Pair Later",
+                    onClick = {
+                        if (isScanningScales) onScanScaleForPairing(selectedTier)
+                        skippedPairNote = true
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
             }
         }
 
@@ -1470,7 +1498,7 @@ private fun OnboardingProfileSetupPage(
         }
 
         OpenCultPrimaryButton(
-            text = if (isSaving) "Saving..." else "Enter OpenCult Dashboard",
+            text = if (isSaving) "Saving..." else "Finish Setup",
             enabled = !isSaving,
             onClick = {
                 val trimmedName = displayName.trim()

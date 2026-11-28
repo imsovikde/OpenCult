@@ -3,6 +3,8 @@ package org.opencult.scale.feature.profiles
 import android.content.Context
 import android.content.Intent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -282,17 +284,19 @@ fun ProfilesScreen(
             .dockScrollClearance(),
         verticalArrangement = Arrangement.spacedBy(OpenCultTheme.spacing.bentoGap),
     ) {
+        var aboutDevTapCount by remember { mutableIntStateOf(0) }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Household & Settings",
+                text = "Settings",
                 style = OpenCultTheme.typography.pageTitle,
                 color = colors.textPrimary,
             )
-            OpenCultStatusChip(label = "${state.profiles.size}/${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES}")
+            OpenCultStatusChip(label = "${state.profiles.size}/${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES} Members")
         }
 
         statusMessage?.let { msg ->
@@ -318,14 +322,14 @@ fun ProfilesScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.displayName, style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
                         Text(
-                            text = "${profile.heightCm.toInt()} cm  |  Window +/-${profile.autoMatchWindowKg} kg",
+                            text = "${profile.heightCm.toInt()} cm  |  Auto-match +/-${profile.autoMatchWindowKg} kg",
                             style = OpenCultTheme.typography.body,
                             color = colors.textSecondary,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (profile.isPrimaryHcUser) {
-                            OpenCultStatusChip(label = "Primary HC")
+                            OpenCultStatusChip(label = "Health Sync")
                         }
                         if (isActive) {
                             OpenCultStatusChip(label = "Active")
@@ -394,29 +398,58 @@ fun ProfilesScreen(
             onSelect = onChangeThemeMode,
         )
 
-        OpenCultSectionHeader(title = "Paired Scales (${state.devices.size})")
+        OpenCultSectionHeader(title = "Connected Scales (${state.devices.size})")
         if (state.devices.isEmpty()) {
             OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                Text("No physical Cult scale paired yet. Scan from the + Measure dock button.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
+                Text("No Cult scale paired yet. Tap + below and step onto your scale to connect automatically.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
             }
         } else {
             state.devices.forEach { dev ->
+                val cleanModelName = if (dev.modelTier == "cult_bf01_4e") "Cult Smart Scale" else "Cult Smart Scale Pro"
                 OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Column {
-                            Text(dev.advertisedName, style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
-                            Text("${dev.bleMacOrId}  |  ${dev.electrodeCount}E", style = OpenCultTheme.typography.monoHex, color = colors.textMuted)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(cleanModelName, style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                            Text("Auto-connect enabled", style = OpenCultTheme.typography.microLabel, color = colors.textMuted)
                         }
-                        dev.lastBatteryPct?.let { OpenCultStatusChip(label = "$it%") }
+                        OpenCultStatusChip(
+                            label = dev.lastBatteryPct?.let { "Battery $it%" } ?: "Paired",
+                            containerColor = colors.bentoSageSurface,
+                            contentColor = colors.bentoSageMuted,
+                        )
                     }
                 }
             }
         }
 
-        OpenCultSectionHeader(title = "Lossless Export & Sync Hub")
-        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        OpenCultSectionHeader(title = "Health Connect & Data Export")
+        OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Google Health Connect", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                    Text(
+                        text = if (hcCount > 0) "Automatic two-way sync active ($hcCount permissions)" else "Grant access during weigh-in or recovery setup",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                }
+                OpenCultStatusChip(
+                    label = if (hcCount > 0) "Connected" else "Off",
+                    containerColor = if (hcCount > 0) colors.bentoSageSurface else colors.bentoPeachSurface,
+                    contentColor = if (hcCount > 0) colors.bentoSageMuted else colors.bentoPeachFlame,
+                )
+            }
+            Spacer(Modifier.height(10.dp))
             OpenCultSecondaryButton(
-                text = "Share JSON Export",
+                text = "Export My Data (JSON)",
                 onClick = {
                     scope.launch {
                         val file = viewModel.exportLosslessJsonToFile(context)
@@ -436,19 +469,28 @@ fun ProfilesScreen(
                         }
                     }
                 },
-                modifier = Modifier.weight(1f),
-            )
-            OpenCultSecondaryButton(
-                text = "Sync Hub ($hcCount HC)",
-                onClick = onOpenInspector,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
 
-        OpenCultBentoCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.subtlePillSurface) {
+        OpenCultBentoCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                ) {
+                    aboutDevTapCount += 1
+                    if (aboutDevTapCount >= 7) {
+                        aboutDevTapCount = 0
+                        onOpenInspector()
+                    }
+                },
+            containerColor = colors.subtlePillSurface,
+        ) {
             Text("About OpenCult", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
             Text(
-                text = "OpenCult $appVersionLabel (GPL-3.0-or-later). Independent open-source interoperability companion; not affiliated with Curefit or Cult.fit.",
+                text = "OpenCult $appVersionLabel (GPL-3.0-or-later). Independent open-source companion; not affiliated with Curefit or Cult.fit.",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )

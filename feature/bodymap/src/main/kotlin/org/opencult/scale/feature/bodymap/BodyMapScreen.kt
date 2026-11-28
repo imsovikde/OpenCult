@@ -172,7 +172,7 @@ fun BodyMapContent(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "8-Electrode Body Map",
+                text = "Body Segment Map",
                 style = OpenCultTheme.typography.pageTitle,
                 color = colors.textPrimary,
                 modifier = Modifier
@@ -180,7 +180,7 @@ fun BodyMapContent(
                     .padding(end = 8.dp),
             )
             OpenCultStatusChip(
-                label = if (is8E) "8E Verified" else "8E Locked",
+                label = if (is8E) "Full Scan" else "Handles Needed",
                 containerColor = if (is8E) colors.bentoSageSurface else colors.bentoPeachSurface,
                 contentColor = if (is8E) colors.bentoSageMuted else colors.bentoPeachFlame,
             )
@@ -193,12 +193,12 @@ fun BodyMapContent(
                 borderColor = colors.bentoPeachFlame.copy(alpha = 0.4f),
             ) {
                 Text(
-                    text = "8-Electrode Handle Capture Required",
+                    text = "Handlebar Scan Required",
                     style = OpenCultTheme.typography.sectionTitle,
                     color = colors.bentoPeachFlame,
                 )
                 Text(
-                    text = "Latest reading for ${state.memberName} used ${latest?.source ?: "no scale"}. Segmental limb muscle/fat and dual-frequency ECW/ICW stay suppressed on 4-electrode or Feet-Only hardware.",
+                    text = "${state.memberName}'s latest reading used foot sensors only. Hold the handlebar grips during a weigh-in to measure arm, leg, and trunk composition.",
                     style = OpenCultTheme.typography.body,
                     color = colors.textPrimary,
                 )
@@ -322,7 +322,7 @@ fun BodyMapContent(
             }
 
             OpenCultBentoCard(modifier = Modifier.weight(1f), containerColor = colors.cardSurface) {
-                Text("Dual-Freq ECW/TBW", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
+                Text("Water Balance Ratio", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                 Text(
                     text = report?.ecwTbwRatio?.let { String.format(Locale.US, "%.3f", it) } ?: "--",
                     style = OpenCultTheme.typography.bentoStat,
@@ -330,7 +330,7 @@ fun BodyMapContent(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "ALM: " + (report?.appendicularLeanMassKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--"),
+                    text = "Limb Lean: " + (report?.appendicularLeanMassKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--"),
                     style = OpenCultTheme.typography.numericInline,
                     color = colors.textSecondary,
                 )

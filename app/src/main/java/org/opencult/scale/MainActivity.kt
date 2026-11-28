@@ -94,6 +94,7 @@ class MainActivity : ComponentActivity() {
             val bluetoothEnabled by viewModel.bluetoothEnabled.collectAsStateWithLifecycle()
             val hcGrantedCount by viewModel.hcGrantedCount.collectAsStateWithLifecycle()
             val hcAvailability by viewModel.hcAvailability.collectAsStateWithLifecycle()
+            val capabilityMode by viewModel.capabilityMode.collectAsStateWithLifecycle()
             var autoOpenWeighInSeq by androidx.compose.runtime.remember { mutableIntStateOf(0) }
             LaunchedEffect(Unit) {
                 viewModel.autoOpenWeighInRequests.collect {
@@ -113,6 +114,7 @@ class MainActivity : ComponentActivity() {
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
                     hcAvailability = hcAvailability,
+                    capabilityMode = capabilityMode,
                     rationaleBanner = if (showHcRationale) "$rationaleTitle: $rationaleBody" else null,
                     permissionFeedback = permissionFeedback,
                     onDismissPermissionFeedback = { permissionFeedback = null },

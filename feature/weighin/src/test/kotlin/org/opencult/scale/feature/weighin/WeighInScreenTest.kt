@@ -118,11 +118,12 @@ class WeighInScreenTest {
         val statusBounds = composeRule.onNodeWithTag("weighin_status_container").getUnclippedBoundsInRoot()
         assertThat(radarBounds.bottom.value).isLessThan(statusBounds.top.value)
 
-        // Discovered Connect chip stays visible alongside long scale name
+        // Discovered Connect chip stays visible alongside long scale name, with zero MAC/dBm/Sim buttons
         composeRule.onNodeWithText("Connect").performScrollTo().assertIsDisplayed()
-
-        // No simulation replay controls leaked on production WeighInScreen
+        composeRule.onNodeWithText("Strong signal").performScrollTo().assertIsDisplayed()
+        assertThat(composeRule.onAllNodesWithText("AA:BB:CC:DD:EE:01").fetchSemanticsNodes()).isEmpty()
         assertThat(composeRule.onAllNodesWithText("Sim Pro 8E").fetchSemanticsNodes()).isEmpty()
+        assertThat(composeRule.onAllNodesWithText("Scan Cult Scale").fetchSemanticsNodes()).isEmpty()
         assertThat(composeRule.onAllNodesWithText("Simulated Hardware Fixture Replay").fetchSemanticsNodes()).isEmpty()
 
         // Missing BLE permission redirects primary button directly to permission request
@@ -165,7 +166,8 @@ class WeighInScreenTest {
 
         composeRule.onNodeWithText("74.80 kg").assertIsDisplayed()
         composeRule.onNodeWithText("68 bpm").assertIsDisplayed()
-        composeRule.onNodeWithText("3/4").assertIsDisplayed()
+        composeRule.onNodeWithText("75%").assertIsDisplayed()
+        composeRule.onNodeWithText("Hold Handlebar Grips").assertIsDisplayed()
     }
 
     @Test
@@ -232,8 +234,8 @@ class WeighInScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Auto-Saved for Souvik").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("View Metrics").performScrollTo().performClick()
+        composeRule.onNodeWithText("Saved & Synced to Health Connect").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("View Full Report").performScrollTo().performClick()
         assertThat(viewedId).isEqualTo("m-99")
 
         composeRule.onNodeWithText("Souvik  (Switch)").performScrollTo().performClick()

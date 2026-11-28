@@ -5,6 +5,8 @@ import com.google.common.truth.Truth.assertThat
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -12,10 +14,17 @@ import androidx.compose.ui.unit.Density
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.opencult.scale.core.bia.BiologicalSex
+import org.opencult.scale.core.bia.BodyMetricsEngine
 import org.opencult.scale.core.bia.RecoveryInput
 import org.opencult.scale.core.bia.RecoveryScoreEngine
 import org.opencult.scale.core.bia.RecoverySleepStageSummary
 import org.opencult.scale.core.bia.RecoveryWorkoutSummary
+import org.opencult.scale.core.bia.ScaleCapabilityMode
+import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.UserAnthropometry
+import org.opencult.scale.core.database.entity.HouseholdProfileEntity
+import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.DailyHealthContext
@@ -48,15 +57,15 @@ class HomeScreenTest {
                     onReassignPending = { _, _ -> },
                     onOpenWeighIn = {},
                     onOpenMeasurementDetail = {},
-                    onOpenInspector = {},
                     onOpenProfiles = {},
+                    capabilityMode = ScaleCapabilityMode.STANDARD,
                 )
             }
         }
 
         composeRule.onNodeWithText("No Reading Today").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("--.- kg").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Start Weigh-In").performScrollTo().assertIsDisplayed()
+        assertThat(composeRule.onAllNodesWithText("Start Weigh-In").fetchSemanticsNodes()).isEmpty()
         composeRule.onNodeWithText("6100 steps").performScrollTo().assertIsDisplayed()
     }
 
@@ -106,7 +115,6 @@ class HomeScreenTest {
                         onReassignPending = { _, _ -> },
                         onOpenWeighIn = {},
                         onOpenMeasurementDetail = {},
-                        onOpenInspector = {},
                         onOpenProfiles = {},
                         onRequestHealthConnectPermissions = { requestedMissing = true },
                     )
@@ -124,5 +132,91 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Recovery & Strain Breakdown").assertIsDisplayed()
         composeRule.onNodeWithText("Sleep Architecture").assertIsDisplayed()
         composeRule.onNodeWithText("Run: Threshold Run").assertIsDisplayed()
+    }
+
+    @Test
+    fun standard_mode_renders_composition_bar_goals_and_all_active_metrics_at_15x_without_jargon() {
+        val profile = HouseholdProfileEntity(
+            id = "p-home",
+            accountId = "acc",
+            displayName = "Souvik",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1995-01-01",
+            heightCm = 178.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            targetWeightKg = 72.0,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+        val report = BodyMetricsEngine.calculate(
+            anthropometry = UserAnthropometry(BiologicalSex.MALE, 31, 178.0, targetWeightKg = 72.0),
+            requestedTier = ScaleTier.CULT_BF01_4E,
+            weightKg = 74.8,
+            heartRateBpm = 66,
+            singleFreq50KhzOhm = 485.0,
+        )
+        val today = LocalDate.now()
+        val measurement = MeasurementEntity(
+            id = "m-home",
+            accountId = "acc",
+            profileId = "p-home",
+            scaleDeviceId = null,
+            measuredAtMs = 1_764_250_000_000L,
+            localDate = today.toString(),
+            source = ScaleTier.CULT_BF01_4E.sourceWireName,
+            assignmentState = "confirmed",
+            weightKg = 74.8,
+            heartRateBpm = 66,
+            metricsJson = "{}",
+            provenanceJson = "{}",
+            mutationId = "mut",
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                    HomeScreenContent(
+                        state = HomeDashboardUiState(
+                            profiles = listOf(profile),
+                            activeProfile = profile,
+                            selectedDate = today,
+                            measurements = listOf(measurement),
+                            latestReport = report,
+                            dailyHealthContext = DailyHealthContext(today, 6840L, 450L, 2040),
+                            hcGrantedCount = 13,
+                        ),
+                        decodeMetric = { _, key -> report.metrics.firstOrNull { it.id == key }?.value },
+                        onSelectDate = {},
+                        onSelectProfile = {},
+                        onToggleMemberLock = {},
+                        onReassignPending = { _, _ -> },
+                        onOpenWeighIn = {},
+                        onOpenMeasurementDetail = {},
+                        onOpenProfiles = {},
+                        capabilityMode = ScaleCapabilityMode.STANDARD,
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Body Composition Breakdown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            String.format(java.util.Locale.US, "Body Fat %.1f kg", report.fatMassKg),
+        ).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Weight & Body Goals").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("All Body Parameters").performScrollTo().assertIsDisplayed()
+        assertThat(composeRule.onAllNodesWithText("8E Only").fetchSemanticsNodes()).isEmpty()
+        assertThat(composeRule.onAllNodesWithText("Requires 8E").fetchSemanticsNodes()).isEmpty()
+        assertThat(composeRule.onAllNodesWithContentDescription("Healthy reference spectrum range indicator").fetchSemanticsNodes())
+            .isNotEmpty()
+
+        composeRule.onNodeWithText("Body Mass Index").performScrollTo().performClick()
+        composeRule.onNodeWithText("Healthy Range").assertIsDisplayed()
     }
 }

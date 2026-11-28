@@ -12,16 +12,20 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.opencult.scale.core.audio.OpenCultSoundCue
 import org.opencult.scale.core.audio.OpenCultSoundEngine
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.resolveScaleCapabilityMode
 import org.opencult.scale.core.ble.CultBleController
 import org.opencult.scale.core.ble.SavedScaleTarget
 import org.opencult.scale.core.ble.WeighInPhase
@@ -80,10 +84,27 @@ class MainViewModel @Inject constructor(
     val autoCommitResult: StateFlow<WeighInCommitResult?> = _autoCommitResult.asStateFlow()
 
     private val appForegroundFlow = MutableStateFlow(false)
+    private val preferredScaleModelFlow = MutableStateFlow(vault.getPreferredScaleModel())
     private var autoOpenedCurrentSession = false
     private var lastAutoCommittedKey: String? = null
 
     val appVersionLabel: String = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+
+    val capabilityMode: StateFlow<ScaleCapabilityMode> = combine(
+        repository.observeDevices(),
+        repository.observeAllMeasurements(),
+        preferredScaleModelFlow,
+    ) { devices, measurements, preferredModel ->
+        val hasProHistory = measurements.any { row ->
+            row.source == ScaleTier.CULT_PRO_8E.sourceWireName ||
+                row.source == ScaleTier.CULT_PRO_FEET_ONLY.sourceWireName
+        }
+        resolveScaleCapabilityMode(
+            pairedModelTiers = devices.map { it.modelTier },
+            preferredTierPref = preferredModel,
+            hasProHistory = hasProHistory,
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ScaleCapabilityMode.PRO)
 
     init {
         soundEngine.isEnabled = activeMemberSession.soundFeedbackEnabled.value
@@ -204,6 +225,7 @@ class MainViewModel @Inject constructor(
 
     fun onAppStart() {
         appForegroundFlow.value = true
+        preferredScaleModelFlow.value = vault.getPreferredScaleModel()
         refreshRuntimePermissions()
     }
 
@@ -230,6 +252,7 @@ class MainViewModel @Inject constructor(
     )
 
     fun refreshRuntimePermissions() {
+        preferredScaleModelFlow.value = vault.getPreferredScaleModel()
         _bleGranted.value = checkBleGranted()
         bleController.refreshPermissionAndAdapterState()
         _bluetoothEnabled.value = bleController.state.value.isBluetoothEnabled
@@ -248,6 +271,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun markOnboarded() {
+        preferredScaleModelFlow.value = vault.getPreferredScaleModel()
         vault.setOnboardingCompleted(true)
         _isOnboarded.value = true
     }
