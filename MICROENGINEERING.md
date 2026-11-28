@@ -110,8 +110,8 @@ Never substitute generic charting wrappers (MPAndroidChart, Vico defaults, stock
 1. **Mandatory `tnum` (`INV-12`):** Apply `fontFeatureSettings = "tnum"` on every live weight, impedance ohm cell, body fat %, SMM kg, ECW/TBW ratio, delta string, and hex frame column. Width jitter during streaming ticks is a defect.
 2. **Monospace Wire Console (`DRD:C-10`):** BLE inspector rows use `JetBrains Mono`, align byte offsets in `16`-column grid or wrapped byte tokens, and tag every frame with frame header (`0xCF` / `0xBE` / `0xDF` / `FD 37` / `F1` / `F2`), packet index, and XOR pass/fail pill.
 3. **Dual-Scale Provenance Discipline (`INV-02`, `INV-14`):**
-   - `Cult Smart Scale Pro (8E)`: Displays `8E BIA` badge, 10-channel `0xBE` (`20 kHz` + `100 kHz`) matrix, 4x `0xDF` counter, and all 56 parameters.
-   - `Cult Smart Body Fat Scale (CS-BF01, 4E)`: Displays `4E Est.` badge, `FD 37 -> F1 -> F2 00` handshake log, weight-only `0xCF`, clearly marks anthropometric/single-loop derivations (`INV-02`), and syncs aggregate HC records honestly.
+   - `Cult Smart Scale Pro (8E)`: Displays `8E BIA` badge, 10-channel `0xBE` (`20 kHz` + `100 kHz`) matrix, 4x `0xDF` counter, and all 61 parameters.
+   - `Cult Smart Body Fat Scale (CS-BF01, 4E)`: Displays `4E Est.` badge, `FD 37 -> F1 -> F2 00` handshake log, multi-frame consistent `0xCF` impedance stability check, clearly marks anthropometric/single-loop derivations (`INV-02`), and syncs aggregate HC records honestly.
    - `Pro Feet-Only (status = 0x00)`: Suppresses all BIA compartments cleanly and writes verified `WeightRecord` only (`INV-03`).
 
 ---
@@ -129,7 +129,8 @@ Before marking any UI or prototype change complete, verify every box:
 - [ ] Every live number, impedance readout, and hex dump uses `tnum` (`INV-12`).
 - [ ] `4E CS-BF01`, `8E Pro`, and `Pro Feet-Only` states render accurate provenance tags without fake segmental claims (`INV-02`, `INV-03`, `INV-14`), and `BodyMapScreen` exposes interactive `Muscle` / `Fat` layer switching (`DRD:C-06`).
 - [ ] Empty Home/Reports states display explicit `--` / `--.- kg` / `--%` (`hasData = false`) placeholders with zero seeded fallback values (`INV-26`), `DetachedObsidianDock` separates the 4-tab `#0F1115` capsule (`64.dp`) with a single sliding white active pill indicator (`>= 48.dp` slot width) from the `64.dp` Cobalt `+` FAB (`12.dp` gap + fade scrim), `<`/`>` bento pager controls preserve `48.dp` hitboxes (`INV-18`), and modal option sheets (`> 8` items) scroll and filter cleanly.
-- [ ] `WeighInScreen` (`DRD:C-08`) keeps `AmbientRadarRings` (`148.dp`) cleanly separated above text/status blocks with zero overlap at `360.dp` / `1.5x` fontScale, truncates long scale names beside `Connect` chips, and contains zero simulation replay controls (isolated in `InspectorScreen`).
+- [ ] `WeighInScreen` (`DRD:C-08`) keeps `AmbientRadarRings` (`148.dp`) cleanly separated above text/status blocks with zero overlap at `360.dp` / `1.5x` fontScale, allows scale/address labels and metric cards to wrap cleanly without single-line ellipsis cutoff alongside `Connect` chips, exposes top-bar member switching + auto-saved status confirmation, and isolates QA fixture replay inside `InspectorScreen`.
+- [ ] `HomeScreen` displays the custom Canvas `RecoveryReadinessGaugeCanvas` + `SleepStagesBreakdownBar` modal sheet and honest missing Health Connect permission triggers without glassmorphism blur.
 
 ---
 

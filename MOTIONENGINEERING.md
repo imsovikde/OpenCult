@@ -110,4 +110,4 @@ When reduced motion is enabled:
 | Ungated infinite `.pulse` / `rememberInfiniteTransition` running 24/7 | Drains battery and distracts user while screen is idle | Gate infinite loops to active BLE scanning (`Stage 1`) + `STARTED` lifecycle + `!reducedMotion` |
 | Animating `Modifier.height()` / `Modifier.padding()` inside 60/120 Hz ticks | Triggers full Compose layout pass per frame and drops frames on mid-range phones | `graphicsLayer { scaleY / translationY }` or `Canvas` `drawRect` height |
 | Allocating `Path()`, `Paint()`, or `DashPathEffect` per frame inside `DrawScope` | Causes GC jank during scroll or live weigh-in sweep | `remember(size)` cached drawing primitives |
-| Repeating stagger delays linearly over 56 parameter rows | Bottom rows arrive `> 1 s` late after list open | Cap stagger at `160 ms` total (`max 6-7 items`) |
+| Repeating stagger delays linearly over 61 parameter rows | Bottom rows arrive `> 1 s` late after list open | Cap stagger at `160 ms` total (`max 6-7 items`) |
