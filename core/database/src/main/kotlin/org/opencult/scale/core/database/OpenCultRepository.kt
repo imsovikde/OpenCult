@@ -333,7 +333,7 @@ class OpenCultRepository @Inject constructor(
     }
 
     /**
-     * Reassigns [measurementId] to [profileId] and recalculates all 56 metrics against the target
+     * Reassigns [measurementId] to [profileId] and recalculates all 61 metrics against the target
      * member's sex, age, height, activity level, athlete mode, and target weight while preserving
      * raw hardware packets and tier provenance.
      */

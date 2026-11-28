@@ -170,5 +170,10 @@ data class FullBodyCompositionReport(
     val lowerSymmetryPct: Double?,
     val appendicularLeanMassKg: Double?,
     val asmiKgPerM2: Double?,
+    val weightControlKg: Double,
+    val fatControlKg: Double,
+    val muscleControlKg: Double,
+    val physiqueType: String,
+    val fatGrade: String,
     val metrics: List<BodyMetricItem>,
 )

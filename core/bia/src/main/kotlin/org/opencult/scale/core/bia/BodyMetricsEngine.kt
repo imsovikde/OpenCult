@@ -18,7 +18,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
- * Pure JVM body composition calculator emitting all 56 PRD:M-01..M-56 parameters
+ * Pure JVM body composition calculator emitting all 61 PRD:M-01..M-61 parameters
  * aligned 1:1 with `PRD.md`, explicit [MetricProvenance], and [INV-03] plausibility gating.
  */
 object BodyMetricsEngine {
@@ -142,6 +142,27 @@ object BodyMetricsEngine {
         return requestedTier to BiaPlausibilityResult(passed = true, downgradedToFeetOnly = false)
     }
 
+    fun bodyTypeLabelFromCode(code: Double?): String = when (code?.roundToInt()) {
+        1 -> "Slim"
+        2 -> "Balanced Slim"
+        3 -> "Lean Athletic"
+        4 -> "Low Muscle"
+        5 -> "Balanced"
+        6 -> "Muscular"
+        7 -> "Hidden Obesity"
+        8 -> "Overfat"
+        9 -> "Heavy Muscular"
+        else -> "--"
+    }
+
+    fun fatGradeLabelFromCode(code: Double?): String = when (code?.roundToInt()) {
+        1 -> "Lean"
+        2 -> "Healthy"
+        3 -> "Overfat"
+        4 -> "Obese"
+        else -> "--"
+    }
+
     fun calculate(
         anthropometry: UserAnthropometry,
         requestedTier: ScaleTier,
@@ -194,8 +215,12 @@ object BodyMetricsEngine {
             val zLow = dualFreqImpedance.wholeBodyLowOhm
             val zHi = dualFreqImpedance.wholeBodyHighOhm
             coleFit = invertColeTwoBand(zLow, zHi, male = anthropometry.sex == BiologicalSex.MALE)
-            coleR0 = coleFit?.r0 ?: (zLow + (zLow - zHi) * 0.42).coerceIn(zLow, 1400.0)
-            coleRinf = coleFit?.rInf ?: (zHi - (zLow - zHi) * 0.36).coerceIn(120.0, zHi)
+            val r0Max = maxOf(zLow, 1400.0)
+            val r0Min = minOf(zLow, r0Max)
+            val rInfMin = minOf(120.0, zHi)
+            val rInfMax = maxOf(rInfMin, zHi)
+            coleR0 = coleFit?.r0 ?: (zLow + (zLow - zHi) * 0.42).coerceIn(r0Min, r0Max)
+            coleRinf = coleFit?.rInf ?: (zHi - (zLow - zHi) * 0.36).coerceIn(rInfMin, rInfMax)
         } else {
             coleFit = null
             coleR0 = null
@@ -537,10 +562,123 @@ object BodyMetricsEngine {
                 "% diff",
                 MetricCategory.CIRCUMFERENCE_INDICES,
                 if (bilateralSym != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (bilateralSym != null) "Arm ${upperSym!!.round1()}% / Leg ${lowerSym!!.round1()}%" else "Requires 8E",
+                if (bilateralSym != null) {
+                    "Arm ${upperSym?.round1() ?: "--"}% / Leg ${lowerSym?.round1() ?: "--"}%"
+                } else {
+                    "Requires 8E"
+                },
                 1,
             ),
-        )
+        ).let { baseMetrics ->
+            val targetWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
+            val weightControlKg = targetWeight - weightKg
+            val idealFatMassKg = weightKg * (idealBf / 100.0)
+            val fatControlKg = idealFatMassKg - fatMassKg
+            val targetLeanMassKg = (targetWeight * (1.0 - idealBf / 100.0)).coerceAtLeast(weightKg * 0.45)
+            val targetSmmKg = targetLeanMassKg * if (anthropometry.sex == BiologicalSex.MALE) 0.56 else 0.50
+            val muscleControlKg = (targetSmmKg - skeletalMuscleMassKg).coerceAtLeast(0.0)
+            val bfLow = if (anthropometry.sex == BiologicalSex.MALE) 12.0 else 20.0
+            val bfHigh = if (anthropometry.sex == BiologicalSex.MALE) 22.0 else 30.0
+            val bfAxis = when {
+                bodyFatPct < bfLow -> 0
+                bodyFatPct <= bfHigh -> 1
+                else -> 2
+            }
+            val smmRef = weightKg * if (anthropometry.sex == BiologicalSex.MALE) 0.40 else 0.34
+            val smmAxis = when {
+                skeletalMuscleMassKg < smmRef * 0.90 -> 0
+                skeletalMuscleMassKg <= smmRef * 1.08 -> 1
+                else -> 2
+            }
+            val bodyTypeCode = bfAxis * 3 + smmAxis + 1
+            val bodyTypeLabel = bodyTypeLabelFromCode(bodyTypeCode.toDouble())
+            val fatGradeCode = when {
+                bodyFatPct < bfLow -> 1
+                bodyFatPct <= bfHigh -> 2
+                bodyFatPct <= bfHigh + 6.0 -> 3
+                else -> 4
+            }
+            val fatGradeLabel = fatGradeLabelFromCode(fatGradeCode.toDouble())
+
+            baseMetrics + listOf(
+                // M-57..M-61 Actionable Controls & Classification (openScale / OneByone parity)
+                item(
+                    "M-57",
+                    "weight_control_kg",
+                    "Weight Control",
+                    weightControlKg,
+                    "kg",
+                    MetricCategory.CORE_WEIGHT,
+                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
+                    when {
+                        weightControlKg > 1.5 -> "Gain Target"
+                        weightControlKg < -1.5 -> "Lose Target"
+                        else -> "On Target"
+                    },
+                    1,
+                    String.format(Locale.US, "%+.1f", weightControlKg),
+                ),
+                item(
+                    "M-58",
+                    "fat_control_kg",
+                    "Fat Control",
+                    fatControlKg,
+                    "kg",
+                    MetricCategory.ADIPOSITY,
+                    compositionProvenance,
+                    when {
+                        fatControlKg < -1.5 -> "Reduce Fat"
+                        fatControlKg > 1.5 -> "Essential Reserve"
+                        else -> "Healthy Fat"
+                    },
+                    1,
+                    String.format(Locale.US, "%+.1f", fatControlKg),
+                ),
+                item(
+                    "M-59",
+                    "muscle_control_kg",
+                    "Muscle Control",
+                    muscleControlKg,
+                    "kg",
+                    MetricCategory.MUSCLE_METABOLIC,
+                    compositionProvenance,
+                    if (muscleControlKg >= 1.0) "Build Target" else "Sufficient",
+                    1,
+                    String.format(Locale.US, "%+.1f", muscleControlKg),
+                ),
+                item(
+                    "M-60",
+                    "body_type_code",
+                    "Physique Type",
+                    bodyTypeCode.toDouble(),
+                    "",
+                    MetricCategory.MUSCLE_METABOLIC,
+                    compositionProvenance,
+                    bodyTypeLabel,
+                    0,
+                    bodyTypeLabel,
+                ),
+                item(
+                    "M-61",
+                    "fat_grade",
+                    "Fat Grade",
+                    fatGradeCode.toDouble(),
+                    "",
+                    MetricCategory.ADIPOSITY,
+                    compositionProvenance,
+                    fatGradeLabel,
+                    0,
+                    fatGradeLabel,
+                ),
+            )
+        }
+
+        val targetWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
+        val weightControlKgVal = targetWeight - weightKg
+        val fatControlKgVal = (weightKg * (idealBf / 100.0)) - fatMassKg
+        val muscleControlKgVal = metricList.first { it.id == "muscle_control_kg" }.value ?: 0.0
+        val physiqueTypeLabel = metricList.first { it.id == "body_type_code" }.formattedValue
+        val fatGradeLabel = metricList.first { it.id == "fat_grade" }.formattedValue
 
         return FullBodyCompositionReport(
             effectiveTier = tier,
@@ -593,12 +731,17 @@ object BodyMetricsEngine {
             lowerSymmetryPct = lowerSym,
             appendicularLeanMassKg = almKg,
             asmiKgPerM2 = asmi,
+            weightControlKg = weightControlKgVal,
+            fatControlKg = fatControlKgVal,
+            muscleControlKg = muscleControlKgVal,
+            physiqueType = physiqueTypeLabel,
+            fatGrade = fatGradeLabel,
             metrics = metricList,
         )
     }
 
     /**
-     * Recomputes all 56 parameters when a measurement is reassigned to another member or when profile
+     * Recomputes all 61 parameters when a measurement is reassigned to another member or when profile
      * anthropometry changes, preserving stored hardware tier and raw impedance.
      */
     fun recalculateForProfile(
@@ -627,7 +770,11 @@ object BodyMetricsEngine {
     fun formatStoredMetricValue(item: BodyMetricItem, storedValue: Double?): String {
         if (storedValue == null) return "--"
         if (item.id == "who_bmi_category") return whoBmiLabelFromCode(storedValue)
-        if (item.id == "weight_delta_to_target_kg") return String.format(Locale.US, "%+.1f", storedValue)
+        if (item.id == "body_type_code") return bodyTypeLabelFromCode(storedValue)
+        if (item.id == "fat_grade") return fatGradeLabelFromCode(storedValue)
+        if (item.id in setOf("weight_delta_to_target_kg", "weight_control_kg", "fat_control_kg", "muscle_control_kg")) {
+            return String.format(Locale.US, "%+.1f", storedValue)
+        }
         return formatNumber(storedValue, item.decimals)
     }
 

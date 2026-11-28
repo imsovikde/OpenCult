@@ -29,7 +29,7 @@ class BodyMetricsEngineTest {
     )
 
     @Test
-    fun emits_all_56_prd_metrics_aligned_1_to_1_with_prd_catalog_and_mass_conservation() {
+    fun emits_all_61_prd_metrics_aligned_with_catalog_and_mass_conservation() {
         val report = BodyMetricsEngine.calculate(
             anthropometry = defaultUser,
             requestedTier = ScaleTier.CULT_PRO_8E,
@@ -40,9 +40,9 @@ class BodyMetricsEngineTest {
 
         assertThat(report.effectiveTier).isEqualTo(ScaleTier.CULT_PRO_8E)
         assertThat(report.plausibility.passed).isTrue()
-        assertThat(report.metrics).hasSize(56)
-        assertThat(report.metrics.map { it.prdCode }.distinct()).hasSize(56)
-        assertThat(report.metrics.map { it.id }.distinct()).hasSize(56)
+        assertThat(report.metrics).hasSize(61)
+        assertThat(report.metrics.map { it.prdCode }.distinct()).hasSize(61)
+        assertThat(report.metrics.map { it.id }.distinct()).hasSize(61)
         assertThat(report.metrics.first().prdCode).isEqualTo("M-01")
         assertThat(report.metrics.first { it.prdCode == "M-03" }.id).isEqualTo("who_bmi_category")
         assertThat(report.metrics.first { it.prdCode == "M-03" }.formattedValue).isEqualTo("Normal")
@@ -50,8 +50,12 @@ class BodyMetricsEngineTest {
         assertThat(report.metrics.first { it.prdCode == "M-23" }.id).isEqualTo("tbw_liters")
         assertThat(report.metrics.first { it.prdCode == "M-41" }.id).isEqualTo("bmr_kcal")
         assertThat(report.metrics.first { it.prdCode == "M-41" }.formattedValue).doesNotContain(".")
-        assertThat(report.metrics.last().prdCode).isEqualTo("M-56")
-        assertThat(report.metrics.last().id).isEqualTo("bilateral_muscle_symmetry_idx")
+        assertThat(report.metrics[55].prdCode).isEqualTo("M-56")
+        assertThat(report.metrics[55].id).isEqualTo("bilateral_muscle_symmetry_idx")
+        assertThat(report.metrics.last().prdCode).isEqualTo("M-61")
+        assertThat(report.metrics.last().id).isEqualTo("fat_grade")
+        assertThat(report.physiqueType).isNotEmpty()
+        assertThat(report.fatGrade).isIn(listOf("Lean", "Healthy", "Overfat", "Obese"))
         assertThat(report.metrics.none { it.id == "whr_estimate" }).isTrue()
 
         // Cole fluid conservation: ECW + ICW == TBW and R0 > Zlow > Zhigh > Rinf
@@ -165,5 +169,31 @@ class BodyMetricsEngineTest {
 
         assertThat(femaleReport.bodyFatPct).isGreaterThan(maleReport.bodyFatPct)
         assertThat(femaleReport.idealWeightKg).isLessThan(maleReport.idealWeightKg)
+    }
+
+    @Test
+    fun reversed_cole_impedance_does_not_throw_coerceIn_exception() {
+        val invertedArm = DualFreqImpedance(
+            lowRightArmOhm = 620.0,
+            lowLeftArmOhm = 615.0,
+            lowTrunkOhm = 30.0,
+            lowRightLegOhm = 580.0,
+            lowLeftLegOhm = 575.0,
+            highRightArmOhm = 50.0,
+            highLeftArmOhm = 50.0,
+            highTrunkOhm = 10.0,
+            highRightLegOhm = 45.0,
+            highLeftLegOhm = 45.0,
+        )
+
+        val report = BodyMetricsEngine.calculate(
+            anthropometry = defaultUser,
+            requestedTier = ScaleTier.CULT_PRO_8E,
+            weightKg = 74.0,
+            dualFreqImpedance = invertedArm,
+        )
+
+        assertThat(report.coleR0Ohm).isNotNull()
+        assertThat(report.coleRinfOhm).isNotNull()
     }
 }
