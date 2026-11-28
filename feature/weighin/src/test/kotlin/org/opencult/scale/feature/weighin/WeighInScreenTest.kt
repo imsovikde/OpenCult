@@ -27,8 +27,13 @@ import org.opencult.scale.core.ble.WeighInPhase
 import org.opencult.scale.core.ble.hexToByteArray
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SecureVault
+import org.opencult.scale.core.sync.WeighInCommitResult
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -161,5 +166,78 @@ class WeighInScreenTest {
         composeRule.onNodeWithText("74.80 kg").assertIsDisplayed()
         composeRule.onNodeWithText("68 bpm").assertIsDisplayed()
         composeRule.onNodeWithText("3/4").assertIsDisplayed()
+    }
+
+    @Test
+    fun auto_save_banner_member_switcher_and_view_metrics_render_at_15x_font_scale() {
+        var switchedTo: String? = null
+        var viewedId: String? = null
+        val p1 = HouseholdProfileEntity(
+            id = "p1", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
+            activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
+            createdAtMs = 1L, updatedAtMs = 1L,
+        )
+        val p2 = p1.copy(id = "p2", displayName = "Anita", biologicalSex = "female", isPrimaryHcUser = false)
+        val report = BodyMetricsEngine.calculate(
+            UserAnthropometry(BiologicalSex.MALE, 30, 178.0),
+            ScaleTier.CULT_PRO_8E,
+            74.8,
+        )
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                    WeighInContent(
+                        bleState = BleHardwareUiState(
+                            hasPermissions = true,
+                            isBluetoothEnabled = true,
+                            session = ScaleSessionSnapshot(
+                                phase = WeighInPhase.LOCKED_COMPLETE,
+                                liveWeightKg = 74.80,
+                                completedReport = report,
+                            ),
+                        ),
+                        memberContext = WeighInMemberContext(
+                            profiles = listOf(p1, p2),
+                            activeProfile = p1,
+                            memberLockEnabled = false,
+                        ),
+                        selectedTier = ScaleTier.CULT_PRO_8E,
+                        bleGranted = true,
+                        bluetoothEnabled = true,
+                        isCommitting = false,
+                        commitResult = WeighInCommitResult(
+                            measurementId = "m-99",
+                            assignedProfileName = "Souvik",
+                            isAmbiguous = false,
+                            ambiguousCandidates = emptyList(),
+                            hcWrittenRecords = 8,
+                            hcStatusNote = null,
+                        ),
+                        onSelectTier = {},
+                        onSelectProfile = { switchedTo = it },
+                        onToggleMemberLock = {},
+                        onScanOrGateClick = {},
+                        onRequestBlePermissions = {},
+                        onOpenAppSettings = {},
+                        onConnectDiscovered = {},
+                        onConfirmFeetOnly = {},
+                        onCommitMeasurement = {},
+                        onViewCommittedReport = { viewedId = it },
+                        onClose = {},
+                    )
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("Auto-Saved for Souvik").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("View Metrics").performScrollTo().performClick()
+        assertThat(viewedId).isEqualTo("m-99")
+
+        composeRule.onNodeWithText("Souvik  (Switch)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Anita").performClick()
+        assertThat(switchedTo).isEqualTo("p2")
     }
 }

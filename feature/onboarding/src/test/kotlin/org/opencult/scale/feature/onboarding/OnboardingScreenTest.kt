@@ -104,4 +104,36 @@ class OnboardingScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Create Verified Account").assertIsNotEnabled()
     }
+
+    @Test
+    fun onboarding_step_4_supports_optional_quick_scale_pairing() {
+        var pairedMac: String? = null
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                OnboardingContent(
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    hcGrantedCount = 8,
+                    discoveredScales = listOf(
+                        org.opencult.scale.core.ble.DiscoveredScaleDevice(
+                            name = "CULT_PRO_8E",
+                            address = "AA:BB:CC:DD:EE:01",
+                            rssi = -52,
+                            suggestedTier = ScaleTier.CULT_PRO_8E,
+                        ),
+                    ),
+                    onPairDiscoveredScale = { pairedMac = it.address },
+                    onRequestBlePermissions = {},
+                    onRequestHealthConnectPermissions = {},
+                    onSaveProfile = { _, _, _, _, _, _, _, _ -> },
+                    initialPage = 3,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Quick Scale Pairing (Optional)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Scan & Pair Scale Now").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("CULT_PRO_8E").performScrollTo().performClick()
+        assertThat(pairedMac).isEqualTo("AA:BB:CC:DD:EE:01")
+    }
 }

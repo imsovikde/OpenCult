@@ -51,10 +51,11 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -65,8 +66,10 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
@@ -79,12 +82,10 @@ import org.opencult.scale.core.ble.CultBleController
 import org.opencult.scale.core.ble.DiscoveredScaleDevice
 import org.opencult.scale.core.ble.ScaleSessionSnapshot
 import org.opencult.scale.core.ble.WeighInPhase
-import org.opencult.scale.core.database.HouseholdMatchOutcome
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.RawPacketDraft
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
-import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet
@@ -96,14 +97,16 @@ import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
-import org.opencult.scale.core.healthconnect.HealthConnectGateway
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SupabaseSyncEngine
+import org.opencult.scale.core.sync.WeighInCommitCoordinator
+import org.opencult.scale.core.sync.WeighInCommitInput
+import org.opencult.scale.core.sync.WeighInCommitResult
 import java.util.Locale
-import java.util.UUID
 import javax.inject.Inject
 
 data class WeighInMemberContext(
+    val profiles: List<HouseholdProfileEntity> = emptyList(),
     val activeProfile: HouseholdProfileEntity? = null,
     val memberLockEnabled: Boolean = false,
 )
@@ -113,13 +116,16 @@ class WeighInViewModel @Inject constructor(
     private val bleController: CultBleController,
     private val repository: OpenCultRepository,
     private val db: OpenCultDatabase,
-    private val healthConnectGateway: HealthConnectGateway,
     private val syncEngine: SupabaseSyncEngine,
     private val activeMemberSession: ActiveMemberSession,
     private val soundEngine: OpenCultSoundEngine,
+    private val commitCoordinator: WeighInCommitCoordinator,
 ) : ViewModel() {
 
     val bleState = bleController.state
+
+    private val _lastCommitResult = MutableStateFlow<WeighInCommitResult?>(null)
+    val lastCommitResult: StateFlow<WeighInCommitResult?> = _lastCommitResult.asStateFlow()
 
     val memberContext: StateFlow<WeighInMemberContext> = combine(
         repository.observeActiveProfiles(),
@@ -127,8 +133,12 @@ class WeighInViewModel @Inject constructor(
         activeMemberSession.memberLockEnabled,
     ) { profiles, activeId, locked ->
         val chosen = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
-        WeighInMemberContext(chosen, locked)
+        WeighInMemberContext(profiles = profiles, activeProfile = chosen, memberLockEnabled = locked)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), WeighInMemberContext())
+
+    fun selectActiveProfile(profileId: String) {
+        activeMemberSession.selectActiveProfile(profileId)
+    }
 
     fun setMemberLockEnabled(enabled: Boolean) {
         activeMemberSession.setMemberLockEnabled(enabled)
@@ -152,6 +162,8 @@ class WeighInViewModel @Inject constructor(
     }
 
     fun startRealBleScan(tier: ScaleTier, anthro: UserAnthropometry) {
+        commitCoordinator.clearSessionDedup()
+        _lastCommitResult.value = null
         bleController.startScan(anthro, tier)
     }
 
@@ -160,6 +172,8 @@ class WeighInViewModel @Inject constructor(
     }
 
     fun connectToDiscovered(address: String, tier: ScaleTier, anthro: UserAnthropometry) {
+        commitCoordinator.clearSessionDedup()
+        _lastCommitResult.value = null
         bleController.connectToDevice(address, anthro, tier)
     }
 
@@ -167,101 +181,45 @@ class WeighInViewModel @Inject constructor(
         bleController.confirmFeetOnlyReading()
     }
 
-    suspend fun commitCompletedSession(overrideProfileId: String? = null): Pair<String, List<HouseholdProfileEntity>?> {
+    suspend fun commitCompletedSession(overrideProfileId: String? = null): WeighInCommitResult? {
         val snap = bleController.state.value.session
-        val report = snap.completedReport ?: error("No completed report in session")
-        val accountId = syncEngine.currentAccountIdOrGuest()
-        val now = System.currentTimeMillis()
-
-        val deviceEntityId = snap.deviceMac.takeIf { it.isNotBlank() && !it.startsWith("SIM-") }?.let { mac ->
-            val existing = db.scaleDeviceDao().findByMac(accountId, mac)
-            val id = existing?.id ?: UUID.randomUUID().toString()
-            repository.upsertScaleDevice(
-                ScaleDeviceEntity(
-                    id = id,
-                    accountId = accountId,
-                    bleMacOrId = mac,
-                    advertisedName = snap.deviceName.ifBlank { "Cult Scale" },
-                    modelTier = if (snap.detectedTier == ScaleTier.CULT_BF01_4E) "cult_bf01_4e" else "cult_pro_8e",
-                    electrodeCount = if (snap.detectedTier == ScaleTier.CULT_BF01_4E) 4 else 8,
-                    lastBatteryPct = snap.batteryPct,
-                    lastSeenAtMs = now,
-                    createdAtMs = existing?.createdAtMs ?: now,
-                    updatedAtMs = now,
-                ),
-            )
-            id
-        }
-
-        val ctx = memberContext.value
-        val lockedProfile = if (ctx.memberLockEnabled && overrideProfileId == null) {
-            ctx.activeProfile
-        } else {
-            null
-        }
-
-        val outcome = when {
-            overrideProfileId != null -> {
-                val chosen = db.householdProfileDao().getById(overrideProfileId)
-                if (chosen != null) HouseholdMatchOutcome.Unique(chosen) else repository.evaluateMatchForWeight(report.weightKg)
-            }
-            lockedProfile != null -> HouseholdMatchOutcome.Unique(lockedProfile)
-            else -> repository.evaluateMatchForWeight(report.weightKg)
-        }
-
-        val targetProfile = when (outcome) {
-            is HouseholdMatchOutcome.Unique -> outcome.profile
-            is HouseholdMatchOutcome.Ambiguous -> outcome.fallbackProfile
-        }
-
-        val rawDrafts = snap.capturedFrames.map {
-            RawPacketDraft(
-                seqNo = it.seqNo,
-                characteristicUuid = it.characteristicUuid,
-                packetTypeHex = it.packetTypeHex,
-                payloadHex = it.payloadHex,
-                checksumValid = it.checksumValid,
-                decodedImpedancesOhm = it.decodedImpedancesOhm,
-                capturedAtMs = it.capturedAtEpochMs,
-            )
-        }
-
-        val measurement = repository.commitMeasurementAtomic(
-            accountId = accountId,
-            targetProfileId = targetProfile.id,
-            assignmentState = outcome.assignmentState,
-            scaleDeviceId = deviceEntityId,
-            report = report,
-            measuredAtMs = now,
-            imp50KhzOhm = report.z50KhzOhm,
-            impHighOhm = report.zHighKhzOhm,
-            rawPackets = rawDrafts,
-            notes = null,
+        val report = snap.completedReport ?: return null
+        val result = commitCoordinator.commitWeighIn(
+            WeighInCommitInput(
+                deviceName = snap.deviceName,
+                deviceMac = snap.deviceMac,
+                detectedTier = snap.detectedTier,
+                batteryPct = snap.batteryPct,
+                report = report,
+                rawPackets = snap.capturedFrames.map {
+                    RawPacketDraft(
+                        seqNo = it.seqNo,
+                        characteristicUuid = it.characteristicUuid,
+                        packetTypeHex = it.packetTypeHex,
+                        payloadHex = it.payloadHex,
+                        checksumValid = it.checksumValid,
+                        decodedImpedancesOhm = it.decodedImpedancesOhm,
+                        capturedAtMs = it.capturedAtEpochMs,
+                    )
+                },
+            ),
+            overrideProfileId = overrideProfileId,
         )
-
-        if (outcome is HouseholdMatchOutcome.Unique) {
-            val resolvedModel = when {
-                report.effectiveTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro (8E)"
-                snap.detectedTier == ScaleTier.CULT_BF01_4E -> "Cult Scale CS-BF01 (4E)"
-                else -> snap.deviceName.ifBlank { "Cult Smart Scale" }
-            }
-            healthConnectGateway.syncMeasurement(measurement, targetProfile, resolvedModel)
-        } else {
+        _lastCommitResult.value = result
+        if (result.isAmbiguous) {
             soundEngine.play(OpenCultSoundCue.AMBIGUOUS_MEMBER_PROMPT)
         }
-        syncEngine.enqueueOutboxDrain()
-
-        val candidates = (outcome as? HouseholdMatchOutcome.Ambiguous)?.candidateProfiles
-        return measurement.id to candidates
+        return result
     }
 
     suspend fun resolveAmbiguousMember(measurementId: String, profileId: String) {
-        healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, profileId)
-        syncEngine.enqueueOutboxDrain()
+        commitCoordinator.resolveAmbiguousMember(measurementId, profileId)
     }
 
-    fun resetBle() {
-        bleController.disconnectAndReset()
+    fun clearSessionForIdle() {
+        commitCoordinator.clearSessionDedup()
+        _lastCommitResult.value = null
+        bleController.clearCompletedSessionForIdle()
     }
 }
 
@@ -279,7 +237,9 @@ fun WeighInScreen(
 ) {
     val bleState by viewModel.bleState.collectAsStateWithLifecycle()
     val memberContext by viewModel.memberContext.collectAsStateWithLifecycle()
+    val lastCommitResult by viewModel.lastCommitResult.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
 
     var selectedTier by remember { mutableStateOf(ScaleTier.CULT_PRO_8E) }
     var ambiguousChooserState by remember { mutableStateOf<Pair<String, List<HouseholdProfileEntity>>?>(null) }
@@ -287,14 +247,34 @@ fun WeighInScreen(
 
     var prevPhase by remember { mutableStateOf(WeighInPhase.IDLE) }
     var prevStreak by remember { mutableIntStateOf(0) }
+    var lastHapticMeasurementId by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        viewModel.resetBle()
         viewModel.refreshPermissions()
     }
 
     LaunchedEffect(bleGranted, bluetoothEnabled) {
         viewModel.refreshPermissions()
+    }
+
+    LaunchedEffect(bleState.session.phase, bleState.session.completedReport) {
+        val snap = bleState.session
+        if (snap.phase == WeighInPhase.LOCKED_COMPLETE && snap.completedReport != null && !isCommitting) {
+            isCommitting = true
+            val res = viewModel.commitCompletedSession()
+            isCommitting = false
+            if (res != null && res.isAmbiguous && res.ambiguousCandidates.isNotEmpty()) {
+                ambiguousChooserState = res.measurementId to res.ambiguousCandidates
+            }
+        }
+    }
+
+    LaunchedEffect(lastCommitResult?.measurementId) {
+        val committedId = lastCommitResult?.measurementId
+        if (committedId != null && committedId != lastHapticMeasurementId) {
+            lastHapticMeasurementId = committedId
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
     }
 
     LaunchedEffect(bleState.session.phase, bleState.session.stableFrameCount) {
@@ -335,7 +315,9 @@ fun WeighInScreen(
         bleGranted = effectiveBleGranted,
         bluetoothEnabled = effectiveBtOn,
         isCommitting = isCommitting,
+        commitResult = lastCommitResult,
         onSelectTier = { selectedTier = it },
+        onSelectProfile = { viewModel.selectActiveProfile(it) },
         onToggleMemberLock = { viewModel.setMemberLockEnabled(it) },
         onScanOrGateClick = {
             when {
@@ -364,17 +346,24 @@ fun WeighInScreen(
         onCommitMeasurement = {
             isCommitting = true
             scope.launch {
-                val (measurementId, ambiguous) = viewModel.commitCompletedSession()
+                val res = viewModel.commitCompletedSession()
                 isCommitting = false
-                if (ambiguous != null && ambiguous.isNotEmpty()) {
-                    ambiguousChooserState = measurementId to ambiguous
-                } else {
-                    onMeasurementCommitted(measurementId)
+                if (res != null) {
+                    if (res.isAmbiguous && res.ambiguousCandidates.isNotEmpty()) {
+                        ambiguousChooserState = res.measurementId to res.ambiguousCandidates
+                    } else {
+                        viewModel.clearSessionForIdle()
+                        onMeasurementCommitted(res.measurementId)
+                    }
                 }
             }
         },
+        onViewCommittedReport = { id ->
+            viewModel.clearSessionForIdle()
+            onMeasurementCommitted(id)
+        },
         onClose = {
-            viewModel.resetBle()
+            viewModel.clearSessionForIdle()
             onClose()
         },
         modifier = modifier,
@@ -419,11 +408,15 @@ fun WeighInContent(
     onCommitMeasurement: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    commitResult: WeighInCommitResult? = null,
+    onSelectProfile: (String) -> Unit = {},
+    onViewCommittedReport: (String) -> Unit = {},
 ) {
     val colors = OpenCultTheme.colors
     val reducedMotion = OpenCultTheme.reducedMotion
     val scroll = rememberScrollState()
     val session = bleState.session
+    var showMemberSwitcherSheet by remember { mutableStateOf(false) }
 
     val stageIndex = when (session.phase) {
         WeighInPhase.IDLE, WeighInPhase.SCANNING, WeighInPhase.CONNECTING, WeighInPhase.ERROR -> 0
@@ -448,11 +441,21 @@ fun WeighInContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "Live Weigh-In",
-                style = OpenCultTheme.typography.pageTitle,
-                color = colors.textPrimary,
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Live Weigh-In",
+                    style = OpenCultTheme.typography.pageTitle,
+                    color = colors.textPrimary,
+                )
+                OpenCultStatusChip(
+                    label = "${memberContext.activeProfile?.displayName ?: "Primary"}  (Switch)",
+                    containerColor = colors.cobaltSubtle,
+                    contentColor = colors.brandCobalt,
+                    modifier = Modifier.openCultMicroPress(role = Role.Button) {
+                        if (memberContext.profiles.isNotEmpty()) showMemberSwitcherSheet = true
+                    },
+                )
+            }
             Box(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -515,12 +518,47 @@ fun WeighInContent(
         }
 
         if (session.completedReport != null) {
-            OpenCultPrimaryButton(
-                text = if (isCommitting) "Committing..." else "Commit & Sync Reading",
-                enabled = !isCommitting,
-                onClick = onCommitMeasurement,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            if (commitResult != null && !commitResult.isAmbiguous) {
+                OpenCultBentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = colors.bentoSageSurface,
+                    borderColor = colors.bentoSageAccent.copy(alpha = 0.45f),
+                ) {
+                    Text(
+                        text = "Auto-Saved for ${commitResult.assignedProfileName}",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.bentoSageMuted,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Room Saved  |  Health Connect (${commitResult.hcWrittenRecords} synced)  |  Cloud Queued",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textPrimary,
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OpenCultPrimaryButton(
+                        text = "View Metrics",
+                        onClick = { onViewCommittedReport(commitResult.measurementId) },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OpenCultSecondaryButton(
+                        text = "Done",
+                        onClick = onClose,
+                        modifier = Modifier.weight(0.6f),
+                    )
+                }
+            } else {
+                OpenCultPrimaryButton(
+                    text = if (isCommitting) "Auto-Saving..." else "Save & Sync Reading",
+                    enabled = !isCommitting,
+                    onClick = onCommitMeasurement,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         }
 
         // Primary hardware action button with automatic BLE permission / adapter gating
@@ -587,15 +625,13 @@ fun WeighInContent(
                             text = dev.name,
                             style = OpenCultTheme.typography.buttonLabel,
                             color = colors.textPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
                         )
                         Text(
                             text = "${dev.address}  (${dev.rssi} dBm)",
                             style = OpenCultTheme.typography.monoHex,
                             color = colors.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            maxLines = 2,
                         )
                     }
                     OpenCultStatusChip(label = "Connect")
@@ -644,6 +680,25 @@ fun WeighInContent(
                 )
             }
         }
+    }
+
+    if (showMemberSwitcherSheet && memberContext.profiles.isNotEmpty()) {
+        OpenCultPillSelectorSheet(
+            title = "Switch Active Member",
+            options = memberContext.profiles.map { p ->
+                PillOption(
+                    value = p.id,
+                    label = p.displayName,
+                    subtitle = "${p.biologicalSex.replaceFirstChar { it.uppercase() }} - ${p.heightCm.toInt()} cm",
+                )
+            }.toImmutableList(),
+            selected = memberContext.activeProfile?.id ?: "",
+            onSelect = { id ->
+                onSelectProfile(id)
+                showMemberSwitcherSheet = false
+            },
+            onDismiss = { showMemberSwitcherSheet = false },
+        )
     }
 }
 
@@ -708,8 +763,6 @@ private fun WeighInStepperBar(currentStep: Int) {
                         text = label,
                         style = OpenCultTheme.typography.microLabel,
                         color = if (active || done) colors.textPrimary else colors.textMuted,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
@@ -833,8 +886,13 @@ private fun WeighInStageSettleCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         OpenCultStatusChip(label = "Step 2  |  Stabilizing Weight")
+        val animatedSettleWeight by animateFloatAsState(
+            targetValue = (session.liveWeightKg ?: 0.0).toFloat(),
+            animationSpec = OpenCultMotion.telemetryGlide(reducedMotion),
+            label = "settle_weight_roll",
+        )
         Text(
-            text = session.liveWeightKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--.-- kg",
+            text = if (session.liveWeightKg != null) String.format(Locale.US, "%.2f kg", animatedSettleWeight.toDouble()) else "--.-- kg",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
         )

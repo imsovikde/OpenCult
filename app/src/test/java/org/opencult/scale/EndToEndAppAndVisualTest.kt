@@ -7,6 +7,7 @@ import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -16,14 +17,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -34,6 +39,11 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.opencult.scale.core.bia.BiologicalSex
+import org.opencult.scale.core.bia.BodyMetricsEngine
+import org.opencult.scale.core.bia.DualFreqImpedance
+import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.UserAnthropometry
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.designsystem.components.AnatomicalBodyMapCanvas
@@ -269,6 +279,53 @@ class EndToEndAppAndVisualTest {
         assertThat(activity).isNotNull()
         assertThat(activity.isFinishing).isFalse()
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun all_61_metrics_render_without_crash_at_360dp_15x_font_scale() {
+        val report = BodyMetricsEngine.calculate(
+            anthropometry = UserAnthropometry(BiologicalSex.MALE, 30, 178.0, targetWeightKg = 72.0),
+            requestedTier = ScaleTier.CULT_PRO_8E,
+            weightKg = 74.8,
+            heartRateBpm = 64,
+            dualFreqImpedance = DualFreqImpedance(307.4, 311.3, 26.8, 242.1, 256.2, 267.6, 275.5, 24.5, 219.1, 229.5),
+        )
+        assertThat(report.metrics).hasSize(61)
+
+        composeRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(16.dp),
+                    ) {
+                        report.metrics.forEach { metric ->
+                            Row(
+                                modifier = Modifier.fillMaxSize().padding(vertical = 4.dp),
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "${metric.prdCode} ${metric.label}",
+                                    style = OpenCultTheme.typography.body,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (metric.value == null) "--" else "${metric.formattedValue} ${metric.unit}".trim(),
+                                    style = OpenCultTheme.typography.numericInline,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        composeRule.onNodeWithText("M-01 Weight").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("M-57 Weight Control").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("M-61 Fat Grade").performScrollTo().assertIsDisplayed()
     }
 
     private fun saveViewBitmap(view: View, dest: File) {

@@ -1,9 +1,12 @@
 package org.opencult.scale.feature.home
 
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -25,10 +28,11 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -42,13 +46,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -62,13 +62,14 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.RecoveryInput
+import org.opencult.scale.core.bia.RecoveryReadinessTier
+import org.opencult.scale.core.bia.RecoveryScoreEngine
+import org.opencult.scale.core.bia.RecoverySignalKey
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
-import org.opencult.scale.core.ble.CultBleController
-import org.opencult.scale.core.ble.SavedScaleTarget
 import org.opencult.scale.core.designsystem.components.HeroWeightSparkChart
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultCalendarSheet
@@ -78,6 +79,9 @@ import org.opencult.scale.core.designsystem.components.OpenCultSectionHeader
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
 import org.opencult.scale.core.designsystem.components.OverviewWaveSparkline
 import org.opencult.scale.core.designsystem.components.PillOption
+import org.opencult.scale.core.designsystem.components.RecoveryReadinessGaugeCanvas
+import org.opencult.scale.core.designsystem.components.SleepStageSegment
+import org.opencult.scale.core.designsystem.components.SleepStagesBreakdownBar
 import org.opencult.scale.core.designsystem.components.SparkBarEntry
 import org.opencult.scale.core.designsystem.components.dockScrollClearance
 import org.opencult.scale.core.designsystem.components.openCultMicroPress
@@ -86,6 +90,8 @@ import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.DailyHealthContext
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.healthconnect.RecoveryHealthContext
+import org.opencult.scale.core.healthconnect.RecoveryWithContext
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SupabaseSyncEngine
 import org.opencult.scale.core.sync.SyncStatusSnapshot
@@ -107,7 +113,9 @@ data class HomeDashboardUiState(
     val datesWithMeasurements: Set<LocalDate> = emptySet(),
     val savedDevices: List<ScaleDeviceEntity> = emptyList(),
     val dailyHealthContext: DailyHealthContext = DailyHealthContext(LocalDate.now(), null, null, null),
+    val recoveryWithContext: RecoveryWithContext? = null,
     val hcGrantedCount: Int = 0,
+    val missingHcPermissionsCount: Int = 0,
     val syncStatus: SyncStatusSnapshot = SyncStatusSnapshot(),
     val pendingOutboxCount: Int = 0,
 )
@@ -118,12 +126,13 @@ class HomeViewModel @Inject constructor(
     private val activeMemberSession: ActiveMemberSession,
     private val healthConnectGateway: HealthConnectGateway,
     private val syncEngine: SupabaseSyncEngine,
-    private val bleController: CultBleController,
 ) : ViewModel() {
 
     private val selectedDateFlow = MutableStateFlow(LocalDate.now())
     private val healthContextFlow = MutableStateFlow(DailyHealthContext(LocalDate.now(), null, null, null))
+    private val recoveryContextFlow = MutableStateFlow(RecoveryHealthContext(LocalDate.now()))
     private val hcGrantedCountFlow = MutableStateFlow(0)
+    private val missingHcCountFlow = MutableStateFlow(0)
 
     private val baseFlow = combine(
         repository.observeActiveProfiles(),
@@ -155,15 +164,39 @@ class HomeViewModel @Inject constructor(
         baseFlow,
         repository.observeDevices(),
         healthContextFlow,
+        recoveryContextFlow,
         hcGrantedCountFlow,
-        syncEngine.status,
-    ) { base, devices, hcContext, hcPerms, sync ->
+    ) { base, devices, hcContext, recContext, hcPerms ->
+        val latest = base.measurements.firstOrNull { it.localDate == base.selectedDate.toString() }
+            ?: base.measurements.firstOrNull()
+        val latestMetrics = latest?.let { repository.decodeMetricsJson(it.metricsJson) } ?: emptyMap()
+        val recReport = RecoveryScoreEngine.evaluate(
+            RecoveryInput(
+                measuredAtEpochMillis = System.currentTimeMillis(),
+                sleepDurationMinutes = recContext.sleepDurationMinutes,
+                sleepStages = recContext.sleepStages,
+                hrvRmssdMs = recContext.hrvRmssdMs,
+                hrvBaseline30dMs = recContext.hrvBaseline30dMs,
+                restingHrBpm = recContext.restingHrBpm,
+                restingHrBaseline30dBpm = recContext.restingHrBaseline30dBpm,
+                scaleHrBpm = latest?.heartRateBpm,
+                workoutsLast48h = recContext.workoutsLast48h,
+                hasWorkoutHistoryAccess = recContext.hasExercisePermission,
+                ecwTbwRatio = latestMetrics["ecw_tbw_ratio"],
+                tbwPct = latestMetrics["tbw_pct"],
+                sexIsMale = base.activeProfile?.biologicalSex != "female",
+            ),
+        )
         base.copy(
             savedDevices = devices,
             dailyHealthContext = hcContext,
+            recoveryWithContext = RecoveryWithContext(recContext, recReport),
             hcGrantedCount = hcPerms,
-            syncStatus = sync,
         )
+    }.combine(missingHcCountFlow) { state, missing ->
+        state.copy(missingHcPermissionsCount = missing)
+    }.combine(syncEngine.status) { state, sync ->
+        state.copy(syncStatus = sync)
     }.combine(repository.observePendingOutboxCount()) { state, outboxCount ->
         state.copy(pendingOutboxCount = outboxCount)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), HomeDashboardUiState())
@@ -188,30 +221,24 @@ class HomeViewModel @Inject constructor(
         viewModelScope.launch { refreshHealthContext(date) }
     }
 
-    fun startForegroundPassiveBleIfSaved(devices: List<ScaleDeviceEntity>) {
-        if (devices.isEmpty()) return
-        val targets = devices.map { dev ->
-            SavedScaleTarget(
-                address = dev.bleMacOrId,
-                advertisedName = dev.advertisedName,
-                tier = if (dev.modelTier == "cult_bf01_4e") ScaleTier.CULT_BF01_4E else ScaleTier.CULT_PRO_8E,
-            )
-        }
-        bleController.startPassiveAutoReconnect(targets) {
-            val profile = uiState.value.activeProfile
-                ?: repository.ensureDefaultProfileIfEmpty(syncEngine.currentAccountIdOrGuest())
-            with(repository) { profile.toAnthropometry(healthContextFlow.value.steps?.toInt()) }
-        }
-    }
-
-    fun stopForegroundPassiveBle() {
-        bleController.stopPassiveAutoReconnect()
+    fun refreshRecoveryOnResume() {
+        viewModelScope.launch { refreshHealthContext(selectedDateFlow.value) }
     }
 
     private suspend fun refreshHealthContext(date: LocalDate) {
-        hcGrantedCountFlow.value = runCatching { healthConnectGateway.getGrantedPermissions().size }.getOrDefault(0)
         val includeRhr = activeMemberSession.restingHrOptInEnabled.value
+        val includeBg = activeMemberSession.backgroundHcReadEnabled.value
+        val summary = runCatching {
+            healthConnectGateway.getPermissionSummary(
+                includeRestingHr = includeRhr,
+                includeBackgroundRead = includeBg,
+            )
+        }.getOrNull()
+        hcGrantedCountFlow.value = summary?.grantedCount
+            ?: runCatching { healthConnectGateway.getGrantedPermissions().size }.getOrDefault(0)
+        missingHcCountFlow.value = summary?.missingPermissions?.size ?: 0
         healthContextFlow.value = healthConnectGateway.readTodayContext(date, includeRestingHr = includeRhr)
+        recoveryContextFlow.value = healthConnectGateway.readTodayRecoveryContext(date, includeRestingHr = includeRhr)
     }
 
     suspend fun reassignPendingMeasurement(measurementId: String, profileId: String) {
@@ -230,25 +257,10 @@ fun HomeScreen(
     onOpenInspector: () -> Unit,
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestHealthConnectPermissions: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    DisposableEffect(lifecycleOwner, state.savedDevices) {
-        val observer = LifecycleEventObserver { _, event ->
-            when (event) {
-                Lifecycle.Event.ON_START -> viewModel.startForegroundPassiveBleIfSaved(state.savedDevices)
-                Lifecycle.Event.ON_STOP -> viewModel.stopForegroundPassiveBle()
-                else -> Unit
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose {
-            lifecycleOwner.lifecycle.removeObserver(observer)
-            viewModel.stopForegroundPassiveBle()
-        }
-    }
 
     HomeScreenContent(
         state = state,
@@ -261,10 +273,12 @@ fun HomeScreen(
         onOpenMeasurementDetail = onOpenMeasurementDetail,
         onOpenInspector = onOpenInspector,
         onOpenProfiles = onOpenProfiles,
+        onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
         modifier = modifier,
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeScreenContent(
     state: HomeDashboardUiState,
@@ -278,6 +292,7 @@ fun HomeScreenContent(
     onOpenInspector: () -> Unit,
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier,
+    onRequestHealthConnectPermissions: () -> Unit = {},
 ) {
     val colors = OpenCultTheme.colors
     val scope = rememberCoroutineScope()
@@ -285,6 +300,7 @@ fun HomeScreenContent(
 
     var showCalendar by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
+    var showRecoverySheet by remember { mutableStateOf(false) }
     var pendingAssignTarget by remember { mutableStateOf<MeasurementEntity?>(null) }
     var overviewPage by remember { mutableIntStateOf(0) }
     var musclePage by remember { mutableIntStateOf(0) }
@@ -465,10 +481,11 @@ fun HomeScreenContent(
             contentPadding = OpenCultTheme.spacing.cardLargePadding,
             onClick = { if (latest != null) onOpenMeasurementDetail(latest.id) else onOpenWeighIn() },
         ) {
-            Row(
+            @OptIn(ExperimentalLayoutApi::class)
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 OpenCultStatusChip(
                     label = when (latest?.source) {
@@ -482,17 +499,25 @@ fun HomeScreenContent(
                     text = state.selectedDate.toString(),
                     style = OpenCultTheme.typography.microLabel,
                     color = colors.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.align(Alignment.CenterVertically),
                 )
             }
             Spacer(Modifier.height(10.dp))
             if (latest != null) {
                 val delta = previous?.let { latest.weightKg - it.weightKg }
+                val animatedHeroWeight by animateFloatAsState(
+                    targetValue = latest.weightKg.toFloat(),
+                    animationSpec = OpenCultMotion.telemetryGlide(OpenCultTheme.reducedMotion),
+                    label = "hero_weight_roll",
+                )
                 Row(
                     verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     Text(
-                        text = String.format(Locale.US, "%.2f", latest.weightKg),
+                        text = String.format(Locale.US, "%.2f", animatedHeroWeight.toDouble()),
                         style = OpenCultTheme.typography.heroMetric,
                         color = colors.textPrimary,
                     )
@@ -577,8 +602,6 @@ fun HomeScreenContent(
                     text = overviewMetricTitle,
                     style = OpenCultTheme.typography.microLabel,
                     color = colors.textSecondary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
@@ -710,6 +733,119 @@ fun HomeScreenContent(
             }
         }
 
+        // Recovery Readiness Meter (Sleep Stages + 48h Workouts + 30d HRV/RHR + 8E Hydration)
+        val recBundle = state.recoveryWithContext
+        val recReport = recBundle?.report
+        val recAccent = when (recReport?.tier) {
+            RecoveryReadinessTier.PEAK -> colors.emerald
+            RecoveryReadinessTier.BALANCED -> colors.brandCobalt
+            RecoveryReadinessTier.STRAINED -> colors.goldAmber
+            RecoveryReadinessTier.RECOVER -> colors.coralAlert
+            null -> colors.borderStrong
+        }
+        OpenCultBentoCard(
+            modifier = Modifier.fillMaxWidth(),
+            containerColor = colors.bentoSkySurface,
+            borderColor = recAccent.copy(alpha = 0.45f),
+            onClick = { showRecoverySheet = true },
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    RecoveryReadinessGaugeCanvas(
+                        score = recReport?.overallScore,
+                        accentColor = recAccent,
+                    )
+                    val animatedRecScore by animateFloatAsState(
+                        targetValue = (recReport?.overallScore ?: 0).toFloat(),
+                        animationSpec = OpenCultMotion.telemetryGlide(OpenCultTheme.reducedMotion),
+                        label = "recovery_score_roll",
+                    )
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = if (recReport?.overallScore != null) {
+                                kotlin.math.round(animatedRecScore).toInt().toString()
+                            } else {
+                                "--"
+                            },
+                            style = OpenCultTheme.typography.bentoStat,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "/100",
+                            style = OpenCultTheme.typography.microLabel,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Recovery Readiness",
+                            style = OpenCultTheme.typography.microLabel,
+                            color = colors.textSecondary,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OpenCultStatusChip(
+                            label = recReport?.tier?.label ?: "HC Sync",
+                            containerColor = colors.cardSurface.copy(alpha = 0.85f),
+                            contentColor = if (recReport?.tier != null) recAccent else colors.textSecondary,
+                        )
+                    }
+                    Text(
+                        text = recReport?.summaryHeadline ?: "Connect Health Connect signals",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = recReport?.actionGuidance ?: "Grant Sleep, Exercise, and HRV permissions for readiness tracking.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            val recCtx = recBundle?.context
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OpenCultStatusChip(
+                    label = recCtx?.sleepDurationMinutes?.let { "Sleep ${it / 60}h ${it % 60}m" } ?: "Sleep --",
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCultStatusChip(
+                    label = recCtx?.hrvRmssdMs?.let { "HRV ${it.toInt()} ms" } ?: "HRV --",
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCultStatusChip(
+                    label = if (recCtx?.hasExercisePermission == true) "${recCtx.workoutsLast48h.size} / 48h" else "Workouts --",
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            if (state.missingHcPermissionsCount > 0) {
+                Spacer(Modifier.height(8.dp))
+                OpenCultStatusChip(
+                    label = "Grant ${state.missingHcPermissionsCount} missing Health Connect signals",
+                    containerColor = colors.cobaltSubtle,
+                    contentColor = colors.brandCobalt,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .openCultMicroPress(role = Role.Button, onClick = onRequestHealthConnectPermissions),
+                )
+            }
+        }
+
         // Recent Log entries
         OpenCultSectionHeader(
             title = "Recent Measurements",
@@ -808,6 +944,124 @@ fun HomeScreenContent(
             onDismiss = { pendingAssignTarget = null },
         )
     }
+
+    val recDetail = state.recoveryWithContext
+    if (showRecoverySheet && recDetail != null) {
+        ModalBottomSheet(
+            onDismissRequest = { showRecoverySheet = false },
+            containerColor = colors.elevatedSurface,
+            shape = OpenCultTheme.shapes.sheetSquircle,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(bottom = 28.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Text(
+                    text = "Recovery & Strain Breakdown",
+                    style = OpenCultTheme.typography.pageTitle,
+                    color = colors.textPrimary,
+                )
+                Text(
+                    text = recDetail.report.actionGuidance,
+                    style = OpenCultTheme.typography.body,
+                    color = colors.textSecondary,
+                )
+
+                val stages = recDetail.context.sleepStages
+                OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Sleep Architecture", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    if (stages != null && stages.inBedTotalMinutes > 0) {
+                        val total = stages.inBedTotalMinutes.toFloat().coerceAtLeast(1f)
+                        SleepStagesBreakdownBar(
+                            stages = persistentListOf(
+                                SleepStageSegment("Deep", stages.deepMinutes, stages.deepMinutes / total, colors.brandCobalt),
+                                SleepStageSegment("REM", stages.remMinutes, stages.remMinutes / total, colors.bentoLavenderWave),
+                                SleepStageSegment("Light", stages.lightMinutes, stages.lightMinutes / total, colors.emerald),
+                                SleepStageSegment("Awake", stages.awakeMinutes, stages.awakeMinutes / total, colors.goldAmber),
+                            ),
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "Deep ${stages.deepMinutes}m  |  REM ${stages.remMinutes}m  |  Light ${stages.lightMinutes}m  |  Awake ${stages.awakeMinutes}m",
+                            style = OpenCultTheme.typography.microLabel,
+                            color = colors.textSecondary,
+                        )
+                    } else {
+                        Text(
+                            text = recDetail.context.sleepDurationMinutes?.let {
+                                "Total sleep logged: ${it / 60}h ${it % 60}m (stage breakdown not provided by source)."
+                            } ?: "No SleepSessionRecord recorded in Health Connect for this date.",
+                            style = OpenCultTheme.typography.body,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+
+                OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Workouts (Last 48h)", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    val workouts = recDetail.context.workoutsLast48h
+                    if (!recDetail.context.hasExercisePermission) {
+                        Text("Read Exercise permission not yet granted.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
+                    } else if (workouts.isEmpty()) {
+                        Text("0 workouts logged in the last 48 hours.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
+                    } else {
+                        workouts.take(5).forEach { w ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("${w.category}: ${w.title}", style = OpenCultTheme.typography.body, color = colors.textPrimary)
+                                OpenCultStatusChip(label = "${w.durationMinutes} min")
+                            }
+                        }
+                    }
+                }
+
+                OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Text("Weighted Signal Contributions", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+                    Spacer(Modifier.height(6.dp))
+                    recDetail.report.components.forEach { comp ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(comp.title, style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                                Text(comp.summaryText, style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
+                            }
+                            OpenCultStatusChip(
+                                label = if (comp.available && comp.score0To100 != null) {
+                                    "${comp.score0To100} (${(comp.normalizedWeight * 100).toInt()}%)"
+                                } else {
+                                    "Missing"
+                                },
+                                containerColor = if (comp.available) colors.cobaltSubtle else colors.subtlePillSurface,
+                                contentColor = if (comp.available) colors.brandCobalt else colors.textMuted,
+                            )
+                        }
+                    }
+                }
+
+                if (state.missingHcPermissionsCount > 0) {
+                    OpenCultPrimaryButton(
+                        text = "Grant Missing Health Connect Access (${state.missingHcPermissionsCount})",
+                        onClick = {
+                            showRecoverySheet = false
+                            onRequestHealthConnectPermissions()
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Preview(name = "Home Empty Daylight", widthDp = 360, heightDp = 800, showBackground = true)
@@ -818,6 +1072,47 @@ private fun HomeEmptyDaylightPreview() {
             state = HomeDashboardUiState(
                 dailyHealthContext = DailyHealthContext(LocalDate.now(), 6840L, 425L, 2040),
                 hcGrantedCount = 13,
+            ),
+            decodeMetric = { _, _ -> null },
+            onSelectDate = {},
+            onSelectProfile = {},
+            onToggleMemberLock = {},
+            onReassignPending = { _, _ -> },
+            onOpenWeighIn = {},
+            onOpenMeasurementDetail = {},
+            onOpenInspector = {},
+            onOpenProfiles = {},
+        )
+    }
+}
+
+@Preview(name = "Home Recovery 1.5x", widthDp = 360, heightDp = 800, fontScale = 1.5f, showBackground = true)
+@Composable
+private fun HomeRecovery15Preview() {
+    val recCtx = RecoveryHealthContext(
+        date = LocalDate.now(),
+        sleepDurationMinutes = 465,
+        hrvRmssdMs = 66.0,
+        hrvBaseline30dMs = 58.0,
+        hasSleepPermission = true,
+        hasExercisePermission = true,
+        hasHrvPermission = true,
+    )
+    val recReport = RecoveryScoreEngine.evaluate(
+        RecoveryInput(
+            measuredAtEpochMillis = 3_600_000L,
+            sleepDurationMinutes = 465,
+            hrvRmssdMs = 66.0,
+            hrvBaseline30dMs = 58.0,
+            hasWorkoutHistoryAccess = true,
+        ),
+    )
+    OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+        HomeScreenContent(
+            state = HomeDashboardUiState(
+                dailyHealthContext = DailyHealthContext(LocalDate.now(), 6840L, 465L, 2040),
+                recoveryWithContext = RecoveryWithContext(recCtx, recReport),
+                hcGrantedCount = 14,
             ),
             decodeMetric = { _, _ -> null },
             onSelectDate = {},

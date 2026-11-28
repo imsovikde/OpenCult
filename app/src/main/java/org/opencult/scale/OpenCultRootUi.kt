@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,18 +67,25 @@ fun OpenCultRootUi(
     onEnableBluetooth: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onOpenHealthConnectSettings: () -> Unit = {},
+    autoOpenWeighInSeq: Int = 0,
+    onCloseWeighInSession: () -> Unit = {},
 ) {
     var activeTab by remember { mutableStateOf(OpenCultDestination.HOME) }
     var activeOverlay by remember { mutableStateOf<OverlayRoute?>(null) }
     val reducedMotion = OpenCultTheme.reducedMotion
+
+    LaunchedEffect(autoOpenWeighInSeq) {
+        if (autoOpenWeighInSeq > 0 && isOnboarded && activeOverlay !is OverlayRoute.WeighIn) {
+            activeOverlay = OverlayRoute.WeighIn
+        }
+    }
 
     val backEnabled = activeOverlay != null || (isOnboarded && activeTab != OpenCultDestination.HOME)
     val navEventState = rememberNavigationEventState(
         currentInfo = OpenCultRouteNavInfo(
             when {
                 !isOnboarded -> "onboarding"
-                activeOverlay != null -> activeOverlay!!::class.simpleName ?: "overlay"
-                else -> activeTab.route
+                else -> activeOverlay?.let { it::class.simpleName } ?: activeTab.route
             },
         ),
     )
@@ -87,6 +95,9 @@ fun OpenCultRootUi(
         isBackEnabled = backEnabled,
         onBackCompleted = {
             if (activeOverlay != null) {
+                if (activeOverlay is OverlayRoute.WeighIn) {
+                    onCloseWeighInSession()
+                }
                 activeOverlay = null
             } else if (activeTab != OpenCultDestination.HOME) {
                 activeTab = OpenCultDestination.HOME
@@ -137,7 +148,10 @@ fun OpenCultRootUi(
                                     onRequestBlePermissions = onRequestBlePermissions,
                                     onEnableBluetooth = onEnableBluetooth,
                                     onOpenAppSettings = onOpenAppSettings,
-                                    onClose = { activeOverlay = null },
+                                    onClose = {
+                                        onCloseWeighInSession()
+                                        activeOverlay = null
+                                    },
                                     onMeasurementCommitted = { id ->
                                         activeOverlay = OverlayRoute.MeasurementDetail(id)
                                     },
@@ -169,6 +183,7 @@ fun OpenCultRootUi(
                                         onOpenMeasurementDetail = { id -> activeOverlay = OverlayRoute.MeasurementDetail(id) },
                                         onOpenInspector = { activeOverlay = OverlayRoute.Inspector },
                                         onOpenProfiles = { activeTab = OpenCultDestination.PROFILES },
+                                        onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                                     )
                                     OpenCultDestination.BODY_MAP -> BodyMapScreen()
                                     OpenCultDestination.REPORTS -> ReportsScreen()

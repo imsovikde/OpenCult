@@ -197,7 +197,7 @@ private enum class DetailMetricFilter {
 }
 
 /**
- * DRD:S-02 Measurement Detail: 56 parameters grouped across 7 accordion categories,
+ * DRD:S-02 Measurement Detail: all 61 parameters grouped across 7 accordion categories,
  * true stored tier/decimals precision, clickable Canvas Trend Explorer drill-down per metric,
  * orphan-safe member reassignment, Health Connect sync ledger, and raw BLE packet link.
  */
@@ -292,30 +292,64 @@ fun MeasurementDetailScreen(
                 color = colors.textSecondary,
             )
             Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OpenCultSecondaryButton(
-                    text = "Reassign",
-                    onClick = { showReassign = true },
-                    modifier = Modifier.weight(1f),
-                )
-                OpenCultSecondaryButton(
-                    text = "Packets (${detail.rawPackets.size})",
-                    onClick = onOpenInspector,
-                    modifier = Modifier.weight(1f),
-                )
-                OpenCultSecondaryButton(
-                    text = "Delete",
-                    onClick = {
-                        scope.launch {
-                            viewModel.deleteMeasurement(m.id)
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
+            val largeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.25f
+            if (largeFont) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OpenCultSecondaryButton(
+                            text = "Reassign",
+                            onClick = { showReassign = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OpenCultSecondaryButton(
+                            text = "Packets (${detail.rawPackets.size})",
+                            onClick = onOpenInspector,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    OpenCultSecondaryButton(
+                        text = "Delete Measurement",
+                        onClick = {
+                            scope.launch {
+                                viewModel.deleteMeasurement(m.id)
+                                onBack()
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OpenCultSecondaryButton(
+                        text = "Reassign",
+                        onClick = { showReassign = true },
+                        modifier = Modifier.weight(1f),
+                    )
+                    OpenCultSecondaryButton(
+                        text = "Packets (${detail.rawPackets.size})",
+                        onClick = onOpenInspector,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OpenCultSecondaryButton(
+                        text = "Delete",
+                        onClick = {
+                            scope.launch {
+                                viewModel.deleteMeasurement(m.id)
+                                onBack()
+                            }
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
             Spacer(Modifier.height(8.dp))
             OpenCultSecondaryButton(
@@ -424,7 +458,7 @@ fun MeasurementDetailScreen(
                                             if (metric.value != null) trendInspectMetric = metric
                                         }
                                         .padding(vertical = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {

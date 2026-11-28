@@ -12,7 +12,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.app.ActivityCompat
@@ -92,6 +94,12 @@ class MainActivity : ComponentActivity() {
             val bluetoothEnabled by viewModel.bluetoothEnabled.collectAsStateWithLifecycle()
             val hcGrantedCount by viewModel.hcGrantedCount.collectAsStateWithLifecycle()
             val hcAvailability by viewModel.hcAvailability.collectAsStateWithLifecycle()
+            var autoOpenWeighInSeq by androidx.compose.runtime.remember { mutableIntStateOf(0) }
+            LaunchedEffect(Unit) {
+                viewModel.autoOpenWeighInRequests.collect {
+                    autoOpenWeighInSeq += 1
+                }
+            }
             val showHcRationale = incomingAction == "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" ||
                 incomingAction == Intent.ACTION_VIEW_PERMISSION_USAGE
             val rationaleTitle = getString(R.string.health_connect_rationale_title)
@@ -109,6 +117,7 @@ class MainActivity : ComponentActivity() {
                     permissionFeedback = permissionFeedback,
                     onDismissPermissionFeedback = { permissionFeedback = null },
                     appVersionLabel = viewModel.appVersionLabel,
+                    autoOpenWeighInSeq = autoOpenWeighInSeq,
                     onRequestBlePermissions = { requestBlePermissionsWithFallback() },
                     onEnableBluetooth = { requestEnableBluetooth() },
                     onOpenAppSettings = { openAppDetailsSettings() },
@@ -116,6 +125,7 @@ class MainActivity : ComponentActivity() {
                     onOpenHealthConnectSettings = { openHealthConnectSettings() },
                     onChangeThemeMode = { viewModel.setThemeMode(it) },
                     onOnboardingCompleted = { viewModel.markOnboarded() },
+                    onCloseWeighInSession = { viewModel.clearCompletedWeighInSession() },
                 )
             }
         }
@@ -234,8 +244,18 @@ class MainActivity : ComponentActivity() {
         viewModel.handleIncomingOAuthIntent(intent)
     }
 
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppStart()
+    }
+
     override fun onResume() {
         super.onResume()
         viewModel.refreshRuntimePermissions()
+    }
+
+    override fun onStop() {
+        viewModel.onAppStop()
+        super.onStop()
     }
 }
