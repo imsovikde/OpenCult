@@ -184,25 +184,40 @@ class AndroidHealthConnectPlatformClient @Inject constructor(
 
     override suspend fun readDailyContext(date: LocalDate, includeRestingHr: Boolean): DailyHealthContext {
         val client = clientOrNull() ?: return DailyHealthContext(date, null, null, null)
+        val granted = runCatching { client.permissionController.getGrantedPermissions() }.getOrDefault(emptySet())
+        val aggregateMetrics = setOfNotNull(
+            StepsRecord.COUNT_TOTAL.takeIf { HealthPermission.getReadPermission(StepsRecord::class) in granted },
+            SleepSessionRecord.SLEEP_DURATION_TOTAL.takeIf {
+                HealthPermission.getReadPermission(SleepSessionRecord::class) in granted
+            },
+            TotalCaloriesBurnedRecord.ENERGY_TOTAL.takeIf {
+                HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class) in granted
+            },
+            ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL.takeIf {
+                HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class) in granted
+            },
+        )
         val zone = ZoneId.systemDefault()
         val start = date.atStartOfDay(zone).toInstant()
         val end = date.plusDays(1).atStartOfDay(zone).toInstant()
-        val result = client.aggregate(
-            AggregateRequest(
-                metrics = setOf(
-                    StepsRecord.COUNT_TOTAL,
-                    SleepSessionRecord.SLEEP_DURATION_TOTAL,
-                    TotalCaloriesBurnedRecord.ENERGY_TOTAL,
-                    ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL,
-                ),
-                timeRangeFilter = TimeRangeFilter.between(start, end),
-            ),
-        )
-        val steps = result[StepsRecord.COUNT_TOTAL]
-        val sleepMins = result[SleepSessionRecord.SLEEP_DURATION_TOTAL]?.toMinutes()
-        val totalKcal = result[TotalCaloriesBurnedRecord.ENERGY_TOTAL]?.inKilocalories?.toInt()
-        val activeKcal = result[ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL]?.inKilocalories?.toInt()
-        val restingHr = if (includeRestingHr) {
+        val result = if (aggregateMetrics.isNotEmpty()) {
+            runCatching {
+                client.aggregate(
+                    AggregateRequest(
+                        metrics = aggregateMetrics,
+                        timeRangeFilter = TimeRangeFilter.between(start, end),
+                    ),
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        val steps = result?.get(StepsRecord.COUNT_TOTAL)
+        val sleepMins = result?.get(SleepSessionRecord.SLEEP_DURATION_TOTAL)?.toMinutes()
+        val totalKcal = result?.get(TotalCaloriesBurnedRecord.ENERGY_TOTAL)?.inKilocalories?.toInt()
+        val activeKcal = result?.get(ActiveCaloriesBurnedRecord.ACTIVE_CALORIES_TOTAL)?.inKilocalories?.toInt()
+        val hasRhrPerm = HealthPermission.getReadPermission(RestingHeartRateRecord::class) in granted
+        val restingHr = if (includeRestingHr && hasRhrPerm) {
             runCatching {
                 val rhrResp = client.readRecords(
                     ReadRecordsRequest(
@@ -249,49 +264,17 @@ class AndroidHealthConnectPlatformClient @Inject constructor(
         var sleepMins: Int? = null
         var sleepStagesSummary: RecoverySleepStageSummary? = null
         if (hasSleep) {
-            runCatching {
-                val resp = client.readRecords(
+            val sleepRecords = runCatching {
+                client.readRecords(
                     ReadRecordsRequest(
                         recordType = SleepSessionRecord::class,
                         timeRangeFilter = TimeRangeFilter.between(sleepStart, sleepEnd),
                     ),
-                )
-                if (resp.records.isNotEmpty()) {
-                    var deep = 0
-                    var rem = 0
-                    var light = 0
-                    var awake = 0
-                    var fallbackTotal = 0
-                    resp.records.forEach { rec ->
-                        val stages = rec.stages
-                        if (stages.isNotEmpty()) {
-                            stages.forEach { st ->
-                                val mins = Duration.between(st.startTime, st.endTime).toMinutes().toInt().coerceAtLeast(0)
-                                when (st.stage) {
-                                    SleepSessionRecord.STAGE_TYPE_DEEP -> deep += mins
-                                    SleepSessionRecord.STAGE_TYPE_REM -> rem += mins
-                                    SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> light += mins
-                                    SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> awake += mins
-                                }
-                            }
-                        } else {
-                            fallbackTotal += Duration.between(rec.startTime, rec.endTime).toMinutes().toInt().coerceAtLeast(0)
-                        }
-                    }
-                    val stageSleepTotal = deep + rem + light
-                    if (stageSleepTotal > 0) {
-                        sleepStagesSummary = RecoverySleepStageSummary(
-                            deepMinutes = deep,
-                            remMinutes = rem,
-                            lightMinutes = light,
-                            awakeMinutes = awake,
-                        )
-                        sleepMins = stageSleepTotal
-                    } else if (fallbackTotal > 0) {
-                        sleepMins = fallbackTotal
-                    }
-                }
-            }
+                ).records
+            }.getOrDefault(emptyList())
+            val (resolvedSleepMins, resolvedStages) = summarizeSleepRecords(sleepRecords)
+            sleepMins = resolvedSleepMins
+            sleepStagesSummary = resolvedStages
         }
 
         val workouts = if (hasExercise) {
@@ -400,6 +383,43 @@ class AndroidHealthConnectPlatformClient @Inject constructor(
         ExerciseSessionRecord.EXERCISE_TYPE_STRETCHING,
         -> "Mobility"
         else -> "Workout"
+    }
+
+    private fun summarizeSleepRecords(
+        records: List<SleepSessionRecord>,
+    ): Pair<Int?, RecoverySleepStageSummary?> {
+        if (records.isEmpty()) return null to null
+        var deep = 0
+        var rem = 0
+        var light = 0
+        var awake = 0
+        var fallbackTotal = 0
+        for (rec in records) {
+            if (rec.stages.isNotEmpty()) {
+                for (st in rec.stages) {
+                    val mins = Duration.between(st.startTime, st.endTime).toMinutes().toInt().coerceAtLeast(0)
+                    when (st.stage) {
+                        SleepSessionRecord.STAGE_TYPE_DEEP -> deep += mins
+                        SleepSessionRecord.STAGE_TYPE_REM -> rem += mins
+                        SleepSessionRecord.STAGE_TYPE_LIGHT, SleepSessionRecord.STAGE_TYPE_SLEEPING -> light += mins
+                        SleepSessionRecord.STAGE_TYPE_AWAKE, SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED -> awake += mins
+                    }
+                }
+            } else {
+                fallbackTotal += Duration.between(rec.startTime, rec.endTime).toMinutes().toInt().coerceAtLeast(0)
+            }
+        }
+        val stageSleepTotal = deep + rem + light
+        return when {
+            stageSleepTotal > 0 -> stageSleepTotal to RecoverySleepStageSummary(
+                deepMinutes = deep,
+                remMinutes = rem,
+                lightMinutes = light,
+                awakeMinutes = awake,
+            )
+            fallbackTotal > 0 -> fallbackTotal to null
+            else -> null to null
+        }
     }
 
     override suspend fun getWeightChangesToken(): String {

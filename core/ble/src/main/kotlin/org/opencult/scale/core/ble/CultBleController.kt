@@ -748,17 +748,17 @@ class CultBleController @Inject constructor(
                             handleNotification(peripheral, CultBleConstants.CHAR_CHIPSEA_RX_SHORT, bytes)
                         }
                     } else if (fff4Notify != null) {
-                        val subscribeFff2 = fff2Fallback != null && hasNotifyOrIndicate(fff2Fallback)
+                        val fff2NotifyChar = fff2Fallback?.takeIf { hasNotifyOrIndicate(it) }
                         scheduleHandshakeAfterCccd(
                             peripheral,
                             HandshakeProtocol.ONEBYONE_FFF0,
-                            expectedNotifyCount = if (subscribeFff2) 2 else 1,
+                            expectedNotifyCount = if (fff2NotifyChar != null) 2 else 1,
                         )
                         peripheral.observe(fff4Notify, true) { bytes ->
                             handleNotification(peripheral, CultBleConstants.CHAR_NOTIFY_SHORT, bytes)
                         }
-                        if (subscribeFff2 && fff2Fallback != null) {
-                            peripheral.observe(fff2Fallback, true) { bytes ->
+                        if (fff2NotifyChar != null) {
+                            peripheral.observe(fff2NotifyChar, true) { bytes ->
                                 handleNotification(peripheral, CultBleConstants.CHAR_CHIPSEA_TX_SHORT, bytes)
                             }
                         }
