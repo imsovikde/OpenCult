@@ -27,8 +27,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -79,7 +81,7 @@ fun HeroWeightSparkChart(
             .height(64.dp)
             .semantics { contentDescription = "Recent weight spark-bars" },
     ) {
-        if (bars.isEmpty()) return@Canvas
+        if (bars.isEmpty() || size.width <= 1f || size.height <= 1f) return@Canvas
         val barMaxWidth = 8.dp.toPx()
         val gap = 6.dp.toPx()
         val count = bars.size
@@ -135,7 +137,7 @@ fun OverviewWaveSparkline(
             .height(68.dp)
             .semantics { contentDescription = "Body composition trend wave" },
     ) {
-        if (values.size < 2) return@Canvas
+        if (values.size < 2 || size.width <= 1f || size.height <= 1f) return@Canvas
         val min = values.minOrNull() ?: 0f
         val max = values.maxOrNull() ?: 1f
         val span = (max - min).coerceAtLeast(0.5f)
@@ -143,9 +145,9 @@ fun OverviewWaveSparkline(
         val usableH = (size.height - padY * 2f).coerceAtLeast(4f)
         val stepX = size.width / (values.size - 1)
 
-        curvePath.reset()
-        fillPath.reset()
-        segmentPath.reset()
+        curvePath.rewind()
+        fillPath.rewind()
+        segmentPath.rewind()
 
         val points = List(values.size) { i ->
             val norm = (values[i] - min) / span
@@ -222,6 +224,7 @@ fun BodyFatArcGauge(
             .height(176.dp)
             .semantics { contentDescription = "Body fat classification arc gauge at $bodyFatPct percent" },
     ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val strokePx = with(density) { 18.dp.toPx() }
         val thumbOuterR = with(density) { 12.dp.toPx() }
         val thumbInnerR = with(density) { 6.dp.toPx() }
@@ -352,21 +355,24 @@ fun StippledBarChart(
     val labelStyle: TextStyle = OpenCultTheme.typography.microLabel.copy(color = colors.textMuted)
     val activeLabelStyle: TextStyle = OpenCultTheme.typography.microLabel.copy(color = colors.textPrimary)
 
+    val haptic = LocalHapticFeedback.current
+    val clipPathObj = remember { Path() }
     Box(modifier = modifier.fillMaxWidth().height(210.dp)) {
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(entries) {
                     detectTapGestures { offset ->
-                        if (entries.isEmpty()) return@detectTapGestures
+                        if (entries.isEmpty() || size.width <= 0) return@detectTapGestures
                         val slot = size.width.toFloat() / entries.size
                         val tapped = (offset.x / slot).toInt().coerceIn(0, entries.lastIndex)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         onSelectIndex(tapped)
                     }
                 }
                 .semantics { contentDescription = "Trend stippled bar chart" },
         ) {
-            if (entries.isEmpty()) return@Canvas
+            if (entries.isEmpty() || size.width <= 1f || size.height <= 1f) return@Canvas
             val minV = (entries.minOf { it.value } * 0.85f).coerceAtLeast(0f)
             val maxV = entries.maxOf { it.value }.coerceAtLeast(minV + 1f)
             val span = (maxV - minV).coerceAtLeast(1f)
@@ -380,7 +386,6 @@ fun StippledBarChart(
             val totalW = barW * count + gap * (count - 1)
             val startX = (size.width - totalW) / 2f
             val cornerR = CornerRadius(16.dp.toPx(), 16.dp.toPx())
-            val clipPathObj = Path()
 
             val pitch = 6.dp.toPx()
             val oddShift = 3.dp.toPx()
@@ -408,7 +413,7 @@ fun StippledBarChart(
                     val measuredBadge = textMeasurer.measure(entry.badgeText, badgeStyle)
                     val pillW = measuredBadge.size.width + 16.dp.toPx()
                     val pillH = measuredBadge.size.height + 8.dp.toPx()
-                    val pillLeft = (left + barW / 2f - pillW / 2f).coerceIn(0f, size.width - pillW)
+                    val pillLeft = clampCanvasCoordinate(left + barW / 2f - pillW / 2f, pillW, size.width)
                     val pillTop = (top - pillH - 6.dp.toPx()).coerceAtLeast(0f)
                     drawRoundRect(
                         color = colors.dockBackground,
@@ -427,7 +432,7 @@ fun StippledBarChart(
                         size = Size(barW, barH),
                         cornerRadius = cornerR,
                     )
-                    clipPathObj.reset()
+                    clipPathObj.rewind()
                     clipPathObj.addRoundRect(RoundRect(barRect, cornerR))
                     clipPath(clipPathObj) {
                         var rowIdx = 0
@@ -456,7 +461,7 @@ fun StippledBarChart(
                 drawText(
                     textLayoutResult = lblLayout,
                     topLeft = Offset(
-                        x = (left + barW / 2f - lblLayout.size.width / 2f).coerceIn(0f, size.width - lblLayout.size.width),
+                        x = clampCanvasCoordinate(left + barW / 2f - lblLayout.size.width / 2f, lblLayout.size.width.toFloat(), size.width),
                         y = chartBottom + 6.dp.toPx(),
                     ),
                 )
@@ -516,6 +521,7 @@ fun AnatomicalBodyMapCanvas(
             }
             .semantics { contentDescription = "Five-segment anatomical body composition map" },
     ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
         val cx = size.width / 2f
         val topY = 12.dp.toPx()
 
@@ -590,6 +596,7 @@ fun MetricTrendLineChart(
 ) {
     val colors = OpenCultTheme.colors
     val reducedMotion = OpenCultTheme.reducedMotion
+    val haptic = LocalHapticFeedback.current
     val reveal = remember(points) { Animatable(if (reducedMotion) 1f else 0f) }
     val textMeasurer = rememberTextMeasurer()
 
@@ -612,18 +619,19 @@ fun MetricTrendLineChart(
             .height(180.dp)
             .pointerInput(points) {
                 detectTapGestures { pos ->
-                    if (points.size < 2) return@detectTapGestures
+                    if (points.size < 2 || size.width <= 0) return@detectTapGestures
                     val padX = 16.dp.toPx()
                     val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
                     val idx = (((pos.x - padX) / usableW) * (points.size - 1))
                         .let { kotlin.math.round(it.toDouble()).toInt() }
                         .coerceIn(0, points.lastIndex)
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectIndex(idx)
                 }
             }
             .semantics { contentDescription = "Interactive metric trend explorer" },
     ) {
-        if (points.isEmpty()) return@Canvas
+        if (points.isEmpty() || size.width <= 1f || size.height <= 1f) return@Canvas
         val minV = points.minOf { it.value }
         val maxV = points.maxOf { it.value }
         val span = (maxV - minV).coerceAtLeast(0.5f)
@@ -655,9 +663,9 @@ fun MetricTrendLineChart(
         }
 
         if (coords.size >= 2) {
-            curvePath.reset()
-            fillPath.reset()
-            segPath.reset()
+            curvePath.rewind()
+            fillPath.rewind()
+            segPath.rewind()
             curvePath.moveTo(coords.first().x, coords.first().y)
             fillPath.moveTo(coords.first().x, padTop + usableH)
             fillPath.lineTo(coords.first().x, coords.first().y)
@@ -695,7 +703,7 @@ fun MetricTrendLineChart(
                 val measured = textMeasurer.measure(points[idx].badgeText, badgeStyle)
                 val pillW = measured.size.width + 14.dp.toPx()
                 val pillH = measured.size.height + 6.dp.toPx()
-                val pLeft = (pt.x - pillW / 2f).coerceIn(0f, size.width - pillW)
+                val pLeft = clampCanvasCoordinate(pt.x - pillW / 2f, pillW, size.width)
                 val pTop = (pt.y - pillH - 10.dp.toPx()).coerceAtLeast(0f)
                 drawRoundRect(
                     color = colors.dockBackground,
@@ -716,11 +724,16 @@ fun MetricTrendLineChart(
                 drawText(
                     textLayoutResult = lbl,
                     topLeft = Offset(
-                        x = (pt.x - lbl.size.width / 2f).coerceIn(0f, size.width - lbl.size.width),
+                        x = clampCanvasCoordinate(pt.x - lbl.size.width / 2f, lbl.size.width.toFloat(), size.width),
                         y = padTop + usableH + 6.dp.toPx(),
                     ),
                 )
             }
         }
     }
+}
+
+private fun clampCanvasCoordinate(desired: Float, itemWidth: Float, canvasWidth: Float): Float {
+    val maxOffset = (canvasWidth - itemWidth).coerceAtLeast(0f)
+    return desired.coerceIn(0f, maxOffset)
 }

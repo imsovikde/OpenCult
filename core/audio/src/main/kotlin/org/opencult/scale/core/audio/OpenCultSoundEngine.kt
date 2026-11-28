@@ -48,26 +48,53 @@ class OpenCultSoundEngine @Inject constructor(
                 if (pcm.isEmpty()) return@runCatching
                 releaseCurrentTrack()
 
-                val bufferSizeBytes = pcm.size * 2
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build(),
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(PcmSoundSynthesizer.SAMPLE_RATE_HZ)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build(),
-                    )
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .setBufferSizeInBytes(bufferSizeBytes)
+                val pcmBytes = pcm.size * 2
+                val minBufBytes = AudioTrack.getMinBufferSize(
+                    PcmSoundSynthesizer.SAMPLE_RATE_HZ,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                )
+                val safeMinBytes = if (minBufBytes > 0) minBufBytes else pcmBytes
+                val usePaddedStatic = safeMinBytes > pcmBytes
+                val samplesToWrite = if (usePaddedStatic) {
+                    val paddedCount = ((safeMinBytes + 1) / 2).coerceAtLeast(pcm.size)
+                    ShortArray(paddedCount).also { pcm.copyInto(it) }
+                } else {
+                    pcm
+                }
+                val bufferSizeBytes = maxOf(samplesToWrite.size * 2, safeMinBytes)
+                val format = AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(PcmSoundSynthesizer.SAMPLE_RATE_HZ)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build()
 
-                val written = track.write(pcm, 0, pcm.size)
+                val track = runCatching {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(format)
+                        .setTransferMode(AudioTrack.MODE_STATIC)
+                        .setBufferSizeInBytes(bufferSizeBytes)
+                        .build()
+                }.getOrElse {
+                    AudioTrack.Builder()
+                        .setAudioAttributes(attrs)
+                        .setAudioFormat(format)
+                        .setTransferMode(AudioTrack.MODE_STREAM)
+                        .setBufferSizeInBytes(bufferSizeBytes)
+                        .build()
+                }
+
+                if (track.state != AudioTrack.STATE_INITIALIZED) {
+                    track.release()
+                    return@runCatching
+                }
+
+                val written = track.write(samplesToWrite, 0, samplesToWrite.size)
                 if (written > 0) {
                     currentTrack = track
                     track.play()

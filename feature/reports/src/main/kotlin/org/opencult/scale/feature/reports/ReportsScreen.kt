@@ -102,7 +102,7 @@ data class ReportsUiState(
             307.4, 311.3, 26.8, 242.1, 256.2,
             267.6, 275.5, 24.5, 219.1, 229.5,
         ),
-    ).metrics.filter { it.id != "who_bmi_category" },
+    ).metrics.filter { it.id !in setOf("who_bmi_category", "body_type_code", "fat_grade") },
 )
 
 @HiltViewModel
@@ -313,7 +313,7 @@ fun ReportsScreenContent(
             }
         }
 
-        // Multi-axis filters: Range, Scale Source, Member Scope, & 56-Parameter Metric Picker
+        // Multi-axis filters: Range, Scale Source, Member Scope, & 61-Parameter Metric Picker
         OpenCultPillSelectorRow(
             options = persistentListOf(
                 PillOption(ReportRange.DAYS_7, "7D"),
@@ -376,13 +376,14 @@ fun ReportsScreenContent(
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = "${activeMetricMeta.prdCode} ${activeMetricMeta.label}",
                     style = OpenCultTheme.typography.sectionTitle,
                     color = colors.textPrimary,
+                    modifier = Modifier.weight(1f),
                 )
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),

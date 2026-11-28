@@ -36,7 +36,10 @@ import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultDestination
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultTextField
+import org.opencult.scale.core.designsystem.components.RecoveryReadinessGaugeCanvas
 import org.opencult.scale.core.designsystem.components.SegmentTier
+import org.opencult.scale.core.designsystem.components.SleepStageSegment
+import org.opencult.scale.core.designsystem.components.SleepStagesBreakdownBar
 import org.opencult.scale.core.designsystem.components.SparkBarEntry
 import org.opencult.scale.core.designsystem.components.StippledBarChart
 import org.opencult.scale.core.designsystem.components.StippledBarEntry
@@ -164,5 +167,71 @@ class DesignSystemGovernanceTest {
         composeRule.onNodeWithContentDescription("Trend stippled bar chart").assertExists()
         composeRule.onNodeWithContentDescription("Five-segment anatomical body composition map").assertExists()
         composeRule.onNodeWithContentDescription("Interactive metric trend explorer").assertExists()
+    }
+
+    @Test
+    fun charts_never_throw_coerceIn_crashes_at_zero_or_ultra_narrow_40dp_width() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                Column(modifier = Modifier.width(0.dp)) {
+                    HeroWeightSparkChart(entries = persistentListOf(SparkBarEntry(72.0f), SparkBarEntry(71.5f)))
+                    BodyFatArcGauge(bodyFatPct = 18.4f)
+                    StippledBarChart(
+                        entries = persistentListOf(
+                            StippledBarEntry("1", "M", 72.1f, "72.10 kg"),
+                            StippledBarEntry("2", "T", 71.8f, "71.80 kg"),
+                        ),
+                        selectedIndex = 0,
+                        onSelectIndex = {},
+                    )
+                    MetricTrendLineChart(
+                        points = persistentListOf(
+                            MetricTrendPoint("Today", 75.2f, "75.20 kg"),
+                            MetricTrendPoint("Wed", 74.8f, "74.80 kg"),
+                        ),
+                        selectedIndex = 0,
+                        onSelectIndex = {},
+                    )
+                    RecoveryReadinessGaugeCanvas(score = 84, accentColor = DaylightColors.emerald)
+                    SleepStagesBreakdownBar(
+                        stages = persistentListOf(
+                            SleepStageSegment("Deep", 90, 0.25f, DaylightColors.brandCobalt),
+                            SleepStageSegment("REM", 95, 0.26f, DaylightColors.bentoLavenderWave),
+                        ),
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun charts_render_cleanly_in_40dp_container_with_long_pill_labels() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                Column(modifier = Modifier.width(40.dp)) {
+                    StippledBarChart(
+                        entries = persistentListOf(
+                            StippledBarEntry("1", "LongLabelMon", 72.1f, "999.99 kg"),
+                            StippledBarEntry("2", "LongLabelTue", 71.8f, "998.99 kg"),
+                        ),
+                        selectedIndex = 1,
+                        onSelectIndex = {},
+                    )
+                    MetricTrendLineChart(
+                        points = persistentListOf(
+                            MetricTrendPoint("Nov 28, 2026", 75.2f, "100.40 kg"),
+                            MetricTrendPoint("Nov 29, 2026", 74.8f, "99.90 kg"),
+                        ),
+                        selectedIndex = 1,
+                        onSelectIndex = {},
+                    )
+                    RecoveryReadinessGaugeCanvas(score = null, accentColor = ObsidianColors.brandCobalt)
+                    SleepStagesBreakdownBar(stages = persistentListOf())
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Recovery readiness gauge awaiting Health Connect signals").assertExists()
     }
 }

@@ -193,8 +193,7 @@ fun OpenCultTextField(
                                 text = placeholder,
                                 style = OpenCultTheme.typography.body,
                                 color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
+                                maxLines = 2,
                             )
                         }
                         innerTextField()
@@ -203,10 +202,11 @@ fun OpenCultTextField(
                 }
             },
         )
-        if (hasError) {
+        val errMsg = errorText
+        if (!errMsg.isNullOrBlank()) {
             Spacer(Modifier.height(4.dp))
             Text(
-                text = errorText!!,
+                text = errMsg,
                 style = OpenCultTheme.typography.microLabel,
                 color = colors.coralAlert,
             )
@@ -248,8 +248,8 @@ fun OpenCultPrimaryButton(
             text = text,
             style = OpenCultTheme.typography.buttonLabel,
             color = fg,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
         )
     }
 }
@@ -285,8 +285,7 @@ fun OpenCultSecondaryButton(
             style = OpenCultTheme.typography.buttonLabel,
             color = if (enabled) colors.textPrimary else colors.textMuted,
             textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
+            maxLines = 3,
         )
     }
 }
@@ -312,7 +311,6 @@ fun OpenCultStatusChip(
             style = OpenCultTheme.typography.microLabel,
             color = contentColor,
             maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
     }
 }

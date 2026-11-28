@@ -1,9 +1,12 @@
 package org.opencult.scale.feature.reports
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,7 +16,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34])
+@Config(sdk = [34], qualifiers = "w360dp-h800dp")
 class ReportsScreenTest {
 
     @get:Rule
@@ -22,11 +25,14 @@ class ReportsScreenTest {
     @Test
     fun reports_empty_state_shows_dash_percent_and_filter_pills_without_fake_fallback() {
         composeRule.setContent {
-            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
-                ReportsScreenContent(
-                    state = ReportsUiState(),
-                    metricLookup = { _, _ -> null },
-                )
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
+                OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                    ReportsScreenContent(
+                        state = ReportsUiState(),
+                        metricLookup = { _, _ -> null },
+                    )
+                }
             }
         }
 
@@ -36,6 +42,6 @@ class ReportsScreenTest {
         composeRule.onNodeWithText("7D").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("30D").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("All").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("All 55").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("All 58").performScrollTo().assertIsDisplayed()
     }
 }
