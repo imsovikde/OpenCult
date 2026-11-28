@@ -196,4 +196,36 @@ class BodyMetricsEngineTest {
         assertThat(report.coleR0Ohm).isNotNull()
         assertThat(report.coleRinfOhm).isNotNull()
     }
+
+    @Test
+    fun standard_capability_filters_pro_exclusives_and_populates_consumer_descriptions_and_ranges() {
+        val stdReport = BodyMetricsEngine.calculate(
+            anthropometry = defaultUser,
+            requestedTier = ScaleTier.CULT_BF01_4E,
+            weightKg = 74.8,
+            heartRateBpm = 68,
+            singleFreq50KhzOhm = 485.0,
+        )
+        val filtered = stdReport.metrics.filterForCapability(ScaleCapabilityMode.STANDARD)
+        assertThat(filtered.none { it.isProOnly }).isTrue()
+        assertThat(filtered.count { it.value != null }).isAtLeast(35)
+        assertThat(filtered.none { it.id == "ecw_tbw_ratio" || it.id == "seg_muscle_left_arm_kg" }).isTrue()
+        assertThat(filtered.all { it.description.isNotBlank() }).isTrue()
+        assertThat(filtered.count { it.referenceRange != null }).isAtLeast(15)
+
+        assertThat(
+            resolveScaleCapabilityMode(
+                pairedModelTiers = listOf("cult_bf01_4e"),
+                preferredTierPref = ScaleTier.CULT_PRO_8E.name,
+                hasProHistory = true,
+            ),
+        ).isEqualTo(ScaleCapabilityMode.STANDARD)
+
+        assertThat(
+            resolveScaleCapabilityMode(
+                pairedModelTiers = listOf("cult_bf01_4e", "cult_pro_8e"),
+                preferredTierPref = ScaleTier.CULT_BF01_4E.name,
+            ),
+        ).isEqualTo(ScaleCapabilityMode.PRO)
+    }
 }

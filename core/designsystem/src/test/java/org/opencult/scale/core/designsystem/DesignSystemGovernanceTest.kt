@@ -28,8 +28,11 @@ import org.junit.runner.RunWith
 import org.opencult.scale.core.designsystem.components.AnatomicalBodyMapCanvas
 import org.opencult.scale.core.designsystem.components.AnatomicalSegment
 import org.opencult.scale.core.designsystem.components.BodyFatArcGauge
+import org.opencult.scale.core.designsystem.components.CompositionBarSegment
+import org.opencult.scale.core.designsystem.components.CompositionBreakdownBarCanvas
 import org.opencult.scale.core.designsystem.components.DetachedObsidianDock
 import org.opencult.scale.core.designsystem.components.HeroWeightSparkChart
+import org.opencult.scale.core.designsystem.components.MetricSpectrumGaugeBarCanvas
 import org.opencult.scale.core.designsystem.components.MetricTrendLineChart
 import org.opencult.scale.core.designsystem.components.MetricTrendPoint
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
@@ -228,10 +231,47 @@ class DesignSystemGovernanceTest {
                     )
                     RecoveryReadinessGaugeCanvas(score = null, accentColor = ObsidianColors.brandCobalt)
                     SleepStagesBreakdownBar(stages = persistentListOf())
+                    CompositionBreakdownBarCanvas(
+                        segments = persistentListOf(
+                            CompositionBarSegment("Muscle", 0.4f, DaylightColors.brandCobalt),
+                            CompositionBarSegment("Fat", 0.2f, DaylightColors.coralAlert),
+                        ),
+                    )
+                    MetricSpectrumGaugeBarCanvas(
+                        value = 16.5,
+                        min = 5.0,
+                        lowOptimal = 10.0,
+                        highOptimal = 20.0,
+                        max = 35.0,
+                        accentColor = DaylightColors.emerald,
+                    )
                 }
             }
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Recovery readiness gauge awaiting Health Connect signals").assertExists()
+    }
+
+    @Test
+    fun standard_capability_3tab_dock_hides_bodymap_and_exposes_settings_tab() {
+        var selected by mutableStateOf(OpenCultDestination.HOME)
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                DetachedObsidianDock(
+                    selectedDestination = selected,
+                    visibleDestinations = persistentListOf(
+                        OpenCultDestination.HOME,
+                        OpenCultDestination.REPORTS,
+                        OpenCultDestination.PROFILES,
+                    ),
+                    onSelectDestination = { selected = it },
+                    onMeasureClick = {},
+                )
+            }
+        }
+        assertThat(OpenCultDestination.PROFILES.label).isEqualTo("Settings")
+        composeRule.onNodeWithContentDescription("Body Map").assertDoesNotExist()
+        composeRule.onNodeWithContentDescription("Settings").performClick()
+        assertThat(selected).isEqualTo(OpenCultDestination.PROFILES)
     }
 }

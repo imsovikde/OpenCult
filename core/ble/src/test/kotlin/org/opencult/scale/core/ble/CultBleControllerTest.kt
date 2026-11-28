@@ -67,7 +67,8 @@ class CultBleControllerTest {
 
         controller.startScan(defaultUser, ScaleTier.CULT_PRO_8E)
         assertThat(controller.state.value.session.phase).isEqualTo(WeighInPhase.ERROR)
-        assertThat(controller.state.value.session.errorMessage).contains("permissions")
+        assertThat(controller.state.value.session.errorMessage).contains("Bluetooth")
+        assertThat(controller.state.value.session.errorMessage).doesNotContain("BLE")
 
         controller.connectToDevice("AA:BB:CC:DD:EE:FF", defaultUser, ScaleTier.CULT_BF01_4E)
         assertThat(controller.state.value.session.phase).isEqualTo(WeighInPhase.ERROR)
@@ -87,6 +88,7 @@ class CultBleControllerTest {
         )
         assertThat(unnamedFff0).isNotNull()
         assertThat(unnamedFff0?.suggestedTier).isEqualTo(ScaleTier.CULT_PRO_8E)
+        assertThat(unnamedFff0?.name).isEqualTo("Cult Smart Scale Pro")
 
         val unnamedFfb0 = controller.evaluateDiscoveredScale(
             name = null,
@@ -96,6 +98,12 @@ class CultBleControllerTest {
             savedTarget = null,
         )
         assertThat(unnamedFfb0).isNotNull()
+        assertThat(unnamedFfb0?.name).isEqualTo("Cult Smart Scale Pro")
+
+        assertThat(CultBleConstants.consumerModelName(ScaleTier.CULT_BF01_4E)).isEqualTo("Cult Smart Scale")
+        assertThat(
+            CultBleConstants.consumerModelName(ScaleTier.CULT_PRO_FEET_ONLY, hardwareWasProFeetOnly = true),
+        ).isEqualTo("Cult Smart Scale Pro (Foot Sensors)")
 
         val randomSpeaker = controller.evaluateDiscoveredScale(
             name = "JBL Flip",

@@ -152,5 +152,10 @@ class DatabaseAndMatcherTest {
         val newBf = repo.decodeMetricsJson(reassigned.metricsJson)["body_fat_pct"]!!
         assertThat(reassigned.profileId).isEqualTo(femaleProfile.id)
         assertThat(newBf).isNotWithin(0.1).of(origBf)
+
+        val recalculated = repo.recalculateReportFromStored(reassigned, femaleProfile)!!
+        val bmiItem = recalculated.metrics.first { it.id == "bmi" }
+        assertThat(bmiItem.referenceRange).isNotNull()
+        assertThat(bmiItem.description).isNotEmpty()
     }
 }

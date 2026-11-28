@@ -245,12 +245,17 @@ class ScaleFrameParserTest {
         assertThat(lockedNoisy.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(lockedNoisy.completedReport?.z50KhzOhm).isNull()
 
-        // Two consistent impedance frames + HR -> locks as 4E BIA with mean impedance
+        // Consistent impedance requires 3 steady HR frames (HR_LOCK_FRAMES=3) before early completion,
+        // preventing premature pulse cutoff on the very first HR packet.
         val smClean = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
         smClean.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:12").also { smClean.markConnected() }
         smClean.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00))
         smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x00))
-        val finalSnap = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 504, status = 0x36))
+        val holdingPhase2 = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 504, status = 0x36))
+        assertThat(holdingPhase2.phase).isEqualTo(WeighInPhase.FEET_ONLY_LOCKED)
+        assertThat(holdingPhase2.completedReport).isNull()
+
+        val finalSnap = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x36))
         assertThat(finalSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(finalSnap.completedReport?.effectiveTier).isEqualTo(ScaleTier.CULT_BF01_4E)
         assertThat(finalSnap.completedReport?.z50KhzOhm).isWithin(0.1).of(503.0)

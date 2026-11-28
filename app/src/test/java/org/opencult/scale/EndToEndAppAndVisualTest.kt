@@ -124,7 +124,7 @@ class EndToEndAppAndVisualTest {
                             containerColor = colors.elevatedSurface,
                             shape = OpenCultTheme.shapes.heroSquircle,
                         ) {
-                            OpenCultStatusChip(label = "Cult Pro 8E")
+                            OpenCultStatusChip(label = "Cult Smart Scale Pro")
                             Spacer(Modifier.height(8.dp))
                             Text(text = "74.80 kg", style = OpenCultTheme.typography.heroMetric, color = colors.textPrimary)
                             Spacer(Modifier.height(10.dp))
@@ -196,7 +196,7 @@ class EndToEndAppAndVisualTest {
                 Box(modifier = Modifier.fillMaxSize().background(colors.canvas)) {
                     Column(modifier = Modifier.fillMaxSize().padding(20.dp).dockScrollClearance()) {
                         OpenCultBentoCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.elevatedSurface) {
-                            Text("8-Electrode Body Map", style = OpenCultTheme.typography.pageTitle, color = colors.textPrimary)
+                            Text("Body Segment Map", style = OpenCultTheme.typography.pageTitle, color = colors.textPrimary)
                             AnatomicalBodyMapCanvas(
                                 selectedSegment = AnatomicalSegment.TRUNK,
                                 segmentTiers = mapOf(
@@ -222,7 +222,7 @@ class EndToEndAppAndVisualTest {
         }
 
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("8-Electrode Body Map").assertIsDisplayed()
+        composeRule.onNodeWithText("Body Segment Map").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("Reports").performClick()
         assertThat(tappedNav).isTrue()
         val obsidianOut = File(screenshotDir, "visual_bodymap_obsidian.png")
@@ -247,7 +247,6 @@ class EndToEndAppAndVisualTest {
                         onReassignPending = { _, _ -> },
                         onOpenWeighIn = {},
                         onOpenMeasurementDetail = {},
-                        onOpenInspector = {},
                         onOpenProfiles = {},
                         modifier = Modifier.weight(1f),
                     )
@@ -308,7 +307,7 @@ class EndToEndAppAndVisualTest {
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "${metric.prdCode} ${metric.label}",
+                                    text = metric.label,
                                     style = OpenCultTheme.typography.body,
                                     modifier = Modifier.weight(1f),
                                 )
@@ -323,9 +322,9 @@ class EndToEndAppAndVisualTest {
             }
         }
 
-        composeRule.onNodeWithText("M-01 Weight").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("M-57 Weight Control").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("M-61 Fat Grade").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Weight").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Weight Control").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Fat Grade").performScrollTo().assertIsDisplayed()
     }
 
     private fun saveViewBitmap(view: View, dest: File) {

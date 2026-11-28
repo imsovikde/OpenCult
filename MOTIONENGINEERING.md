@@ -98,6 +98,7 @@ When reduced motion is enabled:
 - [ ] BLE lock haptics fire at most once per physical weigh-in lock edge, ignoring coalesced duplicate frames (`INV-21`).
 - [ ] No infinite `rememberInfiniteTransition` or pulse loop stays active when the scan sheet closes, enters Stage 2+, or moves to background.
 - [ ] Enabling `Animator duration scale = Off` (`0x`) removes all translations/ripples cleanly with zero broken states or frozen overlays (`INV-20`).
+- [ ] `MetricSpectrumGaugeBarCanvas` marker glides cleanly using `MotionTokens.TelemetryGlide` and `WeighInScreen` auto-closes smoothly `1500 ms` after unambiguous `"Saved & Synced to Health Connect"` confirmation.
 
 ---
 
