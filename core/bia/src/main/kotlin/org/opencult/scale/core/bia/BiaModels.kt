@@ -18,6 +18,12 @@ enum class ActivityLevel(val multiplier: Double, val label: String) {
 }
 
 @Serializable
+enum class ScaleCapabilityMode {
+    STANDARD,
+    PRO,
+}
+
+@Serializable
 enum class ScaleTier(val sourceWireName: String) {
     CULT_PRO_8E("ble_8e_handles"),
     CULT_PRO_FEET_ONLY("ble_4e_feet"),
@@ -36,14 +42,22 @@ enum class MetricProvenance {
 
 @Serializable
 enum class MetricCategory(val title: String) {
-    CORE_WEIGHT("Core & Weight"),
-    ADIPOSITY("Adiposity & Visceral Fat"),
-    FLUID_BALANCE("Hydration & Dual-Freq Fluids"),
-    MUSCLE_METABOLIC("Muscle & Metabolic Energy"),
-    SKELETAL_PROTEIN("Skeletal & Minerals"),
-    SEGMENTAL("8-Electrode Segmental Split"),
-    CIRCUMFERENCE_INDICES("Symmetry & Limb Indices"),
+    CORE_WEIGHT("Core Weight & Balance"),
+    ADIPOSITY("Body Fat & Visceral Profile"),
+    FLUID_BALANCE("Hydration & Body Fluids"),
+    MUSCLE_METABOLIC("Muscle & Daily Energy"),
+    SKELETAL_PROTEIN("Bone, Protein & Minerals"),
+    SEGMENTAL("Limb & Trunk Breakdown"),
+    CIRCUMFERENCE_INDICES("Body Symmetry & Indices"),
 }
+
+@Serializable
+data class MetricReferenceRange(
+    val min: Double,
+    val lowOptimal: Double,
+    val highOptimal: Double,
+    val max: Double,
+)
 
 @Serializable
 data class UserAnthropometry(
@@ -105,7 +119,31 @@ data class BodyMetricItem(
     val provenance: MetricProvenance,
     val statusLabel: String,
     val decimals: Int = 1,
+    val isProOnly: Boolean = false,
+    val standardConsumerVisible: Boolean = true,
+    val referenceRange: MetricReferenceRange? = null,
+    val description: String = "",
 )
+
+fun resolveScaleCapabilityMode(
+    pairedModelTiers: List<String>,
+    preferredTierPref: String? = null,
+    hasProHistory: Boolean = false,
+): ScaleCapabilityMode = when {
+    pairedModelTiers.any { it == "cult_pro_8e" } -> ScaleCapabilityMode.PRO
+    pairedModelTiers.isNotEmpty() -> ScaleCapabilityMode.STANDARD
+    preferredTierPref == ScaleTier.CULT_PRO_8E.name -> ScaleCapabilityMode.PRO
+    preferredTierPref == ScaleTier.CULT_BF01_4E.name -> ScaleCapabilityMode.STANDARD
+    hasProHistory -> ScaleCapabilityMode.PRO
+    else -> ScaleCapabilityMode.STANDARD
+}
+
+fun List<BodyMetricItem>.filterForCapability(mode: ScaleCapabilityMode): List<BodyMetricItem> =
+    if (mode == ScaleCapabilityMode.PRO) {
+        this
+    } else {
+        filter { !it.isProOnly && it.standardConsumerVisible }
+    }
 
 @Serializable
 data class SegmentalMass(

@@ -44,6 +44,8 @@ object CultBleConstants {
     const val UNIT_ST = 0x02
 
     const val HANDSHAKE_SETTLE_DELAY_MS = 3000L
+    const val IDLE_AFTER_LOCK_TIMEOUT_MS = 6_000L
+    const val MAX_POST_LOCK_SESSION_MS = 45_000L
     const val DF_GRACE_DEADLINE_MS = 1200L
     const val CCCD_INIT_FALLBACK_DELAY_MS = 350L
     const val BLE_SCAN_WINDOW_MS = 30_000L
@@ -53,6 +55,29 @@ object CultBleConstants {
     const val EXPECTED_8E_DF_FRAMES = 4
     const val WEIGHT_LOCK_FRAMES = 3
     const val HR_LOCK_FRAMES = 3
+
+    fun consumerModelName(
+        tier: org.opencult.scale.core.bia.ScaleTier,
+        hardwareWasProFeetOnly: Boolean = false,
+    ): String = when {
+        tier == org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro"
+        hardwareWasProFeetOnly && tier == org.opencult.scale.core.bia.ScaleTier.CULT_PRO_FEET_ONLY ->
+            "Cult Smart Scale Pro (Foot Sensors)"
+        else -> "Cult Smart Scale"
+    }
+
+    fun consumerDiscoveryName(
+        rawName: String?,
+        tier: org.opencult.scale.core.bia.ScaleTier,
+    ): String {
+        val upper = rawName.orEmpty().uppercase()
+        return when {
+            upper.contains("PRO") || upper.contains("BODYPOD") ||
+                (tier == org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E && !isOneByoneOrBf01DeviceName(rawName)) ->
+                "Cult Smart Scale Pro"
+            else -> "Cult Smart Scale"
+        }
+    }
 
     fun isSupportedDeviceName(name: String?): Boolean {
         val upper = name?.uppercase() ?: return false

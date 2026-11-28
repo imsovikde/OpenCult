@@ -129,6 +129,11 @@ class SecureVault @Inject constructor(
         prefs.edit().putBoolean(KEY_ONBOARDED, done).apply()
     }
 
+    fun getPreferredScaleModel(): String? = prefs.getString(KEY_PREFERRED_SCALE_MODEL, null)
+    fun setPreferredScaleModel(modelKey: String?) {
+        prefs.edit().putString(KEY_PREFERRED_SCALE_MODEL, modelKey).apply()
+    }
+
     fun getHealthConnectToken(): String? = getEncryptedString(KEY_HC_CHANGES_TOKEN)
     fun setHealthConnectToken(token: String?) {
         putEncryptedString(KEY_HC_CHANGES_TOKEN, token)
@@ -195,6 +200,7 @@ class SecureVault @Inject constructor(
         private const val KEY_HC_RESTING_HR = "hc_opt_in_resting_hr"
         private const val KEY_HC_BG_READ = "hc_opt_in_bg_read"
         private const val KEY_ONBOARDED = "onboarding_done"
+        private const val KEY_PREFERRED_SCALE_MODEL = "preferred_scale_model"
         private const val KEY_HC_CHANGES_TOKEN = "hc_changes_token"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
     }

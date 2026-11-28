@@ -51,6 +51,7 @@ data class DiscoveredScaleDevice(
     val address: String,
     val rssi: Int,
     val suggestedTier: ScaleTier,
+    val rawAdvertisedName: String = name,
 )
 
 data class SavedScaleTarget(
@@ -102,7 +103,7 @@ class CultBleController @Inject constructor(
                     isPassiveAutoConnecting = false,
                     session = it.session.copy(
                         phase = WeighInPhase.ERROR,
-                        errorMessage = "BLE worker error: ${throwable.message ?: throwable.javaClass.simpleName}",
+                        errorMessage = "Scale connection interrupted: ${throwable.message ?: "please retry."}",
                     ),
                 )
             }
@@ -117,7 +118,7 @@ class CultBleController @Inject constructor(
                 isScanning = false,
                 session = it.session.copy(
                     phase = WeighInPhase.ERROR,
-                    errorMessage = "BLE coroutine error: ${throwable.message ?: throwable.javaClass.simpleName}",
+                    errorMessage = "Scale background sync encountered an error. Please try again.",
                 ),
             )
         }
@@ -129,6 +130,7 @@ class CultBleController @Inject constructor(
     private var stateMachine: ScaleSessionStateMachine? = null
     private var activeAnthropometry: UserAnthropometry? = null
     private var settleTimeoutJob: Job? = null
+    private var maxPostLockJob: Job? = null
     private var dfGraceJob: Job? = null
     private var deferredScanJob: Job? = null
 
@@ -196,7 +198,7 @@ class CultBleController @Inject constructor(
                     isScanning = false,
                     session = it.session.copy(
                         phase = WeighInPhase.ERROR,
-                        errorMessage = "Bluetooth scan and connect permissions are required.",
+                        errorMessage = "Allow Bluetooth & Nearby Devices to connect your scale.",
                     ),
                 )
             }
@@ -221,7 +223,7 @@ class CultBleController @Inject constructor(
                     isScanning = false,
                     session = it.session.copy(
                         phase = WeighInPhase.ERROR,
-                        errorMessage = "Bluetooth adapter is disabled. Enable Bluetooth to connect your Cult scale.",
+                        errorMessage = "Turn on Bluetooth to connect your Cult scale.",
                     ),
                 )
             }
@@ -337,7 +339,7 @@ class CultBleController @Inject constructor(
                         isScanning = false,
                         session = it.session.copy(
                             phase = WeighInPhase.ERROR,
-                            errorMessage = "Could not start BLE scan: ${err.message ?: err.javaClass.simpleName}",
+                            errorMessage = "Could not start scale search right now. Step onto the glass and try again.",
                         ),
                     )
                 }
@@ -415,12 +417,14 @@ class CultBleController @Inject constructor(
         runCatching { mgr.stopScan() }
         dfGraceJob?.cancel()
         settleTimeoutJob?.cancel()
+        maxPostLockJob?.cancel()
         activeAnthropometry = anthropometry
-        val resolvedName = safePeripheralName(peripheral)
-            ?: discoveredMap[address]?.name
-            ?: "Cult Scale"
+        val resolvedRawName = safePeripheralName(peripheral)
+            ?: discoveredMap[address]?.rawAdvertisedName
+            ?: "Cult Smart Scale"
+        val displayModelName = CultBleConstants.consumerDiscoveryName(resolvedRawName, tier)
         val sm = ScaleSessionStateMachine(anthropometry, tier).also { stateMachine = it }
-        val snap = sm.markConnecting(resolvedName, address)
+        val snap = sm.markConnecting(resolvedRawName, address)
         _state.update {
             it.copy(
                 isScanning = false,
@@ -431,12 +435,12 @@ class CultBleController @Inject constructor(
         retriedServiceCacheAddresses.remove(address.uppercase())
         runCatching {
             mgr.connect(peripheral, peripheralCallback)
-        }.onFailure { err ->
+        }.onFailure {
             _state.update {
                 it.copy(
                     session = it.session.copy(
                         phase = WeighInPhase.ERROR,
-                        errorMessage = "Could not connect to $resolvedName: ${err.message ?: err.javaClass.simpleName}",
+                        errorMessage = "Could not connect to $displayModelName. Step briefly on the glass to wake it.",
                     ),
                 )
             }
@@ -447,6 +451,7 @@ class CultBleController @Inject constructor(
         onBleThread {
             val sm = stateMachine ?: return@onBleThread
             settleTimeoutJob?.cancel()
+            maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
             val snap = sm.confirmFeetOnlyAfterTimeout()
             _state.update { it.copy(session = snap) }
@@ -469,6 +474,7 @@ class CultBleController @Inject constructor(
             runCatching { centralManager?.stopScan() }
             dfGraceJob?.cancel()
             settleTimeoutJob?.cancel()
+            maxPostLockJob?.cancel()
             val sm = ScaleSessionStateMachine(anthropometry, tier).also { stateMachine = it }
             sm.markConnecting(deviceName, deviceMac)
             sm.markConnected()
@@ -497,6 +503,7 @@ class CultBleController @Inject constructor(
     fun clearCompletedSessionForIdle() {
         onBleThread {
             settleTimeoutJob?.cancel()
+            maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
             activePeripheral?.let { p ->
                 clearHandshake(p.address)
@@ -513,6 +520,7 @@ class CultBleController @Inject constructor(
     fun disconnectAndReset() {
         onBleThread {
             settleTimeoutJob?.cancel()
+            maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
             deferredScanJob?.cancel()
             passiveDesired = false
@@ -567,17 +575,15 @@ class CultBleController @Inject constructor(
             CultBleConstants.isSupportedDeviceName(name) ||
             CultBleConstants.isSupportedScaleService(serviceUuids)
         if (!supported) return null
-        val resolvedName = name ?: savedTarget?.advertisedName ?: when {
-            CultBleConstants.SERVICE_RUNSTAR_FFB0 in serviceUuids -> "Smart Scale (0xFFB0)"
-            CultBleConstants.SERVICE_SCALE in serviceUuids -> "Smart Scale (0xFFF0)"
-            else -> "Smart Body Scale"
-        }
         val tier = savedTarget?.tier ?: CultBleConstants.suggestedTierForDiscovery(name, serviceUuids)
+        val rawName = name ?: savedTarget?.advertisedName ?: CultBleConstants.consumerModelName(tier)
+        val consumerName = CultBleConstants.consumerDiscoveryName(rawName, tier)
         return DiscoveredScaleDevice(
-            name = resolvedName,
+            name = consumerName,
             address = address,
             rssi = rssi,
             suggestedTier = tier,
+            rawAdvertisedName = rawName,
         )
     }
 
@@ -619,8 +625,9 @@ class CultBleController @Inject constructor(
 
             peripheralCache[peripheral.address] = peripheral
             val existing = discoveredMap[peripheral.address]
-            val finalName = name ?: existing?.name ?: device.name
-            discoveredMap[peripheral.address] = device.copy(name = finalName)
+            val finalRaw = name ?: existing?.rawAdvertisedName ?: device.rawAdvertisedName
+            val finalConsumer = CultBleConstants.consumerDiscoveryName(finalRaw, device.suggestedTier)
+            discoveredMap[peripheral.address] = device.copy(name = finalConsumer, rawAdvertisedName = finalRaw)
             val devicesSnapshot = discoveredMap.values.toList()
             _state.update { it.copy(discoveredDevices = devicesSnapshot) }
 
@@ -647,7 +654,7 @@ class CultBleController @Inject constructor(
                 it.copy(
                     session = it.session.copy(
                         phase = WeighInPhase.ERROR,
-                        errorMessage = "Connection failed (${status.name})",
+                        errorMessage = "Could not connect to the scale. Step briefly on the glass and try again.",
                     ),
                 )
             }
@@ -657,6 +664,7 @@ class CultBleController @Inject constructor(
             clearHandshake(peripheral.address)
             activePeripheral = null
             settleTimeoutJob?.cancel()
+            maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
             val sm = stateMachine
             if (sm != null) {
@@ -689,7 +697,7 @@ class CultBleController @Inject constructor(
                         isPassiveAutoConnecting = false,
                         session = it.session.copy(
                             phase = WeighInPhase.ERROR,
-                            errorMessage = "BLE scan failed (${scanFailure.name})",
+                            errorMessage = "Scale scan interrupted. Make sure Bluetooth is on and step onto the glass.",
                         ),
                     )
                 }
@@ -813,7 +821,7 @@ class CultBleController @Inject constructor(
                     it.copy(
                         session = it.session.copy(
                             phase = WeighInPhase.ERROR,
-                            errorMessage = "GATT service setup failed: ${err.message ?: err.javaClass.simpleName}",
+                            errorMessage = "Scale communication was interrupted before finishing. Please step back on.",
                         ),
                     )
                 }
@@ -960,6 +968,7 @@ class CultBleController @Inject constructor(
             if (updated.completedReport != null) {
                 dfGraceJob?.cancel()
                 settleTimeoutJob?.cancel()
+                maxPostLockJob?.cancel()
                 return
             }
 
@@ -967,15 +976,26 @@ class CultBleController @Inject constructor(
                 if (dfGraceJob?.isActive != true) {
                     dfGraceJob = scope.launch {
                         delay(CultBleConstants.DF_GRACE_DEADLINE_MS)
+                        maxPostLockJob?.cancel()
                         _state.update { it.copy(session = sm.complete8EOnGraceDeadline()) }
                     }
                 }
-            } else if (updated.phase == WeighInPhase.FEET_ONLY_LOCKED) {
+            } else if (updated.phase == WeighInPhase.FEET_ONLY_LOCKED || updated.phase == WeighInPhase.HOLD_HANDLES_BIA) {
                 settleTimeoutJob?.cancel()
                 settleTimeoutJob = scope.launch {
-                    delay(CultBleConstants.HANDSHAKE_SETTLE_DELAY_MS)
-                    if (stateMachine?.current()?.phase == WeighInPhase.FEET_ONLY_LOCKED) {
+                    delay(CultBleConstants.IDLE_AFTER_LOCK_TIMEOUT_MS)
+                    val curPhase = stateMachine?.current()?.phase
+                    if (curPhase == WeighInPhase.FEET_ONLY_LOCKED || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
                         confirmFeetOnlyReading()
+                    }
+                }
+                if (maxPostLockJob?.isActive != true) {
+                    maxPostLockJob = scope.launch {
+                        delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
+                        val curPhase = stateMachine?.current()?.phase
+                        if (curPhase == WeighInPhase.FEET_ONLY_LOCKED || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
+                            confirmFeetOnlyReading()
+                        }
                     }
                 }
             }

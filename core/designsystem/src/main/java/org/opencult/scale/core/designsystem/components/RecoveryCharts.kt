@@ -133,6 +133,42 @@ fun SleepStagesBreakdownBar(
     stages: ImmutableList<SleepStageSegment>,
     modifier: Modifier = Modifier,
 ) {
+    SegmentedCapsuleStripCanvas(
+        segments = stages.map { it.fraction to it.color },
+        description = "Sleep architecture breakdown bar",
+        modifier = modifier,
+    )
+}
+
+@Immutable
+data class CompositionBarSegment(
+    val label: String,
+    val fraction: Float,
+    val color: Color,
+)
+
+/**
+ * Custom rounded-capsule weight composition strip splitting total mass into
+ * Muscle, Body Fat, Body Water, and Bone & Minerals without clipping at narrow widths.
+ */
+@Composable
+fun CompositionBreakdownBarCanvas(
+    segments: ImmutableList<CompositionBarSegment>,
+    modifier: Modifier = Modifier,
+) {
+    SegmentedCapsuleStripCanvas(
+        segments = segments.map { it.fraction to it.color },
+        description = "Body composition breakdown bar",
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun SegmentedCapsuleStripCanvas(
+    segments: List<Pair<Float, Color>>,
+    description: String,
+    modifier: Modifier = Modifier,
+) {
     val colors = OpenCultTheme.colors
     val clipPath = remember { Path() }
 
@@ -140,7 +176,7 @@ fun SleepStagesBreakdownBar(
         modifier = modifier
             .fillMaxWidth()
             .height(14.dp)
-            .semantics { contentDescription = "Sleep architecture breakdown bar" },
+            .semantics { contentDescription = description },
     ) {
         if (size.width <= 1f || size.height <= 1f) return@Canvas
         val radius = CornerRadius(size.height / 2f, size.height / 2f)
@@ -151,26 +187,26 @@ fun SleepStagesBreakdownBar(
             cornerRadius = radius,
         )
 
-        val validStages = stages.filter { it.fraction > 0f }
-        if (validStages.isEmpty()) return@Canvas
+        val valid = segments.filter { it.first > 0f }
+        if (valid.isEmpty()) return@Canvas
 
         clipPath.rewind()
         clipPath.addRoundRect(RoundRect(Rect(Offset.Zero, size), radius))
         clipPath(clipPath) {
             val gapPx = 2.dp.toPx()
-            val totalGap = gapPx * (validStages.size - 1).coerceAtLeast(0)
+            val totalGap = gapPx * (valid.size - 1).coerceAtLeast(0)
             val usableW = (size.width - totalGap).coerceAtLeast(1f)
-            val sumFrac = validStages.sumOf { it.fraction.toDouble() }.toFloat().coerceAtLeast(0.001f)
+            val sumFrac = valid.sumOf { it.first.toDouble() }.toFloat().coerceAtLeast(0.001f)
             var cursorX = 0f
-            validStages.forEachIndexed { idx, seg ->
-                val segW = if (idx == validStages.lastIndex) {
+            valid.forEachIndexed { idx, (frac, segColor) ->
+                val segW = if (idx == valid.lastIndex) {
                     (size.width - cursorX).coerceAtLeast(0f)
                 } else {
-                    usableW * (seg.fraction / sumFrac)
+                    usableW * (frac / sumFrac)
                 }
                 if (segW > 0.5f) {
                     drawRect(
-                        color = seg.color,
+                        color = segColor,
                         topLeft = Offset(cursorX, 0f),
                         size = Size(segW, size.height),
                     )
@@ -178,5 +214,74 @@ fun SleepStagesBreakdownBar(
                 cursorX += segW + gapPx
             }
         }
+    }
+}
+
+/**
+ * Continuous spectrum range gauge bar plotting where a metric value sits across
+ * Low, Healthy Target, and Elevated/High regions with damped marker glide.
+ */
+@Composable
+fun MetricSpectrumGaugeBarCanvas(
+    value: Double,
+    min: Double,
+    lowOptimal: Double,
+    highOptimal: Double,
+    max: Double,
+    accentColor: Color,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpenCultTheme.colors
+    val reducedMotion = OpenCultTheme.reducedMotion
+    val safeSpan = (max - min).coerceAtLeast(0.001)
+    val rawPos = ((value - min) / safeSpan).toFloat().coerceIn(0.02f, 0.98f)
+    val animatedPos by animateFloatAsState(
+        targetValue = rawPos,
+        animationSpec = OpenCultMotion.telemetryGlide(reducedMotion),
+        label = "metric_spectrum_pos",
+    )
+    val optStartFrac = ((lowOptimal - min) / safeSpan).toFloat().coerceIn(0f, 1f)
+    val optEndFrac = ((highOptimal - min) / safeSpan).toFloat().coerceIn(optStartFrac, 1f)
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(14.dp)
+            .semantics { contentDescription = "Healthy reference spectrum range indicator" },
+    ) {
+        if (size.width <= 1f || size.height <= 1f) return@Canvas
+        val trackH = 5.dp.toPx()
+        val cy = size.height / 2f
+        val barTop = cy - trackH / 2f
+        val radius = CornerRadius(trackH / 2f, trackH / 2f)
+
+        drawRoundRect(
+            color = colors.subtlePillSurface,
+            topLeft = Offset(0f, barTop),
+            size = Size(size.width, trackH),
+            cornerRadius = radius,
+        )
+
+        val optLeft = size.width * optStartFrac
+        val optW = (size.width * (optEndFrac - optStartFrac)).coerceAtLeast(trackH)
+        drawRoundRect(
+            color = colors.emerald.copy(alpha = 0.28f),
+            topLeft = Offset(optLeft.coerceIn(0f, (size.width - optW).coerceAtLeast(0f)), barTop),
+            size = Size(optW.coerceAtMost(size.width), trackH),
+            cornerRadius = radius,
+        )
+
+        val outerR = 5.5.dp.toPx()
+        val markerX = (size.width * animatedPos).coerceIn(outerR, (size.width - outerR).coerceAtLeast(outerR))
+        drawCircle(
+            color = colors.canvas,
+            radius = outerR,
+            center = Offset(markerX, cy),
+        )
+        drawCircle(
+            color = accentColor,
+            radius = 3.5.dp.toPx(),
+            center = Offset(markerX, cy),
+        )
     }
 }

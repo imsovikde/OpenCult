@@ -36,6 +36,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.min
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.toImmutableList
 import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 
@@ -47,12 +49,12 @@ enum class OpenCultDestination(
     HOME("home", "Home", Icons.Rounded.Home),
     BODY_MAP("bodymap", "Body Map", Icons.Rounded.AccessibilityNew),
     REPORTS("reports", "Reports", Icons.Rounded.BarChart),
-    PROFILES("profiles", "Profiles", Icons.Rounded.PersonOutline),
+    PROFILES("profiles", "Settings", Icons.Rounded.PersonOutline),
 }
 
 /**
  * DRD:C-05 Detached Floating Action Dock:
- * Separated `4`-tab `#0F1115` capsule (`64.dp`, `weight(1f)`) + `12.dp` gap + `64.dp` Cobalt `+` FAB
+ * Separated adaptive-tab (`3` or `4` tabs) `#0F1115` capsule (`64.dp`, `weight(1f)`) + `12.dp` gap + `64.dp` Cobalt `+` FAB
  * resting above a translucent canvas fade scrim so scrolling cards dissolve smoothly behind it.
  */
 @Composable
@@ -61,6 +63,7 @@ fun DetachedObsidianDock(
     onSelectDestination: (OpenCultDestination) -> Unit,
     onMeasureClick: () -> Unit,
     modifier: Modifier = Modifier,
+    visibleDestinations: ImmutableList<OpenCultDestination> = OpenCultDestination.entries.toImmutableList(),
 ) {
     val colors = OpenCultTheme.colors
     val spacing = OpenCultTheme.spacing
@@ -107,7 +110,7 @@ fun DetachedObsidianDock(
                     .padding(horizontal = 4.dp),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                val destinations = OpenCultDestination.entries
+                val destinations = visibleDestinations.ifEmpty { OpenCultDestination.entries.toImmutableList() }
                 val selectedIndex = destinations.indexOf(selectedDestination).coerceAtLeast(0)
                 val slotWidth = maxWidth / destinations.size
                 val pillWidth = min(slotWidth - 2.dp, 54.dp)

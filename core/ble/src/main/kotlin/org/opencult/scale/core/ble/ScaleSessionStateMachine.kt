@@ -52,6 +52,8 @@ class ScaleSessionStateMachine(
     )
     private var lastWeightKg: Double? = null
     private var sameWeightStreak = 0
+    private var lastHrBpm: Int? = null
+    private var sameHrStreak = 0
     private var latestSingleFreqImp: Double? = null
     private val csBf01ImpedanceCandidates = ArrayList<Double>()
     private var seqCounter = 0
@@ -180,6 +182,10 @@ class ScaleSessionStateMachine(
         lastWeightKg = frame.weightKg
 
         val updatedHr = frame.heartRateBpm ?: snapshot.heartRateBpm
+        if (!frame.isSettling && frame.heartRateBpm != null) {
+            sameHrStreak = if (lastHrBpm == frame.heartRateBpm) sameHrStreak + 1 else 1
+            lastHrBpm = frame.heartRateBpm
+        }
         snapshot = snapshot.copy(
             liveWeightKg = frame.weightKg,
             stableFrameCount = sameWeightStreak,
@@ -187,15 +193,16 @@ class ScaleSessionStateMachine(
         )
 
         if (requestedTier == ScaleTier.CULT_BF01_4E) {
+            // Phase 1 locks weight after WEIGHT_LOCK_FRAMES; Phase 2 waits for body composition
+            // impedance and HR_LOCK_FRAMES pulse convergence (matching occult session.go) rather
+            // than stopping prematurely right on weight lock or a single transient HR frame.
             val weightSettled = sameWeightStreak >= CultBleConstants.WEIGHT_LOCK_FRAMES && !frame.isSettling
-            val bodyFrameSettled = frame.isBf01Locked && !frame.isSettling
-            val hasStableBf01Biometrics = latestSingleFreqImp != null && updatedHr != null
-            val singleFrameWithHr = bodyFrameSettled && latestSingleFreqImp != null && updatedHr != null
-            if (singleFrameWithHr || (weightSettled && hasStableBf01Biometrics)) {
+            val bodyPhaseActive = weightSettled || frame.isBf01Locked || snapshot.phase == WeighInPhase.FEET_ONLY_LOCKED
+            val hrSettled = updatedHr != null && sameHrStreak >= CultBleConstants.HR_LOCK_FRAMES
+            val impSettled = latestSingleFreqImp != null
+            if (bodyPhaseActive && hrSettled && impSettled) {
                 finalizeBf01OrFeetOnly(frame.weightKg, updatedHr)
-            } else if (weightSettled || bodyFrameSettled) {
-                // Enter two-phase wait (FEET_ONLY_LOCKED -> settle timeout / disconnect) so Phase 2
-                // HR & consistent impedance frames finish before committing.
+            } else if (bodyPhaseActive) {
                 snapshot = snapshot.copy(phase = WeighInPhase.FEET_ONLY_LOCKED)
             } else {
                 snapshot = snapshot.copy(phase = WeighInPhase.WEIGHING_SETTLING)
