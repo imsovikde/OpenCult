@@ -169,8 +169,9 @@ class SamsungHealthGateway @Inject constructor(
         val bcRes = runCatching {
             bridge.insertBodyComposition(context, payload, registeredDeviceId).getOrThrow()
         }
-        bcRes.onSuccess { uid ->
-            writtenCount++
+        val bcUid = bcRes.getOrNull()
+        if (bcUid != null) {
+            writtenCount += 1
             ledgerDao.upsert(
                 SamsungHealthSyncLedgerEntity(
                     id = existingBc?.id ?: UUID.randomUUID().toString(),
@@ -178,7 +179,7 @@ class SamsungHealthGateway @Inject constructor(
                     measurementId = measurement.id,
                     shdDataType = "BODY_COMPOSITION",
                     clientDataId = payload.bodyCompClientId,
-                    shdUid = uid,
+                    shdUid = bcUid,
                     scaleModelName = payload.scaleModelName,
                     provenanceMode = provenanceMode,
                     syncedFieldsJson = bcFieldsJson,
@@ -191,9 +192,10 @@ class SamsungHealthGateway @Inject constructor(
                 ),
             )
             _consentState.value = SamsungHealthConsentState.CONNECTED
-        }.onFailure { err ->
+        } else {
+            val err = bcRes.exceptionOrNull()
             val code = (err as? SamsungHealthSdkException)?.errorCode ?: 9003
-            val spec = SamsungHealthErrorTranslator.translate(code, err.message)
+            val spec = SamsungHealthErrorTranslator.translate(code, err?.message)
             _lastErrorSpec.value = spec
             spec.consentStateOverride?.let { _consentState.value = it }
             lastErrorCode = code
@@ -231,8 +233,9 @@ class SamsungHealthGateway @Inject constructor(
             val hrRes = runCatching {
                 bridge.insertHeartRate(context, payload, registeredDeviceId).getOrThrow()
             }
-            hrRes.onSuccess { uid ->
-                writtenCount++
+            val hrUid = hrRes.getOrNull()
+            if (hrUid != null) {
+                writtenCount += 1
                 ledgerDao.upsert(
                     SamsungHealthSyncLedgerEntity(
                         id = existingHr?.id ?: UUID.randomUUID().toString(),
@@ -240,7 +243,7 @@ class SamsungHealthGateway @Inject constructor(
                         measurementId = measurement.id,
                         shdDataType = "HEART_RATE",
                         clientDataId = payload.heartRateClientId,
-                        shdUid = uid,
+                        shdUid = hrUid,
                         scaleModelName = payload.scaleModelName,
                         provenanceMode = MetricProvenance.DIRECT_HARDWARE.name,
                         syncedFieldsJson = hrFieldsJson,
@@ -252,9 +255,10 @@ class SamsungHealthGateway @Inject constructor(
                         updatedAtMs = nowMs,
                     ),
                 )
-            }.onFailure { err ->
+            } else {
+                val err = hrRes.exceptionOrNull()
                 val code = (err as? SamsungHealthSdkException)?.errorCode ?: 9003
-                val spec = SamsungHealthErrorTranslator.translate(code, err.message)
+                val spec = SamsungHealthErrorTranslator.translate(code, err?.message)
                 _lastErrorSpec.value = spec
                 if (spec.code == 2003) approvalRequired = true
                 if (spec.autoRetry) scheduledRetry = true

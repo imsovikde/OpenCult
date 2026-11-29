@@ -37,7 +37,7 @@ flowchart LR
 | [PRD.md](PRD.md) | Product scope, hardware matrix, complete parameter catalog, Health Connect and Supabase flows |
 | [TRD.md](TRD.md) | Stack, BLE wire protocol (`0xCF` / `0xBE` / `0xDF`), BIA math, PostgreSQL DDL, RLS, Realtime, Health Connect |
 | [INVARIANTS.md](INVARIANTS.md) | Binary architectural, hardware, isolation, UI, and motion invariants (`INV-01` .. `INV-52`) |
-| [HALL_OF_SHAME.md](HALL_OF_SHAME.md) | Regression ledger recording root causes, fixes, and prevention rules (`SHAME-001` .. `SHAME-038`) |
+| [HALL_OF_SHAME.md](HALL_OF_SHAME.md) | Regression ledger recording root causes, fixes, and prevention rules (`SHAME-001` .. `SHAME-039`) |
 | [docs/SAMSUNG_HEALTH_REA_REPORT.md](docs/SAMSUNG_HEALTH_REA_REPORT.md) | Samsung Health APK/DEX reverse-engineering proof, XML field validations, and open AAR blocker |
 | [MICROENGINEERING.md](MICROENGINEERING.md) | Applied UI rules, interaction stages, `48.dp` hitboxes, Canvas geometry |
 | [MOTIONENGINEERING.md](MOTIONENGINEERING.md) | Closed spring and easing tokens, polar arc and telemetry damping, GPU transform rules, reduced-motion parity |
