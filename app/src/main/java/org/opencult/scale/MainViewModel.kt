@@ -84,16 +84,15 @@ class MainViewModel @Inject constructor(
     val autoCommitResult: StateFlow<WeighInCommitResult?> = _autoCommitResult.asStateFlow()
 
     private val appForegroundFlow = MutableStateFlow(false)
-    private val preferredScaleModelFlow = MutableStateFlow(vault.getPreferredScaleModel())
     private var autoOpenedCurrentSession = false
     private var lastAutoCommittedKey: String? = null
 
-    val appVersionLabel: String = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})"
+    val appVersionLabel: String = "Version ${BuildConfig.VERSION_NAME}"
 
     val capabilityMode: StateFlow<ScaleCapabilityMode> = combine(
         repository.observeDevices(),
         repository.observeAllMeasurements(),
-        preferredScaleModelFlow,
+        activeMemberSession.preferredScaleModel,
     ) { devices, measurements, preferredModel ->
         val hasProHistory = measurements.any { row ->
             row.source == ScaleTier.CULT_PRO_8E.sourceWireName ||
@@ -225,7 +224,7 @@ class MainViewModel @Inject constructor(
 
     fun onAppStart() {
         appForegroundFlow.value = true
-        preferredScaleModelFlow.value = vault.getPreferredScaleModel()
+        activeMemberSession.syncPreferredScaleModelFromVault()
         refreshRuntimePermissions()
     }
 
@@ -252,7 +251,7 @@ class MainViewModel @Inject constructor(
     )
 
     fun refreshRuntimePermissions() {
-        preferredScaleModelFlow.value = vault.getPreferredScaleModel()
+        activeMemberSession.syncPreferredScaleModelFromVault()
         _bleGranted.value = checkBleGranted()
         bleController.refreshPermissionAndAdapterState()
         _bluetoothEnabled.value = bleController.state.value.isBluetoothEnabled
@@ -271,7 +270,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun markOnboarded() {
-        preferredScaleModelFlow.value = vault.getPreferredScaleModel()
+        activeMemberSession.syncPreferredScaleModelFromVault()
         vault.setOnboardingCompleted(true)
         _isOnboarded.value = true
     }

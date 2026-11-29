@@ -47,10 +47,10 @@ jobs:
           python scripts/bump_version.py
           python scripts/generate_release_notes.py --version "${GITHUB_REF_NAME:-main}" --output release_notes.md
 
-      - name: Run 14-module unit tests and debug APK build
+      - name: Run core BIA and 14-module unit tests and debug APK build
         run: |
           chmod +x ./gradlew
-          ./gradlew testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 --console=plain
+          ./gradlew :core:bia:test testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 --console=plain
 
       - name: Decode release keystore if secrets are configured
         id: signing

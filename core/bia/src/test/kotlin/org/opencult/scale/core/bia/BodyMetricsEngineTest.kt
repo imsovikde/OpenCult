@@ -182,8 +182,8 @@ class BodyMetricsEngineTest {
             highRightArmOhm = 50.0,
             highLeftArmOhm = 50.0,
             highTrunkOhm = 10.0,
-            highRightLegOhm = 45.0,
-            highLeftLegOhm = 45.0,
+            highRightLegOhm = 50.0,
+            highLeftLegOhm = 50.0,
         )
 
         val report = BodyMetricsEngine.calculate(
@@ -225,6 +225,13 @@ class BodyMetricsEngineTest {
             resolveScaleCapabilityMode(
                 pairedModelTiers = listOf("cult_bf01_4e", "cult_pro_8e"),
                 preferredTierPref = ScaleTier.CULT_BF01_4E.name,
+            ),
+        ).isEqualTo(ScaleCapabilityMode.STANDARD)
+
+        assertThat(
+            resolveScaleCapabilityMode(
+                pairedModelTiers = listOf("cult_bf01_4e", "cult_pro_8e"),
+                preferredTierPref = ScaleTier.CULT_PRO_8E.name,
             ),
         ).isEqualTo(ScaleCapabilityMode.PRO)
     }

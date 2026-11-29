@@ -192,7 +192,8 @@ class ScaleSessionStateMachine(
             heartRateBpm = updatedHr,
         )
 
-        if (requestedTier == ScaleTier.CULT_BF01_4E) {
+        val hasDualFreqInProgress = snapshot.lowFreqPacket != null || snapshot.highFreqPacket != null
+        if (requestedTier == ScaleTier.CULT_BF01_4E && !hasDualFreqInProgress) {
             // Phase 1 locks weight after WEIGHT_LOCK_FRAMES; Phase 2 waits for body composition
             // impedance and HR_LOCK_FRAMES pulse convergence (matching occult session.go) rather
             // than stopping prematurely right on weight lock or a single transient HR frame.
@@ -240,7 +241,7 @@ class ScaleSessionStateMachine(
     }
 
     private fun finalizeBf01OrFeetOnly(weightKg: Double, hr: Int?) {
-        val verifiedZ = latestSingleFreqImp
+        val verifiedZ = latestSingleFreqImp ?: csBf01ImpedanceCandidates.singleOrNull()
         val effectiveRequestedTier = if (verifiedZ != null) ScaleTier.CULT_BF01_4E else ScaleTier.CULT_PRO_FEET_ONLY
         val report = BodyMetricsEngine.calculate(
             anthropometry = anthropometry,
@@ -284,10 +285,12 @@ class ScaleSessionStateMachine(
         snapshot = when (pkt.packetIndex) {
             0x00 -> snapshot.copy(
                 phase = WeighInPhase.HOLD_HANDLES_BIA,
+                detectedTier = ScaleTier.CULT_PRO_8E,
                 lowFreqPacket = pkt,
             )
             0x01 -> snapshot.copy(
                 phase = WeighInPhase.HOLD_HANDLES_BIA,
+                detectedTier = ScaleTier.CULT_PRO_8E,
                 highFreqPacket = pkt,
             )
             else -> snapshot
@@ -354,6 +357,7 @@ class ScaleSessionStateMachine(
             pendingRunstarPart1 = frame.rawPartBytes
             snapshot = snapshot.copy(
                 phase = WeighInPhase.HOLD_HANDLES_BIA,
+                detectedTier = ScaleTier.CULT_PRO_8E,
                 liveWeightKg = frame.weightKg.takeIf { it >= 2.0 } ?: snapshot.liveWeightKg,
                 heartRateBpm = frame.heartRateBpm ?: snapshot.heartRateBpm,
             )

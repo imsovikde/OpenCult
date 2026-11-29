@@ -10,11 +10,11 @@ enum class BiologicalSex {
 
 @Serializable
 enum class ActivityLevel(val multiplier: Double, val label: String) {
-    SEDENTARY(1.2, "Sedentary"),
+    SEDENTARY(1.2, "Mostly Sitting"),
     MILD(1.375, "Lightly Active"),
     MODERATE(1.55, "Moderately Active"),
     HEAVY(1.725, "Very Active"),
-    EXTREME(1.9, "Athlete / Heavy"),
+    EXTREME(1.9, "Heavy Training"),
 }
 
 @Serializable
@@ -42,13 +42,13 @@ enum class MetricProvenance {
 
 @Serializable
 enum class MetricCategory(val title: String) {
-    CORE_WEIGHT("Core Weight & Balance"),
-    ADIPOSITY("Body Fat & Visceral Profile"),
-    FLUID_BALANCE("Hydration & Body Fluids"),
-    MUSCLE_METABOLIC("Muscle & Daily Energy"),
+    CORE_WEIGHT("Weight & Balance"),
+    ADIPOSITY("Body Fat"),
+    FLUID_BALANCE("Body Water"),
+    MUSCLE_METABOLIC("Muscle & Energy"),
     SKELETAL_PROTEIN("Bone, Protein & Minerals"),
-    SEGMENTAL("Limb & Trunk Breakdown"),
-    CIRCUMFERENCE_INDICES("Body Symmetry & Indices"),
+    SEGMENTAL("Arms, Legs & Trunk"),
+    CIRCUMFERENCE_INDICES("Body Symmetry"),
 }
 
 @Serializable
@@ -130,8 +130,17 @@ fun resolveScaleCapabilityMode(
     preferredTierPref: String? = null,
     hasProHistory: Boolean = false,
 ): ScaleCapabilityMode = when {
-    pairedModelTiers.any { it == "cult_pro_8e" } -> ScaleCapabilityMode.PRO
-    pairedModelTiers.isNotEmpty() -> ScaleCapabilityMode.STANDARD
+    pairedModelTiers.isNotEmpty() -> {
+        val primaryPairedTier = pairedModelTiers.first()
+        when {
+            preferredTierPref == ScaleTier.CULT_BF01_4E.name && pairedModelTiers.any { it != "cult_pro_8e" } ->
+                ScaleCapabilityMode.STANDARD
+            preferredTierPref == ScaleTier.CULT_PRO_8E.name && pairedModelTiers.any { it == "cult_pro_8e" } ->
+                ScaleCapabilityMode.PRO
+            primaryPairedTier == "cult_pro_8e" -> ScaleCapabilityMode.PRO
+            else -> ScaleCapabilityMode.STANDARD
+        }
+    }
     preferredTierPref == ScaleTier.CULT_PRO_8E.name -> ScaleCapabilityMode.PRO
     preferredTierPref == ScaleTier.CULT_BF01_4E.name -> ScaleCapabilityMode.STANDARD
     hasProHistory -> ScaleCapabilityMode.PRO

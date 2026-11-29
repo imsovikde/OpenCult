@@ -87,8 +87,10 @@ class CultBleControllerTest {
             savedTarget = null,
         )
         assertThat(unnamedFff0).isNotNull()
-        assertThat(unnamedFff0?.suggestedTier).isEqualTo(ScaleTier.CULT_PRO_8E)
-        assertThat(unnamedFff0?.name).isEqualTo("Cult Smart Scale Pro")
+        assertThat(unnamedFff0?.suggestedTier).isEqualTo(ScaleTier.CULT_BF01_4E)
+        assertThat(unnamedFff0?.name).isEqualTo("Cult Smart Scale")
+        assertThat(CultBleConstants.needsTierDisambiguation(null)).isTrue()
+        assertThat(CultBleConstants.needsTierDisambiguation("FitDays")).isTrue()
 
         val unnamedFfb0 = controller.evaluateDiscoveredScale(
             name = null,
@@ -98,7 +100,30 @@ class CultBleControllerTest {
             savedTarget = null,
         )
         assertThat(unnamedFfb0).isNotNull()
-        assertThat(unnamedFfb0?.name).isEqualTo("Cult Smart Scale Pro")
+        assertThat(unnamedFfb0?.suggestedTier).isEqualTo(ScaleTier.CULT_BF01_4E)
+        assertThat(unnamedFfb0?.name).isEqualTo("Cult Smart Scale")
+
+        val explicitPro = controller.evaluateDiscoveredScale(
+            name = "CULT_PRO_01",
+            serviceUuids = listOf(CultBleConstants.SERVICE_SCALE),
+            address = "11:22:33:44:55:69",
+            rssi = -49,
+            savedTarget = null,
+        )
+        assertThat(explicitPro).isNotNull()
+        assertThat(explicitPro?.suggestedTier).isEqualTo(ScaleTier.CULT_PRO_8E)
+        assertThat(explicitPro?.name).isEqualTo("Cult Smart Scale Pro")
+        assertThat(CultBleConstants.needsTierDisambiguation("CULT_PRO_01")).isFalse()
+
+        val explicitStandard = controller.evaluateDiscoveredScale(
+            name = "Cult Smart Scale",
+            serviceUuids = listOf(CultBleConstants.SERVICE_SCALE),
+            address = "11:22:33:44:55:70",
+            rssi = -51,
+            savedTarget = null,
+        )
+        assertThat(explicitStandard?.suggestedTier).isEqualTo(ScaleTier.CULT_BF01_4E)
+        assertThat(CultBleConstants.needsTierDisambiguation("Cult Smart Scale")).isFalse()
 
         assertThat(CultBleConstants.consumerModelName(ScaleTier.CULT_BF01_4E)).isEqualTo("Cult Smart Scale")
         assertThat(

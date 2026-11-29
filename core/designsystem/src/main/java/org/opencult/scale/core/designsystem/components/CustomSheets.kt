@@ -209,6 +209,15 @@ data class PillOption<T>(
 /**
  * Custom animated pill selector row replacing stock [Spinner] / [DropdownMenu] (`INV-18`).
  */
+internal fun pillColorsForTheme(
+    colors: org.opencult.scale.core.designsystem.theme.OpenCultColors,
+    isSelected: Boolean,
+): Pair<androidx.compose.ui.graphics.Color, androidx.compose.ui.graphics.Color> = if (isSelected) {
+    if (colors.isDark) colors.textPrimary to colors.canvas else colors.dockBackground to colors.dockActiveIcon
+} else {
+    colors.cardSurface to colors.textPrimary
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun <T> OpenCultPillSelectorRow(
@@ -225,14 +234,15 @@ fun <T> OpenCultPillSelectorRow(
     ) {
         options.forEach { option ->
             val isSelected = option.value == selected
+            val (containerColor, contentColor) = pillColorsForTheme(colors, isSelected)
             Box(
                 modifier = Modifier
                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                     .clip(OpenCultTheme.shapes.pill)
-                    .background(if (isSelected) colors.dockBackground else colors.cardSurface)
+                    .background(containerColor)
                     .border(
                         width = 1.dp,
-                        color = if (isSelected) colors.dockBackground else colors.borderSubtle,
+                        color = if (isSelected) containerColor else colors.borderSubtle,
                         shape = OpenCultTheme.shapes.pill,
                     )
                     .openCultMicroPress(
@@ -247,7 +257,7 @@ fun <T> OpenCultPillSelectorRow(
                 Text(
                     text = option.label,
                     style = OpenCultTheme.typography.buttonLabel,
-                    color = if (isSelected) colors.dockActiveIcon else colors.textPrimary,
+                    color = contentColor,
                 )
             }
         }

@@ -48,7 +48,7 @@ enum class OpenCultDestination(
 ) {
     HOME("home", "Home", Icons.Rounded.Home),
     BODY_MAP("bodymap", "Body Map", Icons.Rounded.AccessibilityNew),
-    REPORTS("reports", "Reports", Icons.Rounded.BarChart),
+    REPORTS("reports", "Analysis", Icons.Rounded.BarChart),
     PROFILES("profiles", "Settings", Icons.Rounded.PersonOutline),
 }
 

@@ -8,9 +8,9 @@ OpenCult is an unofficial, GPL-3.0 Android companion app for the Cult Smart Scal
 
 1. Zero-tap foreground scale connection: isolates `blessed-kotlin` receivers inside `BleReceiverCompatContext` (`RECEIVER_EXPORTED` on API 33+), serializes Bluetooth GATT calls onto a single `OpenCultBleThread` looper, scans with filtered OS `ScanFilter` entries and a 5-scans-per-30-second rate limiter, matches rotating randomized addresses by device name or service UUID, awaits CCCD notification confirmation before handshake writes (`FD 37`, `F1`, `FE 01`, `CA 10`), and re-arms after automatic weigh-in save.
 2. Full-duration hardware capture across Cult models: decodes `0xFFF0` (`OneByone` `CF`/`F1`/`F2` and `Lefu`/`BodyPod2` `FE 01`/`BE`/`CF`/`DF`), `0xFFB0` (`Runstar` `A1`..`A4`/`BA`/`B0` and two-part 8E), and `0xFFF1`/`0xFFF2` (`Chipsea` `0xCA`), calibrates `0xBE` ohm scaling (`1.0` vs `/ 10.0`), holds Phase 2 open for `HR_LOCK_FRAMES = 3` and impedance stability (`6000 ms` rolling idle / `45000 ms` max post-lock), and stores raw frames in Room SQLite before running body composition physics on-device.
-3. Consumer-first interface and dynamic capability mode: keeps onboarding, live weigh-in, home dashboard, reports, and settings focused on plain consumer names ("Cult Smart Scale" and "Cult Smart Scale Pro"), adapts navigation automatically via `ScaleCapabilityMode` (3-tab dock and active standard metrics for Cult Smart Scale; 4-tab dock with Body Segment Map and all 61 metrics for Cult Smart Scale Pro), auto-scans in Onboarding Step 4, auto-closes Weigh-In after save, and tucks developer diagnostics behind 7 taps in Settings About.
-4. Full-parameter Home matrix and custom Canvas charts: pairs a minimalist Home header (Member Switcher pill with lock toggle + Calendar) with a capsule spark-bar weight hero card, Overview bento cards, Composition Breakdown stacked bar (`CompositionBreakdownBarCanvas`), Weight & Body Goals card, Recovery Readiness gauge, and a tappable full-parameter grid where every metric includes a `MetricSpectrumGaugeBarCanvas` reference bar and interactive trend sheet.
-5. Google Health Connect two-way sync and Recovery Readiness: writes Weight, Body Fat %, Lean Body Mass, Bone Mass, Body Water, BMR, Height, and Heart Rate per measurement using deterministic `clientRecordId` keys (`opencult:<measurementId>:<metric>`). Reads Steps, Calories, external Weight changes, `SleepSessionRecord` stages, Workouts (`ExerciseSessionRecord`), and HRV (`HeartRateVariabilityRmssdRecord`) against 30-day baselines without fabricating zeros when permissions are absent.
+3. Consumer-first interface and dynamic capability mode: keeps onboarding, live weigh-in, home dashboard, Analysis, Body Map, and Settings in plain English with zero exposed abbreviations or developer jargon, defaults safely to "Cult Smart Scale" (`CULT_BF01_4E`) with generic scale disambiguation (`Confirm Your Scale Model`), adapts navigation automatically via `ScaleCapabilityMode` (3-tab dock and active standard metrics for Cult Smart Scale; 4-tab dock with Body Segment Map and 61 metrics for Cult Smart Scale Pro), supports in-Settings scale switching/removal, and tucks developer diagnostics behind 7 taps in Settings About.
+4. Full Day-1 lifetime history and Analysis dashboards: removes row caps across Room queries, paginated Supabase pulls (500-row range pages), backup JSON export, and Health Connect backfill; powers Weekly, Monthly, Yearly, and Lifetime charts (`StippledBarChart` horizontal scroll and `InteractiveMetricTrendChart`), automatic and custom Period A vs B comparisons, and Samsung Health style `MetricAnalyticsDetailScreen` views pairing trend history with age-, sex-, and height-calibrated plain-English `MetricResearchCatalog` documentation.
+5. Google Health Connect two-way sync and Recovery Readiness: writes Weight, Body Fat, Lean Body Mass, Bone Mass, Body Water, Basal Metabolic Rate, Heart Rate, and Height per measurement using deterministic `clientRecordId` keys (`opencult:<measurementId>:<metric>`). Reads Steps, Calories, external Weight changes, sleep stages, Workouts, and Heart Rate Variability against 30-day baselines without fabricating zeros when permissions are absent.
 6. Verified onboarding and optional cloud sync: guides users through a 4-step `HorizontalPager` onboarding flow with empty profile defaults, two guided permission cards (Bluetooth and Health Connect), Step 4 automatic nearby scale scan and pairing, and optional Supabase Auth signup protected by Cloudflare Turnstile, 6-digit email OTP verification, and server-side disposable-domain/MX checks.
 
 ## Architecture overview
@@ -34,8 +34,8 @@ flowchart LR
 | [AGENTS.md](AGENTS.md) | Agent governance, honesty contract, UI rules, Second Brain protocol, GPL-3.0 rules |
 | [PRD.md](PRD.md) | Product scope, hardware matrix, complete parameter catalog, Health Connect and Supabase flows |
 | [TRD.md](TRD.md) | Stack, BLE wire protocol (`0xCF` / `0xBE` / `0xDF`), BIA math, PostgreSQL DDL, RLS, Realtime, Health Connect |
-| [INVARIANTS.md](INVARIANTS.md) | Binary architectural, hardware, UI, and motion invariants (`INV-01` .. `INV-41`) |
-| [HALL_OF_SHAME.md](HALL_OF_SHAME.md) | Regression ledger recording root causes, fixes, and prevention rules (`SHAME-001` .. `SHAME-032`) |
+| [INVARIANTS.md](INVARIANTS.md) | Binary architectural, hardware, UI, and motion invariants (`INV-01` .. `INV-45`) |
+| [HALL_OF_SHAME.md](HALL_OF_SHAME.md) | Regression ledger recording root causes, fixes, and prevention rules (`SHAME-001` .. `SHAME-035`) |
 | [MICROENGINEERING.md](MICROENGINEERING.md) | Applied UI rules, interaction stages, `48.dp` hitboxes, Canvas geometry |
 | [MOTIONENGINEERING.md](MOTIONENGINEERING.md) | Closed spring and easing tokens, polar arc and telemetry damping, GPU transform rules, reduced-motion parity |
 | [DRD.md](DRD.md) | Design tokens, custom Canvas charts, screen layout specs, Daylight and Obsidian themes |
@@ -46,8 +46,8 @@ flowchart LR
 ## Build and verification
 
 ```powershell
-# Run all 14 module JVM / Robolectric unit & UI test suites
-.\gradlew.bat testDebugUnitTest --console=plain
+# Run core BIA JVM tests plus all 14 Android module JVM / Robolectric suites
+.\gradlew.bat :core:bia:test testDebugUnitTest --console=plain
 
 # Verify release lint, R8 configuration analysis, and signed release APK
 .\gradlew.bat :app:lintRelease :app:analyzeReleaseR8Config :app:assembleRelease :app:bundleRelease --console=plain

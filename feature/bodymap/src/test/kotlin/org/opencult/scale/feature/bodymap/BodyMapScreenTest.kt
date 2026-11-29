@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -67,14 +68,17 @@ class BodyMapScreenTest {
             updatedAtMs = 1_760_000_000_000L,
         )
 
+        var openedMetric: String? = null
         composeRule.setContent {
             OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
                 BodyMapContent(
                     state = BodyMapUiState(
                         memberName = "Souvik",
+                        biologicalSex = BiologicalSex.FEMALE,
                         latestMeasurement = measurement,
                         report = report,
                     ),
+                    onOpenMetricDetail = { openedMetric = it },
                 )
             }
         }
@@ -83,5 +87,7 @@ class BodyMapScreenTest {
         composeRule.onNodeWithText("Segment Muscle").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Fat").performScrollTo().performClick()
         composeRule.onNodeWithText("Regional Fat Mass").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Open Trends & Research Guide").performScrollTo().performClick()
+        assertThat(openedMetric).isEqualTo("trunk_fat_kg")
     }
 }

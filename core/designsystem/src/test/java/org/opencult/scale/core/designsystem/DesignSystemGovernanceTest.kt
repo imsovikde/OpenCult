@@ -111,7 +111,7 @@ class DesignSystemGovernanceTest {
             .performClick()
         assertThat(measured).isTrue()
 
-        composeRule.onNodeWithContentDescription("Reports")
+        composeRule.onNodeWithContentDescription("Analysis")
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
             .performClick()
@@ -273,5 +273,21 @@ class DesignSystemGovernanceTest {
         composeRule.onNodeWithContentDescription("Body Map").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("Settings").performClick()
         assertThat(selected).isEqualTo(OpenCultDestination.PROFILES)
+    }
+
+    @Test
+    fun obsidian_selected_pill_uses_inverted_high_contrast_colors() {
+        val (selectedBg, selectedFg) = org.opencult.scale.core.designsystem.components.pillColorsForTheme(
+            ObsidianColors,
+            isSelected = true,
+        )
+        val (unselectedBg, unselectedFg) = org.opencult.scale.core.designsystem.components.pillColorsForTheme(
+            ObsidianColors,
+            isSelected = false,
+        )
+        assertThat(selectedBg).isEqualTo(ObsidianColors.textPrimary)
+        assertThat(selectedFg).isEqualTo(ObsidianColors.canvas)
+        assertThat(selectedBg).isNotEqualTo(unselectedBg)
+        assertThat(unselectedFg).isEqualTo(ObsidianColors.textPrimary)
     }
 }

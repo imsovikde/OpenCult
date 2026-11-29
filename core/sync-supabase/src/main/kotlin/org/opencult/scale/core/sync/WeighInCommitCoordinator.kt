@@ -88,13 +88,14 @@ class WeighInCommitCoordinator @Inject constructor(
                         id = id,
                         accountId = accountId,
                         bleMacOrId = mac,
-                        advertisedName = input.deviceName.ifBlank { "Cult Scale" },
+                        advertisedName = input.deviceName.ifBlank { "Cult Smart Scale" },
                         modelTier = if (input.detectedTier == ScaleTier.CULT_BF01_4E) "cult_bf01_4e" else "cult_pro_8e",
                         electrodeCount = if (input.detectedTier == ScaleTier.CULT_BF01_4E) 4 else 8,
                         lastBatteryPct = input.batteryPct,
                         lastSeenAtMs = now,
                         createdAtMs = existing?.createdAtMs ?: now,
                         updatedAtMs = now,
+                        deletedAtMs = null,
                     ),
                 )
                 id
@@ -140,9 +141,10 @@ class WeighInCommitCoordinator @Inject constructor(
         var hcNote: String? = null
         if (outcome is HouseholdMatchOutcome.Unique) {
             val resolvedModel = when {
-                input.report.effectiveTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro (8E)"
-                input.detectedTier == ScaleTier.CULT_BF01_4E -> "Cult Scale CS-BF01 (4E)"
-                else -> input.deviceName.ifBlank { "Cult Smart Scale" }
+                input.report.effectiveTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro"
+                input.report.effectiveTier == ScaleTier.CULT_PRO_FEET_ONLY ||
+                    input.detectedTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro (Foot Sensors)"
+                else -> "Cult Smart Scale"
             }
             val summary = healthConnectGateway.syncMeasurement(measurement, targetProfile, resolvedModel)
             hcWritten = summary.writtenRecords

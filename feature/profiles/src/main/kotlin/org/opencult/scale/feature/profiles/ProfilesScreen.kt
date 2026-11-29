@@ -54,6 +54,8 @@ import kotlinx.serialization.json.Json
 import org.opencult.scale.core.audio.OpenCultSoundCue
 import org.opencult.scale.core.audio.OpenCultSoundEngine
 import org.opencult.scale.core.bia.BiologicalSex
+import org.opencult.scale.core.bia.ScaleCapabilityMode
+import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.database.HouseholdMatcher
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
@@ -62,6 +64,7 @@ import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
+import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSectionHeader
@@ -199,15 +202,37 @@ class ProfilesViewModel @Inject constructor(
         syncEngine.enqueueOutboxDrain()
     }
 
+    suspend fun switchActiveScaleTier(tier: ScaleTier) {
+        activeMemberSession.setPreferredScaleModel(tier.name)
+        val wireTier = if (tier == ScaleTier.CULT_BF01_4E) "cult_bf01_4e" else "cult_pro_8e"
+        val electrodes = if (tier == ScaleTier.CULT_BF01_4E) 4 else 8
+        val now = System.currentTimeMillis()
+        uiState.value.devices.forEach { dev ->
+            if (dev.modelTier != wireTier) {
+                repository.upsertScaleDevice(
+                    dev.copy(
+                        modelTier = wireTier,
+                        electrodeCount = electrodes,
+                        updatedAtMs = now,
+                    ),
+                )
+            }
+        }
+        syncEngine.enqueueOutboxDrain()
+    }
+
+    suspend fun removePairedScale(deviceId: String) {
+        repository.softDeleteScaleDevice(deviceId)
+        val remaining = db.scaleDeviceDao().getDevices().filter { it.id != deviceId }
+        if (remaining.isEmpty()) {
+            activeMemberSession.setPreferredScaleModel(ScaleTier.CULT_BF01_4E.name)
+        }
+        syncEngine.enqueueOutboxDrain()
+    }
+
     suspend fun exportLosslessJsonToFile(context: Context): File = withContext(Dispatchers.IO) {
         val profiles = db.householdProfileDao().getActiveProfiles()
-        val allMeasurements = db.measurementDao().getRecentForProfile(
-            profiles.firstOrNull()?.id ?: "",
-            limit = 1000,
-        ).let { first ->
-            val rest = profiles.drop(1).flatMap { db.measurementDao().getRecentForProfile(it.id, limit = 1000) }
-            first + rest
-        }
+        val allMeasurements = profiles.flatMap { repository.getAllMeasurementsForProfile(it.id) }
 
         val bundle = LosslessExportBundle(
             exportedAtIso = Instant.now().toString(),
@@ -251,8 +276,10 @@ fun ProfilesScreen(
     currentThemeMode: OpenCultThemeMode,
     onChangeThemeMode: (OpenCultThemeMode) -> Unit,
     onOpenInspector: () -> Unit,
-    appVersionLabel: String = "v0.1.0",
+    appVersionLabel: String = "Version 0.5.0",
     modifier: Modifier = Modifier,
+    onOpenPairScale: () -> Unit = {},
+    capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     viewModel: ProfilesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -262,6 +289,7 @@ fun ProfilesScreen(
     val scroll = rememberScrollState()
 
     var showAddSheet by remember { mutableStateOf(false) }
+    var showScaleActionSheet by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newHeight by remember { mutableStateOf("170") }
     var newSex by remember { mutableStateOf(BiologicalSex.FEMALE) }
@@ -296,7 +324,7 @@ fun ProfilesScreen(
                 style = OpenCultTheme.typography.pageTitle,
                 color = colors.textPrimary,
             )
-            OpenCultStatusChip(label = "${state.profiles.size}/${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES} Members")
+            OpenCultStatusChip(label = "${state.profiles.size} of ${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES} Members")
         }
 
         statusMessage?.let { msg ->
@@ -322,7 +350,7 @@ fun ProfilesScreen(
                     Column(modifier = Modifier.weight(1f)) {
                         Text(profile.displayName, style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
                         Text(
-                            text = "${profile.heightCm.toInt()} cm  |  Auto-match +/-${profile.autoMatchWindowKg} kg",
+                            text = "${profile.heightCm.toInt()} centimeters  |  Match window within ${profile.autoMatchWindowKg} kilograms",
                             style = OpenCultTheme.typography.body,
                             color = colors.textSecondary,
                         )
@@ -354,9 +382,9 @@ fun ProfilesScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Clinical Audio Cues", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                    Text("Weigh-In Sounds", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
                     Text(
-                        text = "Calm chime tones for lock, ticks, and save (respects Silent/Vibrate ringer).",
+                        text = "Calm chime tones for weight lock, progress ticks, and save (respects Silent and Vibrate modes).",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -398,35 +426,57 @@ fun ProfilesScreen(
             onSelect = onChangeThemeMode,
         )
 
-        OpenCultSectionHeader(title = "Connected Scales (${state.devices.size})")
-        if (state.devices.isEmpty()) {
-            OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                Text("No Cult scale paired yet. Tap + below and step onto your scale to connect automatically.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
-            }
+        val activeScaleTitle = if (capabilityMode == ScaleCapabilityMode.PRO) "Cult Smart Scale Pro" else "Cult Smart Scale"
+        val activeScaleSummary = if (capabilityMode == ScaleCapabilityMode.PRO) {
+            "8-sensor body analysis with handle sensors, regional muscle and fat map, and cellular fluid balance."
         } else {
-            state.devices.forEach { dev ->
-                val cleanModelName = if (dev.modelTier == "cult_bf01_4e") "Cult Smart Scale" else "Cult Smart Scale Pro"
-                OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+            "Whole-body composition analysis for weight, body fat, skeletal muscle, body water, and heart rate."
+        }
+
+        OpenCultSectionHeader(title = "My Scale")
+        OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+            Text(activeScaleTitle, style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+            Spacer(Modifier.height(4.dp))
+            Text(activeScaleSummary, style = OpenCultTheme.typography.body, color = colors.textSecondary)
+            if (state.devices.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                state.devices.forEach { dev ->
+                    val cleanModelName = if (dev.modelTier == "cult_bf01_4e") "Cult Smart Scale" else "Cult Smart Scale Pro"
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(cleanModelName, style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
-                            Text("Auto-connect enabled", style = OpenCultTheme.typography.microLabel, color = colors.textMuted)
+                            Text("Automatic connection enabled", style = OpenCultTheme.typography.microLabel, color = colors.textMuted)
                         }
                         OpenCultStatusChip(
-                            label = dev.lastBatteryPct?.let { "Battery $it%" } ?: "Paired",
+                            label = dev.lastBatteryPct?.let { "Battery $it percent" } ?: "Paired",
                             containerColor = colors.bentoSageSurface,
                             contentColor = colors.bentoSageMuted,
                         )
                     }
                 }
+            } else {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = "No paired scale saved yet. Pair nearby or choose your scale model below.",
+                    style = OpenCultTheme.typography.microLabel,
+                    color = colors.textMuted,
+                )
             }
+            Spacer(Modifier.height(10.dp))
+            OpenCultSecondaryButton(
+                text = "Switch or Pair Scale",
+                onClick = { showScaleActionSheet = true },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
 
-        OpenCultSectionHeader(title = "Health Connect & Data Export")
+        OpenCultSectionHeader(title = "Health Connect & Personal Backup")
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -436,7 +486,7 @@ fun ProfilesScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Google Health Connect", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
                     Text(
-                        text = if (hcCount > 0) "Automatic two-way sync active ($hcCount permissions)" else "Grant access during weigh-in or recovery setup",
+                        text = if (hcCount > 0) "Automatic two-way sync ($hcCount active)" else "Grant access during weigh-in or recovery setup",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -449,7 +499,7 @@ fun ProfilesScreen(
             }
             Spacer(Modifier.height(10.dp))
             OpenCultSecondaryButton(
-                text = "Export My Data (JSON)",
+                text = "Save Personal Data Backup",
                 onClick = {
                     scope.launch {
                         val file = viewModel.exportLosslessJsonToFile(context)
@@ -463,9 +513,9 @@ fun ProfilesScreen(
                             putExtra(Intent.EXTRA_STREAM, uri)
                             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                         }
-                        statusMessage = "Export written: ${file.name}"
+                        statusMessage = "Personal backup saved: ${file.name}"
                         runCatching {
-                            context.startActivity(Intent.createChooser(shareIntent, "Export OpenCult Data"))
+                            context.startActivity(Intent.createChooser(shareIntent, "Save OpenCult Backup"))
                         }
                     }
                 },
@@ -515,7 +565,7 @@ fun ProfilesScreen(
                     value = newName,
                     onValueChange = { newName = it },
                     label = "Display Name",
-                    placeholder = "e.g. Anita",
+                    placeholder = "Example: Anita",
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OpenCultPillSelectorRow(
@@ -530,14 +580,14 @@ fun ProfilesScreen(
                     OpenCultTextField(
                         value = newHeight,
                         onValueChange = { newHeight = it },
-                        label = "Height (cm)",
+                        label = "Height (centimeters)",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                     )
                     OpenCultTextField(
                         value = newWindow,
                         onValueChange = { newWindow = it },
-                        label = "Match Window (kg)",
+                        label = "Match Window (kilograms)",
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         modifier = Modifier.weight(1f),
                     )
@@ -573,5 +623,61 @@ fun ProfilesScreen(
                 )
             }
         }
+    }
+
+    if (showScaleActionSheet) {
+        val currentSelected = if (capabilityMode == ScaleCapabilityMode.PRO) ScaleTier.CULT_PRO_8E.name else ScaleTier.CULT_BF01_4E.name
+        val baseOptions = mutableListOf(
+            PillOption(
+                ScaleTier.CULT_BF01_4E.name,
+                "Use Cult Smart Scale",
+                "4 foot sensors on the glass platform",
+            ),
+            PillOption(
+                ScaleTier.CULT_PRO_8E.name,
+                "Use Cult Smart Scale Pro",
+                "8 sensors including pull-up handle and segmental analysis",
+            ),
+            PillOption(
+                "PAIR_NEW_SCALE",
+                "Pair a Nearby Scale",
+                "Search and connect a scale over Bluetooth",
+            ),
+        )
+        state.devices.forEach { dev ->
+            val name = if (dev.modelTier == "cult_bf01_4e") "Cult Smart Scale" else "Cult Smart Scale Pro"
+            baseOptions.add(
+                PillOption(
+                    "REMOVE:${dev.id}",
+                    "Remove $name",
+                    "Forget this saved scale from Settings",
+                ),
+            )
+        }
+        OpenCultPillSelectorSheet(
+            title = "Manage Your Scale",
+            options = persistentListOf(*baseOptions.toTypedArray()),
+            selected = currentSelected,
+            onSelect = { chosen ->
+                showScaleActionSheet = false
+                when {
+                    chosen == ScaleTier.CULT_BF01_4E.name -> scope.launch {
+                        viewModel.switchActiveScaleTier(ScaleTier.CULT_BF01_4E)
+                        statusMessage = "Switched to Cult Smart Scale."
+                    }
+                    chosen == ScaleTier.CULT_PRO_8E.name -> scope.launch {
+                        viewModel.switchActiveScaleTier(ScaleTier.CULT_PRO_8E)
+                        statusMessage = "Switched to Cult Smart Scale Pro."
+                    }
+                    chosen == "PAIR_NEW_SCALE" -> onOpenPairScale()
+                    chosen.startsWith("REMOVE:") -> scope.launch {
+                        val id = chosen.removePrefix("REMOVE:")
+                        viewModel.removePairedScale(id)
+                        statusMessage = "Paired scale removed."
+                    }
+                }
+            },
+            onDismiss = { showScaleActionSheet = false },
+        )
     }
 }

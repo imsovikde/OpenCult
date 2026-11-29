@@ -29,6 +29,9 @@ class ActiveMemberSession @Inject constructor(
     private val _backgroundHcReadEnabled = MutableStateFlow(vault.isBackgroundHcReadEnabled())
     val backgroundHcReadEnabled: StateFlow<Boolean> = _backgroundHcReadEnabled.asStateFlow()
 
+    private val _preferredScaleModel = MutableStateFlow(vault.getPreferredScaleModel())
+    val preferredScaleModel: StateFlow<String?> = _preferredScaleModel.asStateFlow()
+
     fun selectActiveProfile(profileId: String?) {
         vault.setActiveProfileId(profileId)
         _activeProfileId.value = profileId
@@ -52,5 +55,14 @@ class ActiveMemberSession @Inject constructor(
     fun setBackgroundHcReadEnabled(enabled: Boolean) {
         vault.setBackgroundHcReadEnabled(enabled)
         _backgroundHcReadEnabled.value = enabled
+    }
+
+    fun setPreferredScaleModel(modelKey: String?) {
+        vault.setPreferredScaleModel(modelKey)
+        _preferredScaleModel.value = modelKey
+    }
+
+    fun syncPreferredScaleModelFromVault() {
+        _preferredScaleModel.value = vault.getPreferredScaleModel()
     }
 }

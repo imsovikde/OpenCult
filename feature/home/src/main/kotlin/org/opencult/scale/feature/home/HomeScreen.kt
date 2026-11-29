@@ -85,8 +85,6 @@ import org.opencult.scale.core.designsystem.components.CompositionBarSegment
 import org.opencult.scale.core.designsystem.components.CompositionBreakdownBarCanvas
 import org.opencult.scale.core.designsystem.components.HeroWeightSparkChart
 import org.opencult.scale.core.designsystem.components.MetricSpectrumGaugeBarCanvas
-import org.opencult.scale.core.designsystem.components.MetricTrendLineChart
-import org.opencult.scale.core.designsystem.components.MetricTrendPoint
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultCalendarSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet
@@ -225,7 +223,7 @@ class HomeViewModel @Inject constructor(
                 scaleHrBpm = latest?.heartRateBpm,
                 workoutsLast48h = input.recContext.workoutsLast48h,
                 hasWorkoutHistoryAccess = input.recContext.hasExercisePermission,
-                ecwTbwRatio = latestMetrics["ecw_tbw_ratio"],
+                ecwTbwRatio = if (latest?.source == ScaleTier.CULT_PRO_8E.sourceWireName) latestMetrics["ecw_tbw_ratio"] else null,
                 tbwPct = latestMetrics["tbw_pct"],
                 sexIsMale = base.activeProfile?.biologicalSex != "female",
             ),
@@ -308,6 +306,8 @@ fun HomeScreen(
     onOpenMeasurementDetail: (String) -> Unit,
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenMetricDetail: (String) -> Unit = {},
+    onOpenAnalysis: () -> Unit = {},
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     onRequestHealthConnectPermissions: () -> Unit = {},
     viewModel: HomeViewModel = hiltViewModel(),
@@ -324,6 +324,8 @@ fun HomeScreen(
         onOpenWeighIn = onOpenWeighIn,
         onOpenMeasurementDetail = onOpenMeasurementDetail,
         onOpenProfiles = onOpenProfiles,
+        onOpenMetricDetail = onOpenMetricDetail,
+        onOpenAnalysis = onOpenAnalysis,
         capabilityMode = capabilityMode,
         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
         modifier = modifier,
@@ -343,6 +345,8 @@ fun HomeScreenContent(
     onOpenMeasurementDetail: (String) -> Unit,
     onOpenProfiles: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenMetricDetail: (String) -> Unit = {},
+    onOpenAnalysis: () -> Unit = {},
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     onRequestHealthConnectPermissions: () -> Unit = {},
 ) {
@@ -354,7 +358,6 @@ fun HomeScreenContent(
     var showCalendar by remember { mutableStateOf(false) }
     var showProfileSheet by remember { mutableStateOf(false) }
     var showRecoverySheet by remember { mutableStateOf(false) }
-    var inspectedHomeMetric by remember { mutableStateOf<BodyMetricItem?>(null) }
     var pendingAssignTarget by remember { mutableStateOf<MeasurementEntity?>(null) }
     var overviewPage by remember { mutableIntStateOf(0) }
     var musclePage by remember { mutableIntStateOf(0) }
@@ -471,7 +474,7 @@ fun HomeScreenContent(
                             color = colors.brandCobalt,
                         )
                         Text(
-                            text = String.format(Locale.US, "%.2f kg needs member confirmation", pending.weightKg),
+                            text = String.format(Locale.US, "%.2f kilograms needs member confirmation", pending.weightKg),
                             style = OpenCultTheme.typography.body,
                             color = colors.textPrimary,
                         )
@@ -533,7 +536,7 @@ fun HomeScreenContent(
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "kg",
+                        text = "kilograms",
                         style = OpenCultTheme.typography.sectionTitle,
                         color = colors.textSecondary,
                         modifier = Modifier.padding(bottom = 4.dp),
@@ -541,7 +544,7 @@ fun HomeScreenContent(
                     if (delta != null) {
                         val sign = if (delta >= 0) "+" else ""
                         OpenCultStatusChip(
-                            label = String.format(Locale.US, "%s%.2f kg", sign, delta),
+                            label = String.format(Locale.US, "%s%.2f kilograms", sign, delta),
                             containerColor = if (abs(delta) >= 0.8) colors.bentoPeachSurface else colors.bentoSageSurface,
                             contentColor = if (abs(delta) >= 0.8) colors.bentoPeachFlame else colors.bentoSageMuted,
                         )
@@ -551,7 +554,7 @@ fun HomeScreenContent(
                 HeroWeightSparkChart(entries = sparkBars)
             } else {
                 Text(
-                    text = "--.- kg",
+                    text = "--.- kilograms",
                     style = OpenCultTheme.typography.heroMetric,
                     color = colors.textMuted,
                 )
@@ -580,16 +583,26 @@ fun HomeScreenContent(
             val bf = metricNum("body_fat_pct")
             val smm = metricNum("skeletal_muscle_mass_kg")
             val tbw = metricNum("tbw_pct")
+            val overviewMetricKey = when (overviewPage % 3) {
+                0 -> "body_fat_pct"
+                1 -> "skeletal_muscle_mass_kg"
+                else -> "tbw_pct"
+            }
             val overviewMetricTitle = when (overviewPage % 3) {
                 0 -> "Body Fat"
                 1 -> "Skeletal Muscle"
                 else -> "Body Water"
             }
+            val overviewMetricUnit = when (overviewPage % 3) {
+                0 -> "percent"
+                1 -> "kilograms"
+                else -> "percent"
+            }
             val overviewMetricVal = when {
                 latest == null -> "--"
-                overviewPage % 3 == 0 -> bf?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--"
-                overviewPage % 3 == 1 -> smm?.let { String.format(Locale.US, "%.1f kg", it) } ?: "--"
-                else -> tbw?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--"
+                overviewPage % 3 == 0 -> bf?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+                overviewPage % 3 == 1 -> smm?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
+                else -> tbw?.let { String.format(Locale.US, "%.1f", it) } ?: "--"
             }
             val waveSeries = remember(state.measurements, overviewPage) {
                 val key = when (overviewPage % 3) {
@@ -607,7 +620,7 @@ fun HomeScreenContent(
                     .fillMaxHeight(),
                 containerColor = colors.bentoLavenderSurface,
                 borderColor = colors.bentoLavenderWave.copy(alpha = 0.35f),
-                onClick = { if (latest != null) onOpenMeasurementDetail(latest.id) else onOpenWeighIn() },
+                onClick = { if (latest != null) onOpenMetricDetail(overviewMetricKey) else onOpenWeighIn() },
             ) {
                 Text(
                     text = overviewMetricTitle,
@@ -619,6 +632,11 @@ fun HomeScreenContent(
                     text = overviewMetricVal,
                     style = OpenCultTheme.typography.bentoStat,
                     color = colors.textPrimary,
+                )
+                Text(
+                    text = overviewMetricUnit,
+                    style = OpenCultTheme.typography.microLabel,
+                    color = colors.textSecondary,
                 )
                 Spacer(Modifier.height(6.dp))
                 Row(
@@ -685,23 +703,39 @@ fun HomeScreenContent(
                 val bmr = metricNum("bmr_kcal")
                 val compScore = metricNum("composite_score")
                 val showProEcw = capabilityMode == ScaleCapabilityMode.PRO && musclePage % 2 == 1
+                val sageKey = when {
+                    musclePage % 2 == 0 -> "bmr_kcal"
+                    showProEcw -> "ecw_tbw_ratio"
+                    else -> "composite_score"
+                }
                 val sageTitle = when {
-                    musclePage % 2 == 0 -> "Basal Metabolic"
-                    showProEcw -> "Water Balance"
-                    else -> "Body Score"
+                    musclePage % 2 == 0 -> "Resting Calorie Burn"
+                    showProEcw -> "Cellular Water Balance"
+                    else -> "Overall Body Score"
                 }
                 val sageValue = when {
-                    latest == null -> if (musclePage % 2 == 0) "-- kcal" else "--"
-                    musclePage % 2 == 0 -> bmr?.let { "${it.toInt()} kcal" } ?: "-- kcal"
+                    latest == null -> "--"
+                    musclePage % 2 == 0 -> bmr?.let { "${it.toInt()}" } ?: "--"
                     showProEcw -> ecwRatio?.let { String.format(Locale.US, "%.3f", it) } ?: "--"
-                    else -> compScore?.let { "${it.toInt()} / 100" } ?: "-- / 100"
+                    else -> compScore?.let { "${it.toInt()}" } ?: "--"
+                }
+                val sageUnit = when {
+                    musclePage % 2 == 0 -> "calories per day"
+                    showProEcw -> "ratio"
+                    else -> "out of 100"
                 }
 
                 OpenCultBentoCard(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = colors.bentoSageSurface,
                     borderColor = colors.bentoSageAccent.copy(alpha = 0.35f),
-                    onClick = { musclePage = (musclePage + 1) % 2 },
+                    onClick = {
+                        if (latest != null) {
+                            onOpenMetricDetail(sageKey)
+                        } else {
+                            musclePage = (musclePage + 1) % 2
+                        }
+                    },
                 ) {
                     Text(
                         text = sageTitle,
@@ -713,6 +747,11 @@ fun HomeScreenContent(
                         text = sageValue,
                         style = OpenCultTheme.typography.bentoStat,
                         color = colors.textPrimary,
+                    )
+                    Text(
+                        text = sageUnit,
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
                     )
                 }
 
@@ -730,7 +769,7 @@ fun HomeScreenContent(
                     },
                 ) {
                     Text(
-                        text = "Activity Context",
+                        text = "Daily Activity",
                         style = OpenCultTheme.typography.microLabel,
                         color = colors.textSecondary,
                     )
@@ -744,11 +783,11 @@ fun HomeScreenContent(
                         color = colors.textPrimary,
                     )
                     val secondaryCtx = buildList {
-                        sleepMins?.let { add("${it / 60}h ${it % 60}m sleep") }
-                        kcal?.let { add("$it kcal") }
+                        sleepMins?.let { add("${it / 60} hours ${it % 60} minutes of sleep") }
+                        kcal?.let { add("$it calories burned") }
                     }.joinToString(" | ")
                     Text(
-                        text = secondaryCtx.ifBlank { "Tap to sync Steps & Sleep" },
+                        text = secondaryCtx.ifBlank { "Tap to sync Steps and Sleep" },
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -785,7 +824,7 @@ fun HomeScreenContent(
                                 .weight(1f)
                                 .padding(end = 8.dp),
                         )
-                        OpenCultStatusChip(label = String.format(Locale.US, "%.1f kg", latest.weightKg))
+                        OpenCultStatusChip(label = String.format(Locale.US, "%.1f kilograms", latest.weightKg))
                     }
                     Spacer(Modifier.height(10.dp))
                     CompositionBreakdownBarCanvas(segments = normalized)
@@ -813,7 +852,7 @@ fun HomeScreenContent(
                                         .background(dotColor),
                                 )
                                 Text(
-                                    text = "$name ${String.format(Locale.US, "%.1f kg", kg)}",
+                                    text = "$name ${String.format(Locale.US, "%.1f kilograms", kg)}",
                                     style = OpenCultTheme.typography.microLabel,
                                     color = colors.textSecondary,
                                 )
@@ -972,7 +1011,7 @@ fun HomeScreenContent(
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = recReport?.actionGuidance ?: "Allow Sleep, Exercise, and HRV access for daily readiness tracking.",
+                        text = recReport?.actionGuidance ?: "Allow Sleep, Exercise, and Heart Rate Variability access for daily readiness tracking.",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -980,21 +1019,24 @@ fun HomeScreenContent(
             }
             Spacer(Modifier.height(10.dp))
             val recCtx = recBundle?.context
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 OpenCultStatusChip(
-                    label = recCtx?.sleepDurationMinutes?.let { "Sleep ${it / 60}h ${it % 60}m" } ?: "Sleep --",
-                    modifier = Modifier.weight(1f),
+                    label = recCtx?.sleepDurationMinutes?.let { "Sleep ${it / 60} hours ${it % 60} minutes" } ?: "Sleep pending",
                 )
                 OpenCultStatusChip(
-                    label = recCtx?.hrvRmssdMs?.let { "HRV ${it.toInt()} ms" } ?: "HRV --",
-                    modifier = Modifier.weight(1f),
+                    label = recCtx?.hrvRmssdMs?.let { "Heart Rate Variability ${it.toInt()} milliseconds" } ?: "Heart Rate Variability pending",
                 )
                 OpenCultStatusChip(
-                    label = if (recCtx?.hasExercisePermission == true) "${recCtx.workoutsLast48h.size} / 48h" else "Workouts --",
-                    modifier = Modifier.weight(1f),
+                    label = if (recCtx?.hasExercisePermission == true) {
+                        val count = recCtx.workoutsLast48h.size
+                        "$count ${if (count == 1) "workout" else "workouts"} in 48 hours"
+                    } else {
+                        "Workouts pending"
+                    },
                 )
             }
             if (state.missingHcPermissionsCount > 0) {
@@ -1010,24 +1052,14 @@ fun HomeScreenContent(
             }
         }
 
-        // All Active Body Parameters Visual Matrix right on Home (zero jargon, zero ellipsis, zero Pro-only placeholders on Standard)
+        // All Active Body Metrics Matrix right on Home (zero jargon, zero ellipsis, zero Pro-only placeholders on Standard)
         val matrixMetrics = remember(visibleReportMetrics) {
             visibleReportMetrics.filter { it.value != null }
         }
         if (matrixMetrics.isNotEmpty()) {
             OpenCultSectionHeader(
-                title = "All Body Parameters",
+                title = "All Body Metrics",
                 subtitle = "${matrixMetrics.size} measured metrics",
-                trailing = {
-                    if (latest != null) {
-                        OpenCultStatusChip(
-                            label = "Full Sheet",
-                            modifier = Modifier.openCultMicroPress(role = Role.Button) {
-                                onOpenMeasurementDetail(latest.id)
-                            },
-                        )
-                    }
-                },
             )
 
             MetricCategory.entries.forEach { category ->
@@ -1042,7 +1074,7 @@ fun HomeScreenContent(
                         catRows.forEach { metric ->
                             HomeMetricGridCard(
                                 metric = metric,
-                                onClick = { inspectedHomeMetric = metric },
+                                onClick = { onOpenMetricDetail(metric.id) },
                                 modifier = Modifier.fillMaxWidth(),
                             )
                         }
@@ -1057,7 +1089,7 @@ fun HomeScreenContent(
                                 pair.forEach { metric ->
                                     HomeMetricGridCard(
                                         metric = metric,
-                                        onClick = { inspectedHomeMetric = metric },
+                                        onClick = { onOpenMetricDetail(metric.id) },
                                         modifier = Modifier
                                             .weight(1f)
                                             .fillMaxHeight(),
@@ -1073,14 +1105,14 @@ fun HomeScreenContent(
             }
         }
 
-        // Recent Log entries
+        // Recent Weigh-Ins preview linking directly into Lifetime Analysis
         OpenCultSectionHeader(
-            title = "Recent Measurements",
+            title = "Recent Weigh-Ins",
             subtitle = "${state.measurements.size} recorded entries",
             trailing = {
                 OpenCultStatusChip(
-                    label = "Settings",
-                    modifier = Modifier.openCultMicroPress(role = Role.Button) { onOpenProfiles() },
+                    label = "See All History",
+                    modifier = Modifier.openCultMicroPress(role = Role.Button) { onOpenAnalysis() },
                 )
             },
         )
@@ -1094,7 +1126,7 @@ fun HomeScreenContent(
                 )
             }
         } else {
-            val fmt = remember { DateTimeFormatter.ofPattern("MMM dd, HH:mm") }
+            val fmt = remember { DateTimeFormatter.ofPattern("MMMM d, HH:mm", Locale.US) }
             state.measurements.take(8).forEach { m ->
                 val bf = decodeMetric(m, "body_fat_pct")
                 val score = decodeMetric(m, "composite_score")?.toInt()
@@ -1111,12 +1143,12 @@ fun HomeScreenContent(
                     ) {
                         Column {
                             Text(
-                                text = String.format(Locale.US, "%.2f kg", m.weightKg),
+                                text = String.format(Locale.US, "%.2f kilograms", m.weightKg),
                                 style = OpenCultTheme.typography.sectionTitle,
                                 color = colors.textPrimary,
                             )
                             Text(
-                                text = "$timeStr  |  ${if (bf != null) String.format(Locale.US, "Fat %.1f%%", bf) else "--"}",
+                                text = "$timeStr  |  ${if (bf != null) String.format(Locale.US, "Body Fat %.1f percent", bf) else "Pending"}",
                                 style = OpenCultTheme.typography.body,
                                 color = colors.textSecondary,
                             )
@@ -1227,7 +1259,7 @@ fun HomeScreenContent(
     val assignTarget = pendingAssignTarget
     if (assignTarget != null && state.profiles.isNotEmpty()) {
         OpenCultPillSelectorSheet(
-            title = String.format(Locale.US, "Assign %.2f kg to Member", assignTarget.weightKg),
+            title = String.format(Locale.US, "Assign %.2f kilograms to Member", assignTarget.weightKg),
             options = state.profiles.map { p ->
                 PillOption(p.id, p.displayName, if (p.isPrimaryHcUser) "Primary Health Connect user" else null)
             }.toImmutableList(),
@@ -1239,110 +1271,6 @@ fun HomeScreenContent(
             },
             onDismiss = { pendingAssignTarget = null },
         )
-    }
-
-    val inspected = inspectedHomeMetric
-    if (inspected != null) {
-        val dayFmt = remember { DateTimeFormatter.ofPattern("d/M") }
-        val points = remember(state.measurements, inspected.id) {
-            state.measurements.take(30).reversed().mapNotNull { row ->
-                val v = if (inspected.id == "weight_kg") row.weightKg else decodeMetric(row, inspected.id)
-                v ?: return@mapNotNull null
-                val lbl = Instant.ofEpochMilli(row.measuredAtMs).atZone(ZoneId.systemDefault()).format(dayFmt)
-                MetricTrendPoint(
-                    label = lbl,
-                    value = v.toFloat(),
-                    badgeText = "${BodyMetricsEngine.formatStoredMetricValue(inspected, v)} ${inspected.unit}".trim(),
-                )
-            }.toImmutableList()
-        }
-        var selectedPointIdx by remember(points) { mutableIntStateOf((points.size - 1).coerceAtLeast(0)) }
-
-        ModalBottomSheet(
-            onDismissRequest = { inspectedHomeMetric = null },
-            containerColor = colors.elevatedSurface,
-            shape = OpenCultTheme.shapes.sheetSquircle,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = inspected.label,
-                            style = OpenCultTheme.typography.pageTitle,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = inspected.statusLabel,
-                            style = OpenCultTheme.typography.body,
-                            color = colors.textSecondary,
-                        )
-                    }
-                    OpenCultStatusChip(
-                        label = "${inspected.formattedValue} ${inspected.unit}".trim(),
-                        containerColor = colors.cobaltSubtle,
-                        contentColor = colors.brandCobalt,
-                    )
-                }
-
-                if (inspected.description.isNotBlank()) {
-                    Text(
-                        text = inspected.description,
-                        style = OpenCultTheme.typography.body,
-                        color = colors.textSecondary,
-                    )
-                }
-
-                val range = inspected.referenceRange
-                val numericVal = inspected.value
-                if (range != null && numericVal != null) {
-                    OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                        ) {
-                            Text("Healthy Range", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
-                            Text(
-                                text = "${BodyMetricsEngine.formatStoredMetricValue(inspected, range.lowOptimal)} - ${BodyMetricsEngine.formatStoredMetricValue(inspected, range.highOptimal)} ${inspected.unit}".trim(),
-                                style = OpenCultTheme.typography.numericInline,
-                                color = colors.textPrimary,
-                            )
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        MetricSpectrumGaugeBarCanvas(
-                            value = numericVal,
-                            min = range.min,
-                            lowOptimal = range.lowOptimal,
-                            highOptimal = range.highOptimal,
-                            max = range.max,
-                            accentColor = metricStatusColor(inspected),
-                        )
-                    }
-                }
-
-                if (points.size >= 2) {
-                    OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                        Text("History Trend", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
-                        Spacer(Modifier.height(6.dp))
-                        MetricTrendLineChart(
-                            points = points,
-                            selectedIndex = selectedPointIdx,
-                            onSelectIndex = { selectedPointIdx = it },
-                        )
-                    }
-                }
-            }
-        }
     }
 
     val recDetail = state.recoveryWithContext
@@ -1373,28 +1301,28 @@ fun HomeScreenContent(
 
                 val stages = recDetail.context.sleepStages
                 OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Sleep Architecture", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+                    Text("Sleep Stages", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
                     Spacer(Modifier.height(6.dp))
                     if (stages != null && stages.inBedTotalMinutes > 0) {
                         val total = stages.inBedTotalMinutes.toFloat().coerceAtLeast(1f)
                         SleepStagesBreakdownBar(
                             stages = persistentListOf(
                                 SleepStageSegment("Deep", stages.deepMinutes, stages.deepMinutes / total, colors.brandCobalt),
-                                SleepStageSegment("REM", stages.remMinutes, stages.remMinutes / total, colors.bentoLavenderWave),
+                                SleepStageSegment("Rapid Eye Movement", stages.remMinutes, stages.remMinutes / total, colors.bentoLavenderWave),
                                 SleepStageSegment("Light", stages.lightMinutes, stages.lightMinutes / total, colors.emerald),
                                 SleepStageSegment("Awake", stages.awakeMinutes, stages.awakeMinutes / total, colors.goldAmber),
                             ),
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
-                            text = "Deep ${stages.deepMinutes}m  |  REM ${stages.remMinutes}m  |  Light ${stages.lightMinutes}m  |  Awake ${stages.awakeMinutes}m",
+                            text = "Deep ${stages.deepMinutes} minutes  |  Rapid Eye Movement ${stages.remMinutes} minutes  |  Light ${stages.lightMinutes} minutes  |  Awake ${stages.awakeMinutes} minutes",
                             style = OpenCultTheme.typography.microLabel,
                             color = colors.textSecondary,
                         )
                     } else {
                         Text(
                             text = recDetail.context.sleepDurationMinutes?.let {
-                                "Total sleep logged: ${it / 60}h ${it % 60}m."
+                                "Total sleep logged: ${it / 60} hours ${it % 60} minutes."
                             } ?: "No sleep record synced from Health Connect for this date.",
                             style = OpenCultTheme.typography.body,
                             color = colors.textSecondary,
@@ -1403,13 +1331,13 @@ fun HomeScreenContent(
                 }
 
                 OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Workouts (Last 48h)", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+                    Text("Workouts (Past 48 Hours)", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
                     Spacer(Modifier.height(6.dp))
                     val workouts = recDetail.context.workoutsLast48h
                     if (!recDetail.context.hasExercisePermission) {
                         Text("Workout access is not enabled yet.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
                     } else if (workouts.isEmpty()) {
-                        Text("0 workouts logged in the last 48 hours.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
+                        Text("0 workouts logged in the past 48 hours.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
                     } else {
                         workouts.take(5).forEach { w ->
                             Row(
@@ -1417,18 +1345,29 @@ fun HomeScreenContent(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text("${w.category}: ${w.title}", style = OpenCultTheme.typography.body, color = colors.textPrimary)
-                                OpenCultStatusChip(label = "${w.durationMinutes} min")
+                                OpenCultStatusChip(label = "${w.durationMinutes} minutes")
                             }
                         }
                     }
                 }
 
                 OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                    Text("Weighted Signal Contributions", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
+                    Text("Recovery Signal Breakdown", style = OpenCultTheme.typography.sectionTitle, color = colors.textPrimary)
                     Spacer(Modifier.height(6.dp))
                     recDetail.report.components.forEach { comp ->
+                        val targetId = if (comp.key == org.opencult.scale.core.bia.RecoverySignalKey.HYDRATION_ECW_TBW) {
+                            if (capabilityMode == ScaleCapabilityMode.PRO) "ecw_tbw_ratio" else "tbw_pct"
+                        } else {
+                            comp.key.name
+                        }
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .openCultMicroPress(role = Role.Button) {
+                                    showRecoverySheet = false
+                                    onOpenMetricDetail(targetId)
+                                }
+                                .padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -1438,7 +1377,7 @@ fun HomeScreenContent(
                             }
                             OpenCultStatusChip(
                                 label = if (comp.available && comp.score0To100 != null) {
-                                    "${comp.score0To100} (${(comp.normalizedWeight * 100).toInt()}%)"
+                                    "${comp.score0To100} out of 100 (${(comp.normalizedWeight * 100).toInt()} percent)"
                                 } else {
                                     "Missing"
                                 },
@@ -1532,8 +1471,8 @@ private fun metricStatusColor(metric: BodyMetricItem): Color {
 private fun formatSignedKg(value: Double?): String =
     value?.let {
         val sign = if (it >= 0.0) "+" else ""
-        String.format(Locale.US, "%s%.1f kg", sign, it)
-    } ?: "-- kg"
+        String.format(Locale.US, "%s%.1f kilograms", sign, it)
+    } ?: "-- kilograms"
 
 @Preview(name = "Home Empty Daylight", widthDp = 360, heightDp = 800, showBackground = true)
 @Composable

@@ -49,5 +49,6 @@ class ProfilesScreenTest {
         assertThat(state.memberLockEnabled).isFalse()
         assertThat(state.soundFeedbackEnabled).isTrue()
         assertThat(state.profiles).isEmpty()
+        assertThat(org.opencult.scale.core.bia.ScaleCapabilityMode.entries).hasSize(2)
     }
 }

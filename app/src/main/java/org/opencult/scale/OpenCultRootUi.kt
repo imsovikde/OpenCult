@@ -40,6 +40,7 @@ import org.opencult.scale.feature.home.MeasurementDetailScreen
 import org.opencult.scale.feature.inspector.InspectorScreen
 import org.opencult.scale.feature.onboarding.OnboardingScreen
 import org.opencult.scale.feature.profiles.ProfilesScreen
+import org.opencult.scale.feature.reports.MetricAnalyticsDetailScreen
 import org.opencult.scale.feature.reports.ReportsScreen
 import org.opencult.scale.feature.weighin.WeighInScreen
 
@@ -49,6 +50,10 @@ sealed interface OverlayRoute {
     object WeighIn : OverlayRoute
     object Inspector : OverlayRoute
     data class MeasurementDetail(val measurementId: String) : OverlayRoute
+    data class MetricDetail(
+        val metricId: String,
+        val returnToMeasurementId: String? = null,
+    ) : OverlayRoute
 }
 
 @Composable
@@ -115,11 +120,20 @@ fun OpenCultRootUi(
         state = navEventState,
         isBackEnabled = backEnabled,
         onBackCompleted = {
-            if (activeOverlay != null) {
-                if (activeOverlay is OverlayRoute.WeighIn) {
-                    onCloseWeighInSession()
+            val currentOverlay = activeOverlay
+            if (currentOverlay != null) {
+                when (currentOverlay) {
+                    is OverlayRoute.WeighIn -> {
+                        onCloseWeighInSession()
+                        activeOverlay = null
+                    }
+                    is OverlayRoute.MetricDetail -> {
+                        activeOverlay = currentOverlay.returnToMeasurementId?.let {
+                            OverlayRoute.MeasurementDetail(it)
+                        }
+                    }
+                    else -> activeOverlay = null
                 }
-                activeOverlay = null
             } else if (activeTab != OpenCultDestination.HOME) {
                 activeTab = OpenCultDestination.HOME
             }
@@ -187,6 +201,24 @@ fun OpenCultRootUi(
                                     capabilityMode = capabilityMode,
                                     onBack = { activeOverlay = null },
                                     onOpenInspector = { activeOverlay = OverlayRoute.Inspector },
+                                    onOpenMetricDetail = { metricId ->
+                                        activeOverlay = OverlayRoute.MetricDetail(
+                                            metricId = metricId,
+                                            returnToMeasurementId = overlay.measurementId,
+                                        )
+                                    },
+                                )
+                                is OverlayRoute.MetricDetail -> MetricAnalyticsDetailScreen(
+                                    metricId = overlay.metricId,
+                                    capabilityMode = capabilityMode,
+                                    onBack = {
+                                        activeOverlay = overlay.returnToMeasurementId?.let {
+                                            OverlayRoute.MeasurementDetail(it)
+                                        }
+                                    },
+                                    onOpenMeasurementDetail = { id ->
+                                        activeOverlay = OverlayRoute.MeasurementDetail(id)
+                                    },
                                 )
                             }
                         } else {
@@ -205,17 +237,25 @@ fun OpenCultRootUi(
                                         capabilityMode = capabilityMode,
                                         onOpenWeighIn = { activeOverlay = OverlayRoute.WeighIn },
                                         onOpenMeasurementDetail = { id -> activeOverlay = OverlayRoute.MeasurementDetail(id) },
+                                        onOpenMetricDetail = { metricId -> activeOverlay = OverlayRoute.MetricDetail(metricId) },
+                                        onOpenAnalysis = { activeTab = OpenCultDestination.REPORTS },
                                         onOpenProfiles = { activeTab = OpenCultDestination.PROFILES },
                                         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                                     )
-                                    OpenCultDestination.BODY_MAP -> BodyMapScreen()
+                                    OpenCultDestination.BODY_MAP -> BodyMapScreen(
+                                        onOpenMetricDetail = { metricId -> activeOverlay = OverlayRoute.MetricDetail(metricId) },
+                                    )
                                     OpenCultDestination.REPORTS -> ReportsScreen(
                                         capabilityMode = capabilityMode,
+                                        onOpenMetricDetail = { metricId -> activeOverlay = OverlayRoute.MetricDetail(metricId) },
+                                        onOpenMeasurementDetail = { id -> activeOverlay = OverlayRoute.MeasurementDetail(id) },
                                     )
                                     OpenCultDestination.PROFILES -> ProfilesScreen(
                                         currentThemeMode = themeMode,
                                         onChangeThemeMode = onChangeThemeMode,
                                         onOpenInspector = { activeOverlay = OverlayRoute.Inspector },
+                                        onOpenPairScale = { activeOverlay = OverlayRoute.WeighIn },
+                                        capabilityMode = capabilityMode,
                                         appVersionLabel = appVersionLabel,
                                     )
                                 }

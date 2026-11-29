@@ -3,14 +3,27 @@ package org.opencult.scale.feature.reports
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
-import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import com.google.common.truth.Truth.assertThat
+import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.opencult.scale.core.bia.BiologicalSex
+import org.opencult.scale.core.bia.BodyMetricsEngine
+import org.opencult.scale.core.bia.DualFreqImpedance
 import org.opencult.scale.core.bia.ScaleCapabilityMode
+import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.UserAnthropometry
+import org.opencult.scale.core.database.entity.HouseholdProfileEntity
+import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.robolectric.RobolectricTestRunner
@@ -23,8 +36,68 @@ class ReportsScreenTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private fun sampleProfile(): HouseholdProfileEntity = HouseholdProfileEntity(
+        id = "p-1",
+        accountId = "acc-1",
+        displayName = "Souvik",
+        avatarColor = "#2185F7",
+        biologicalSex = "male",
+        birthDate = "1995-05-14",
+        heightCm = 178.0,
+        activityLevel = "moderate",
+        athleteMode = false,
+        targetWeightKg = 72.0,
+        createdAtMs = 1L,
+        updatedAtMs = 1L,
+    )
+
+    private fun sampleMeasurements(): List<MeasurementEntity> {
+        val dates = listOf(
+            LocalDate.of(2024, 11, 5) to 82.0,
+            LocalDate.of(2025, 2, 10) to 79.4,
+            LocalDate.of(2025, 9, 14) to 76.2,
+            LocalDate.of(2026, 10, 2) to 74.5,
+            LocalDate.of(2026, 11, 18) to 73.1,
+        )
+        return dates.mapIndexed { idx, (date, w) ->
+            val ms = date.atTime(8, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+            MeasurementEntity(
+                id = "m-$idx",
+                accountId = "acc-1",
+                profileId = "p-1",
+                scaleDeviceId = null,
+                measuredAtMs = ms,
+                localDate = date.toString(),
+                source = ScaleTier.CULT_BF01_4E.sourceWireName,
+                assignmentState = "confirmed",
+                weightKg = w,
+                heartRateBpm = 64,
+                impedance50KhzOhm = 505.0,
+                metricsJson = """{"weight_kg":$w,"body_fat_pct":${22.0 - idx * 1.1},"skeletal_muscle_mass_kg":${31.0 + idx * 0.2},"visceral_fat_index":8.0}""",
+                provenanceJson = "{}",
+                mutationId = "mut-$idx",
+                createdAtMs = ms,
+                updatedAtMs = ms,
+            )
+        }
+    }
+
+    private fun lookupFromJson(m: MeasurementEntity, key: String): Double? = when (key) {
+        "weight_kg" -> m.weightKg
+        "body_fat_pct" -> {
+            val idx = m.id.removePrefix("m-").toIntOrNull() ?: 0
+            22.0 - idx * 1.1
+        }
+        "skeletal_muscle_mass_kg" -> {
+            val idx = m.id.removePrefix("m-").toIntOrNull() ?: 0
+            31.0 + idx * 0.2
+        }
+        "visceral_fat_index" -> 8.0
+        else -> null
+    }
+
     @Test
-    fun reports_empty_state_shows_dash_percent_and_filter_pills_without_fake_fallback() {
+    fun analysis_empty_state_uses_plain_english_without_abbreviations_at_15x_font_scale() {
         composeRule.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
@@ -37,28 +110,130 @@ class ReportsScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("--%").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("No Readings").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("0 pts").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("7D").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("30D").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("All").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("All 58").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Analysis").assertIsDisplayed()
+        composeRule.onNodeWithText("No Readings").assertIsDisplayed()
+        composeRule.onNodeWithText("Weekly").assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly").assertIsDisplayed()
+        composeRule.onNodeWithText("Yearly").assertIsDisplayed()
+        composeRule.onNodeWithText("Lifetime").assertIsDisplayed()
+        composeRule.onNodeWithText("--%").assertDoesNotExist()
+        composeRule.onNodeWithText("0 pts").assertDoesNotExist()
+        composeRule.onNodeWithText("7D").assertDoesNotExist()
     }
 
     @Test
-    fun reports_standard_mode_hides_pro_filters_and_jargon() {
+    fun analysis_standard_mode_hides_pro_filters_and_segment_categories_while_showing_comparison_and_lifetime_timeline() {
+        val measurements = sampleMeasurements()
+        val profile = sampleProfile()
+        val stdSelectable = BodyMetricsEngine.calculate(
+            UserAnthropometry(BiologicalSex.MALE, 31, 178.0),
+            ScaleTier.CULT_PRO_8E,
+            73.1,
+            64,
+            DualFreqImpedance(307.4, 311.3, 26.8, 242.1, 256.2, 267.6, 275.5, 24.5, 219.1, 229.5),
+        ).metrics
+        var openedMetricId: String? = null
+        var openedMeasurementId: String? = null
+
         composeRule.setContent {
             OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
                 ReportsScreenContent(
-                    state = ReportsUiState(),
-                    metricLookup = { _, _ -> null },
+                    state = ReportsUiState(
+                        profiles = listOf(profile),
+                        activeProfile = profile,
+                        allMeasurements = measurements.reversed(),
+                        selectableMetrics = stdSelectable,
+                    ),
+                    metricLookup = ::lookupFromJson,
                     capabilityMode = ScaleCapabilityMode.STANDARD,
+                    onOpenMetricDetail = { openedMetricId = it },
+                    onOpenMeasurementDetail = { openedMeasurementId = it },
                 )
             }
         }
-        composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Pro 8E").assertDoesNotExist()
-        composeRule.onNodeWithText("4E / Feet").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Cult Smart Scale").assertIsDisplayed()
+        composeRule.onNodeWithText("Cult Smart Scale Pro").assertDoesNotExist()
+
+        composeRule.onNodeWithText("Yearly").performClick()
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("Period Comparison"))
+        composeRule.onNodeWithText("Period Comparison").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("All Body Metrics"))
+        composeRule.onNodeWithText("All Body Metrics").assertIsDisplayed()
+        composeRule.onNodeWithText("Arms, Legs & Trunk").assertDoesNotExist()
+        composeRule.onNodeWithText("Left Arm Muscle").assertDoesNotExist()
+        composeRule.onNodeWithText("Cellular Water Balance").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("Body Mass Index"))
+        composeRule.onNodeWithText("Body Mass Index").performClick()
+        assertThat(openedMetricId).isEqualTo("bmi")
+
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("Lifetime Weigh-In Timeline"))
+        composeRule.onNodeWithText("5 total readings from Day 1").assertIsDisplayed()
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("82.00 kilograms"))
+        composeRule.onNodeWithText("82.00 kilograms").performClick()
+        assertThat(openedMeasurementId).isEqualTo("m-0")
+    }
+
+    @Test
+    @Config(sdk = [34], qualifiers = "w412dp-h915dp")
+    fun metric_analytics_detail_renders_dashboard_comparison_and_research_guide_in_obsidian() {
+        val state = MetricDetailViewModel.buildMetricDetailUiState(
+            metricId = "body_fat_pct",
+            profiles = listOf(sampleProfile()),
+            allMeasurements = sampleMeasurements().reversed(),
+            activeProfileId = "p-1",
+            recoveryContext = null,
+            repository = null,
+        ).copy(
+            // Supply samples directly since repository mock is null in headless test
+            samples = sampleMeasurements().mapIndexed { idx, m ->
+                org.opencult.scale.core.bia.TimestampedMetricSample(m.id, m.measuredAtMs, 22.0 - idx * 1.1)
+            },
+            latestValue = 17.6,
+            latestFormatted = "17.6",
+            latestUnit = "percent",
+            latestStatusLabel = "Healthy Range",
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                MetricAnalyticsDetailContent(
+                    state = state,
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Body Fat Percentage").assertIsDisplayed()
+        composeRule.onNodeWithText("17.6").assertIsDisplayed()
+        composeRule.onNodeWithText("Weekly").assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly").assertIsDisplayed()
+        composeRule.onNodeWithText("Yearly").assertIsDisplayed()
+        composeRule.onNodeWithText("Lifetime").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("Period Comparison"))
+        composeRule.onNodeWithText("Period Comparison").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("What This Number Tells You"))
+        composeRule.onNodeWithText("What This Number Tells You").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("Most Suitable Range For You"))
+        composeRule.onNodeWithText("Most Suitable Range For You").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("What To Do Next"))
+        composeRule.onNodeWithText("What To Do Next").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("Research & Clinical Sources"))
+        composeRule.onNodeWithText("Research & Clinical Sources").assertIsDisplayed()
+        composeRule.onNodeWithText("Healthy percentage body fat ranges: an approach for developing guidelines based on body mass index").assertIsDisplayed()
+    }
+
+    @Test
+    fun format_reading_count_handles_singular_and_plural_cleanly() {
+        assertThat(formatReadingCount(0)).isEqualTo("0 readings")
+        assertThat(formatReadingCount(1)).isEqualTo("1 reading")
+        assertThat(formatReadingCount(6)).isEqualTo("6 readings")
     }
 }

@@ -69,15 +69,33 @@ object CultBleConstants {
     fun consumerDiscoveryName(
         rawName: String?,
         tier: org.opencult.scale.core.bia.ScaleTier,
-    ): String {
-        val upper = rawName.orEmpty().uppercase()
-        return when {
-            upper.contains("PRO") || upper.contains("BODYPOD") ||
-                (tier == org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E && !isOneByoneOrBf01DeviceName(rawName)) ->
-                "Cult Smart Scale Pro"
-            else -> "Cult Smart Scale"
-        }
+    ): String = when {
+        isProDeviceName(rawName) || tier == org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E ->
+            "Cult Smart Scale Pro"
+        else -> "Cult Smart Scale"
     }
+
+    fun isProDeviceName(name: String?): Boolean {
+        val upper = name?.uppercase() ?: return false
+        return upper.contains("PRO") ||
+            upper.contains("BODYPOD") ||
+            upper.contains("CF586") ||
+            upper.contains("8E") ||
+            upper.contains("RUNSTAR R6")
+    }
+
+    fun isStandardKnownDeviceName(name: String?): Boolean {
+        val upper = name?.uppercase() ?: return false
+        if (isProDeviceName(upper)) return false
+        return isOneByoneOrBf01DeviceName(upper) ||
+            isChipseaDeviceName(upper) ||
+            upper.contains("FG2202") ||
+            upper.contains("CULT SMART SCALE") ||
+            upper.contains("CULT SCALE")
+    }
+
+    fun needsTierDisambiguation(name: String?): Boolean =
+        !isProDeviceName(name) && !isStandardKnownDeviceName(name)
 
     fun isSupportedDeviceName(name: String?): Boolean {
         val upper = name?.uppercase() ?: return false
@@ -107,11 +125,13 @@ object CultBleConstants {
         name: String?,
         serviceUuids: Collection<UUID>,
     ): org.opencult.scale.core.bia.ScaleTier = when {
+        isProDeviceName(name) ->
+            org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E
         isOneByoneOrBf01DeviceName(name) || isChipseaDeviceName(name) ->
             org.opencult.scale.core.bia.ScaleTier.CULT_BF01_4E
         SERVICE_RUNSTAR_FFB0 in serviceUuids && name.orEmpty().contains("FG2202", ignoreCase = true) ->
             org.opencult.scale.core.bia.ScaleTier.CULT_BF01_4E
-        else -> org.opencult.scale.core.bia.ScaleTier.CULT_PRO_8E
+        else -> org.opencult.scale.core.bia.ScaleTier.CULT_BF01_4E
     }
 
     fun isOneByoneOrBf01DeviceName(name: String?): Boolean {

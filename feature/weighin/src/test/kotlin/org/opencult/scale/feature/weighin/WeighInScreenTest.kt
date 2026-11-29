@@ -164,9 +164,10 @@ class WeighInScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("74.80 kg").assertIsDisplayed()
-        composeRule.onNodeWithText("68 bpm").assertIsDisplayed()
-        composeRule.onNodeWithText("75%").assertIsDisplayed()
+        composeRule.onNodeWithText("74.80 kilograms").assertIsDisplayed()
+        composeRule.onNodeWithText("68 beats per minute").assertIsDisplayed()
+        composeRule.onNodeWithText("75").assertIsDisplayed()
+        composeRule.onNodeWithText("percent").assertIsDisplayed()
         composeRule.onNodeWithText("Hold Handlebar Grips").assertIsDisplayed()
     }
 
@@ -241,5 +242,44 @@ class WeighInScreenTest {
         composeRule.onNodeWithText("Souvik  (Switch)").performScrollTo().performClick()
         composeRule.onNodeWithText("Anita").performClick()
         assertThat(switchedTo).isEqualTo("p2")
+    }
+
+    @Test
+    fun standard_tier_hides_handlebar_prompt_during_contact_phase() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                WeighInContent(
+                    bleState = BleHardwareUiState(
+                        hasPermissions = true,
+                        isBluetoothEnabled = true,
+                        session = ScaleSessionSnapshot(
+                            phase = WeighInPhase.FEET_ONLY_LOCKED,
+                            detectedTier = ScaleTier.CULT_BF01_4E,
+                            liveWeightKg = 74.20,
+                            heartRateBpm = 67,
+                        ),
+                    ),
+                    memberContext = WeighInMemberContext(memberLockEnabled = false),
+                    selectedTier = ScaleTier.CULT_BF01_4E,
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    isCommitting = false,
+                    onSelectTier = {},
+                    onToggleMemberLock = {},
+                    onScanOrGateClick = {},
+                    onRequestBlePermissions = {},
+                    onOpenAppSettings = {},
+                    onConnectDiscovered = {},
+                    onConfirmFeetOnly = {},
+                    onCommitMeasurement = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Measuring Body & Heart Rate").assertIsDisplayed()
+        composeRule.onNodeWithText("Pulse Scanning").assertIsDisplayed()
+        composeRule.onNodeWithText("Hold Handlebar Grips").assertDoesNotExist()
+        composeRule.onNodeWithText("Handlebars Active").assertDoesNotExist()
     }
 }

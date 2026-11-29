@@ -99,6 +99,7 @@ When reduced motion is enabled:
 - [ ] No infinite `rememberInfiniteTransition` or pulse loop stays active when the scan sheet closes, enters Stage 2+, or moves to background.
 - [ ] Enabling `Animator duration scale = Off` (`0x`) removes all translations/ripples cleanly with zero broken states or frozen overlays (`INV-20`).
 - [ ] `MetricSpectrumGaugeBarCanvas` marker glides cleanly using `MotionTokens.TelemetryGlide` and `WeighInScreen` auto-closes smoothly `1500 ms` after unambiguous `"Saved & Synced to Health Connect"` confirmation.
+- [ ] Horizontally scrollable `StippledBarChart` period scrubbing and `MetricAnalyticsDetailScreen` / `OverlayRoute.MetricDetail` navigation settle with zero visual stutter under both standard motion and `Animator duration scale = Off` (`INV-43`, `INV-20`).
 
 ---
 

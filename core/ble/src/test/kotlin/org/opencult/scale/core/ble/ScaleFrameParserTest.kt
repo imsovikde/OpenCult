@@ -260,6 +260,29 @@ class ScaleFrameParserTest {
         assertThat(finalSnap.completedReport?.effectiveTier).isEqualTo(ScaleTier.CULT_BF01_4E)
         assertThat(finalSnap.completedReport?.z50KhzOhm).isWithin(0.1).of(503.0)
         assertThat(finalSnap.completedReport?.heartRateBpm).isEqualTo(68)
+
+        // 1 HR frame + 1 clean single-frequency impedance sample preserves both on post-lock disconnect/timeout
+        val smOneHr = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        smOneHr.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:13").also { smOneHr.markConnected() }
+        smOneHr.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00))
+        smOneHr.onRawPacket("fff4", makeCf(hr = 71, wKg = 74.2, imp = 505, status = 0x36))
+        val disconnectOneHr = smOneHr.confirmFeetOnlyAfterTimeout()
+        assertThat(disconnectOneHr.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(disconnectOneHr.completedReport?.effectiveTier).isEqualTo(ScaleTier.CULT_BF01_4E)
+        assertThat(disconnectOneHr.completedReport?.heartRateBpm).isEqualTo(71)
+        assertThat(disconnectOneHr.completedReport?.z50KhzOhm).isWithin(0.1).of(505.0)
+
+        // 2 HR frames + dual consistent impedance settles cleanly on disconnect without premature cutoff before 3rd
+        val smTwoHr = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        smTwoHr.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:14").also { smTwoHr.markConnected() }
+        smTwoHr.onRawPacket("fff4", makeCf(hr = 72, wKg = 74.2, imp = 506, status = 0x00))
+        val holdingTwoHr = smTwoHr.onRawPacket("fff4", makeCf(hr = 72, wKg = 74.2, imp = 508, status = 0x36))
+        assertThat(holdingTwoHr.phase).isEqualTo(WeighInPhase.FEET_ONLY_LOCKED)
+        assertThat(holdingTwoHr.completedReport).isNull()
+        val disconnectTwoHr = smTwoHr.confirmFeetOnlyAfterTimeout()
+        assertThat(disconnectTwoHr.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(disconnectTwoHr.completedReport?.heartRateBpm).isEqualTo(72)
+        assertThat(disconnectTwoHr.completedReport?.z50KhzOhm).isWithin(0.1).of(507.0)
     }
 
     @Test

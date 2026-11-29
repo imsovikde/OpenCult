@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.stateIn
+import org.opencult.scale.core.bia.BiologicalSex
 import org.opencult.scale.core.bia.FullBodyCompositionReport
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.database.OpenCultRepository
@@ -42,6 +43,7 @@ import org.opencult.scale.core.designsystem.components.AnatomicalSegment
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultSectionHeader
+import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
 import org.opencult.scale.core.designsystem.components.PillOption
 import org.opencult.scale.core.designsystem.components.SegmentTier
@@ -55,6 +57,7 @@ import javax.inject.Inject
 
 data class BodyMapUiState(
     val memberName: String = "Member",
+    val biologicalSex: BiologicalSex = BiologicalSex.MALE,
     val latestMeasurement: MeasurementEntity? = null,
     val metrics: Map<String, Double?> = emptyMap(),
     val report: FullBodyCompositionReport? = null,
@@ -81,8 +84,10 @@ class BodyMapViewModel @Inject constructor(
         } else {
             null
         }
+        val sex = if (profile?.biologicalSex.equals("female", ignoreCase = true)) BiologicalSex.FEMALE else BiologicalSex.MALE
         BodyMapUiState(
             memberName = profile?.displayName ?: "Member",
+            biologicalSex = sex,
             latestMeasurement = latest,
             metrics = metricsMap,
             report = report,
@@ -93,10 +98,15 @@ class BodyMapViewModel @Inject constructor(
 @Composable
 fun BodyMapScreen(
     modifier: Modifier = Modifier,
+    onOpenMetricDetail: (String) -> Unit = {},
     viewModel: BodyMapViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    BodyMapContent(state = state, modifier = modifier)
+    BodyMapContent(
+        state = state,
+        onOpenMetricDetail = onOpenMetricDetail,
+        modifier = modifier,
+    )
 }
 
 enum class BodyMapLayerMode(val label: String) {
@@ -108,6 +118,7 @@ enum class BodyMapLayerMode(val label: String) {
 fun BodyMapContent(
     state: BodyMapUiState,
     modifier: Modifier = Modifier,
+    onOpenMetricDetail: (String) -> Unit = {},
 ) {
     val colors = OpenCultTheme.colors
     val scroll = rememberScrollState()
@@ -129,12 +140,19 @@ fun BodyMapContent(
 
     fun tierForFat(pct: Double?): SegmentTier = when {
         pct == null -> SegmentTier.LOCKED
-        pct <= 16.0 -> SegmentTier.OPTIMAL
-        pct <= 25.0 -> SegmentTier.BALANCED
-        else -> SegmentTier.ELEVATED
+        state.biologicalSex == BiologicalSex.FEMALE -> when {
+            pct <= 25.0 -> SegmentTier.OPTIMAL
+            pct <= 32.0 -> SegmentTier.BALANCED
+            else -> SegmentTier.ELEVATED
+        }
+        else -> when {
+            pct <= 18.0 -> SegmentTier.OPTIMAL
+            pct <= 25.0 -> SegmentTier.BALANCED
+            else -> SegmentTier.ELEVATED
+        }
     }
 
-    val segmentTiers = remember(pctStd, fatPctMap, is8E, layerMode) {
+    val segmentTiers = remember(pctStd, fatPctMap, is8E, layerMode, state.biologicalSex) {
         if (!is8E) {
             AnatomicalSegment.entries.associateWith { SegmentTier.LOCKED }
         } else if (layerMode == BodyMapLayerMode.MUSCLE) {
@@ -235,9 +253,18 @@ fun BodyMapContent(
         val mPct = pctStd[segKey]
         val fPct = fatPctMap[segKey]
 
+        val selectedMetricId = when (selectedSegment) {
+            AnatomicalSegment.LEFT_ARM -> if (layerMode == BodyMapLayerMode.MUSCLE) "left_arm_muscle_kg" else "left_arm_fat_kg"
+            AnatomicalSegment.RIGHT_ARM -> if (layerMode == BodyMapLayerMode.MUSCLE) "right_arm_muscle_kg" else "right_arm_fat_kg"
+            AnatomicalSegment.TRUNK -> if (layerMode == BodyMapLayerMode.MUSCLE) "trunk_muscle_kg" else "trunk_fat_kg"
+            AnatomicalSegment.LEFT_LEG -> if (layerMode == BodyMapLayerMode.MUSCLE) "left_leg_muscle_kg" else "left_leg_fat_kg"
+            AnatomicalSegment.RIGHT_LEG -> if (layerMode == BodyMapLayerMode.MUSCLE) "right_leg_muscle_kg" else "right_leg_fat_kg"
+        }
+
         OpenCultBentoCard(
             modifier = Modifier.fillMaxWidth(),
             containerColor = if (layerMode == BodyMapLayerMode.MUSCLE) colors.bentoLavenderSurface else colors.bentoPeachSurface,
+            onClick = { onOpenMetricDetail(selectedMetricId) },
         ) {
             Text(
                 text = "${selectedSegment.displayName} (${state.memberName}) - ${layerMode.label}",
@@ -245,20 +272,21 @@ fun BodyMapContent(
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(8.dp))
+
             if (layerMode == BodyMapLayerMode.MUSCLE) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     Column {
                         Text("Segment Muscle", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                         Text(
-                            text = mKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--",
+                            text = mKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--",
                             style = OpenCultTheme.typography.bentoStat,
                             color = colors.textPrimary,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("% of Standard", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
+                        Text("Percentage of Typical", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                         Text(
-                            text = mPct?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--",
+                            text = mPct?.let { String.format(Locale.US, "%.1f percent", it) } ?: "--",
                             style = OpenCultTheme.typography.bentoStat,
                             color = colors.textPrimary,
                         )
@@ -266,8 +294,8 @@ fun BodyMapContent(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Regional Fat: " + (fKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--") +
-                        (fPct?.let { String.format(Locale.US, " (%.1f%%)", it) } ?: ""),
+                    text = "Regional Fat: " + (fKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--") +
+                        (fPct?.let { String.format(Locale.US, " (%.1f percent)", it) } ?: ""),
                     style = OpenCultTheme.typography.numericInline,
                     color = colors.textSecondary,
                 )
@@ -276,15 +304,15 @@ fun BodyMapContent(
                     Column {
                         Text("Regional Fat Mass", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                         Text(
-                            text = fKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--",
+                            text = fKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--",
                             style = OpenCultTheme.typography.bentoStat,
                             color = colors.textPrimary,
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Segment Fat %", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
+                        Text("Segment Fat Percentage", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                         Text(
-                            text = fPct?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--",
+                            text = fPct?.let { String.format(Locale.US, "%.1f percent", it) } ?: "--",
                             style = OpenCultTheme.typography.bentoStat,
                             color = colors.textPrimary,
                         )
@@ -292,12 +320,21 @@ fun BodyMapContent(
                 }
                 Spacer(Modifier.height(6.dp))
                 Text(
-                    text = "Segment Muscle: " + (mKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--") +
-                        (mPct?.let { String.format(Locale.US, " (%.1f%% std)", it) } ?: ""),
+                    text = "Segment Muscle: " + (mKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--") +
+                        (mPct?.let { String.format(Locale.US, " (%.1f percent typical)", it) } ?: ""),
                     style = OpenCultTheme.typography.numericInline,
                     color = colors.textSecondary,
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            OpenCultStatusChip(
+                label = "Open Trends & Research Guide",
+                containerColor = colors.cobaltSubtle,
+                contentColor = colors.brandCobalt,
+                modifier = Modifier.openCultMicroPress(role = androidx.compose.ui.semantics.Role.Button) {
+                    onOpenMetricDetail(selectedMetricId)
+                },
+            )
         }
 
         OpenCultSectionHeader(title = "Bilateral Symmetry & Fluid Balance")
@@ -306,22 +343,30 @@ fun BodyMapContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(OpenCultTheme.spacing.bentoGap),
         ) {
-            OpenCultBentoCard(modifier = Modifier.weight(1f), containerColor = colors.bentoSageSurface) {
+            OpenCultBentoCard(
+                modifier = Modifier.weight(1f),
+                containerColor = colors.bentoSageSurface,
+                onClick = { onOpenMetricDetail("bilateral_muscle_symmetry_idx") },
+            ) {
                 Text("Upper Symmetry", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                 Text(
-                    text = report?.upperSymmetryPct?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--",
+                    text = report?.upperSymmetryPct?.let { String.format(Locale.US, "%.1f percent", it) } ?: "--",
                     style = OpenCultTheme.typography.bentoStat,
                     color = colors.textPrimary,
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Lower: " + (report?.lowerSymmetryPct?.let { String.format(Locale.US, "%.1f%%", it) } ?: "--"),
+                    text = "Lower: " + (report?.lowerSymmetryPct?.let { String.format(Locale.US, "%.1f percent", it) } ?: "--"),
                     style = OpenCultTheme.typography.numericInline,
                     color = colors.textSecondary,
                 )
             }
 
-            OpenCultBentoCard(modifier = Modifier.weight(1f), containerColor = colors.cardSurface) {
+            OpenCultBentoCard(
+                modifier = Modifier.weight(1f),
+                containerColor = colors.cardSurface,
+                onClick = { onOpenMetricDetail("ecw_tbw_ratio") },
+            ) {
                 Text("Water Balance Ratio", style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
                 Text(
                     text = report?.ecwTbwRatio?.let { String.format(Locale.US, "%.3f", it) } ?: "--",
@@ -330,7 +375,7 @@ fun BodyMapContent(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Limb Lean: " + (report?.appendicularLeanMassKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--"),
+                    text = "Limb Lean: " + (report?.appendicularLeanMassKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--"),
                     style = OpenCultTheme.typography.numericInline,
                     color = colors.textSecondary,
                 )

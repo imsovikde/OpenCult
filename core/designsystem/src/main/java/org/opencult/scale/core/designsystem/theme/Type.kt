@@ -19,7 +19,7 @@ val PlusJakartaSansFamily: FontFamily = FontFamily(
 val JetBrainsMonoFamily: FontFamily = FontFamily(
     Font(resId = R.font.jetbrains_mono_regular, weight = FontWeight.Normal),
     Font(resId = R.font.jetbrains_mono_medium, weight = FontWeight.Medium),
-    Font(resId = R.font.jetbrains_mono_bold, weight = FontWeight.SemiBold),
+    Font(resId = R.font.jetbrains_mono_medium, weight = FontWeight.SemiBold),
     Font(resId = R.font.jetbrains_mono_bold, weight = FontWeight.Bold),
 )
 
@@ -38,6 +38,11 @@ data class OpenCultTypography(
     val monoHex: TextStyle,
     val buttonLabel: TextStyle,
     val numericInline: TextStyle,
+    val editorialHeading: TextStyle,
+    val editorialSubheading: TextStyle,
+    val editorialBody: TextStyle,
+    val editorialCaption: TextStyle,
+    val comparisonDelta: TextStyle,
 )
 
 val DefaultOpenCultTypography = OpenCultTypography(
@@ -106,6 +111,42 @@ val DefaultOpenCultTypography = OpenCultTypography(
         fontSize = 14.sp,
         lineHeight = 20.sp,
         letterSpacing = 0.sp,
+        fontFeatureSettings = "tnum",
+    ),
+    editorialHeading = TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 20.sp,
+        lineHeight = 27.sp,
+        letterSpacing = (-0.25).sp,
+    ),
+    editorialSubheading = TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.1).sp,
+    ),
+    editorialBody = TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 15.sp,
+        lineHeight = 24.sp,
+        letterSpacing = 0.1.sp,
+    ),
+    editorialCaption = TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        letterSpacing = 0.2.sp,
+    ),
+    comparisonDelta = TextStyle(
+        fontFamily = PlusJakartaSansFamily,
+        fontWeight = FontWeight.Bold,
+        fontSize = 16.sp,
+        lineHeight = 22.sp,
+        letterSpacing = (-0.2).sp,
         fontFeatureSettings = "tnum",
     ),
 )

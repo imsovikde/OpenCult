@@ -138,4 +138,38 @@ class OnboardingScreenTest {
         composeRule.onNodeWithText("Strong signal").performScrollTo().performClick()
         assertThat(pairedMac).isEqualTo("AA:BB:CC:DD:EE:01")
     }
+
+    @Test
+    fun onboarding_step_4_prompts_disambiguation_sheet_for_generic_scale_and_defaults_non_pro() {
+        var pairedTier: ScaleTier? = null
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                OnboardingContent(
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    hcGrantedCount = 8,
+                    discoveredScales = listOf(
+                        org.opencult.scale.core.ble.DiscoveredScaleDevice(
+                            name = "FitDays",
+                            rawAdvertisedName = "FitDays",
+                            address = "AA:BB:CC:DD:EE:02",
+                            rssi = -56,
+                            suggestedTier = ScaleTier.CULT_BF01_4E,
+                        ),
+                    ),
+                    onPairDiscoveredScale = { pairedTier = it.suggestedTier },
+                    onRequestBlePermissions = {},
+                    onRequestHealthConnectPermissions = {},
+                    onSaveProfile = { _, _, _, _, _, _, _, _ -> },
+                    initialPage = 3,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("FitDays").assertDoesNotExist()
+        composeRule.onNodeWithText("Strong signal").performScrollTo().performClick()
+        composeRule.onNodeWithText("Confirm Your Scale Model").assertIsDisplayed()
+        composeRule.onNodeWithText("4 foot sensors on the glass platform").performClick()
+        assertThat(pairedTier).isEqualTo(ScaleTier.CULT_BF01_4E)
+    }
 }

@@ -48,11 +48,11 @@ data class RecoveryInput(
 @Serializable
 enum class RecoverySignalKey(val displayName: String) {
     SLEEP_DURATION("Sleep Duration"),
-    SLEEP_ARCHITECTURE("Deep + REM Sleep"),
-    AUTONOMIC_HRV("HRV vs Baseline"),
-    RESTING_HR("Resting HR"),
-    TRAINING_STRAIN("48h Training Load"),
-    HYDRATION_ECW_TBW("Cellular Hydration"),
+    SLEEP_ARCHITECTURE("Deep & Rapid Eye Movement Sleep"),
+    AUTONOMIC_HRV("Heart Rate Variability Trend"),
+    RESTING_HR("Resting Heart Rate"),
+    TRAINING_STRAIN("Past 48 Hours of Training"),
+    HYDRATION_ECW_TBW("Body Water Balance"),
 }
 
 @Serializable

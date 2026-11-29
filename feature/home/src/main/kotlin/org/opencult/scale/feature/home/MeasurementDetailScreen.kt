@@ -3,6 +3,7 @@ package org.opencult.scale.feature.home
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -11,21 +12,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
-import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Icon
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -97,7 +99,7 @@ class MeasurementDetailViewModel @Inject constructor(
         val profiles = db.householdProfileDao().getActiveProfiles()
         val pkts = repository.getPacketsForMeasurement(measurementId)
         val ledger = db.healthConnectLedgerDao().getForMeasurement(measurementId)
-        val history = db.measurementDao().getRecentForProfile(m.profileId, limit = 60).reversed()
+        val history = repository.getAllMeasurementsForProfile(m.profileId).reversed()
 
         val storedMap = repository.decodeMetricsJson(m.metricsJson)
         val provMap = repository.decodeProvenanceJson(m.provenanceJson)
@@ -207,12 +209,12 @@ private enum class DetailMetricFilter {
  * true stored tier/decimals precision, clickable Canvas Trend Explorer drill-down per metric,
  * orphan-safe member reassignment, Health Connect sync ledger, and raw BLE packet link.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MeasurementDetailScreen(
     measurementId: String,
     onBack: () -> Unit,
     onOpenInspector: () -> Unit = {},
+    onOpenMetricDetail: (String) -> Unit = {},
     modifier: Modifier = Modifier,
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     viewModel: MeasurementDetailViewModel = hiltViewModel(),
@@ -222,8 +224,8 @@ fun MeasurementDetailScreen(
     val scroll = rememberScrollState()
 
     var detail by remember { mutableStateOf(MeasurementDetailState()) }
+    var showOverflowMenu by remember { mutableStateOf(false) }
     var showReassign by remember { mutableStateOf(false) }
-    var trendInspectMetric by remember { mutableStateOf<BodyMetricItem?>(null) }
     var metricFilter by remember { mutableStateOf(DetailMetricFilter.ALL) }
     val expandedCategories = remember {
         mutableStateMapOf(
@@ -252,27 +254,50 @@ fun MeasurementDetailScreen(
             .padding(bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(OpenCultTheme.spacing.bentoGap),
     ) {
+        val m = detail.measurement
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                tint = colors.textPrimary,
+            Box(
                 modifier = Modifier
-                    .openCultMicroPress(role = Role.Button) { onBack() }
-                    .padding(10.dp),
-            )
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(colors.cardSurface)
+                    .openCultMicroPress(role = Role.Button) { onBack() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    tint = colors.textPrimary,
+                )
+            }
             Text(
                 text = "Measurement Detail",
                 style = OpenCultTheme.typography.pageTitle,
                 color = colors.textPrimary,
+                modifier = Modifier.weight(1f),
             )
+            if (m != null) {
+                Box(
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .background(colors.cardSurface)
+                        .openCultMicroPress(role = Role.Button) { showOverflowMenu = true },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = "Measurement actions",
+                        tint = colors.textPrimary,
+                    )
+                }
+            }
         }
 
-        val m = detail.measurement
         if (m == null) {
             Text("Measurement not found or deleted.", style = OpenCultTheme.typography.body, color = colors.textSecondary)
             return@Column
@@ -284,11 +309,22 @@ fun MeasurementDetailScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = String.format(Locale.US, "%.2f kg", m.weightKg),
-                    style = OpenCultTheme.typography.heroMetric,
-                    color = colors.textPrimary,
-                )
+                Row(
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = String.format(Locale.US, "%.2f", m.weightKg),
+                        style = OpenCultTheme.typography.heroMetric,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "kilograms",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(bottom = 6.dp),
+                    )
+                }
                 OpenCultStatusChip(label = detail.profile?.displayName ?: "Unassigned")
             }
             val sourceTitle = when (m.source) {
@@ -304,7 +340,7 @@ fun MeasurementDetailScreen(
             val timeFormatted = remember(m.measuredAtMs) {
                 Instant.ofEpochMilli(m.measuredAtMs)
                     .atZone(ZoneId.systemDefault())
-                    .format(DateTimeFormatter.ofPattern("MMM d, HH:mm"))
+                    .format(DateTimeFormatter.ofPattern("MMMM d, yyyy 'at' HH:mm", Locale.US))
             }
             Spacer(Modifier.height(6.dp))
             Text(
@@ -312,27 +348,6 @@ fun MeasurementDetailScreen(
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )
-            Spacer(Modifier.height(10.dp))
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                OpenCultSecondaryButton(
-                    text = "Reassign",
-                    onClick = { showReassign = true },
-                    modifier = Modifier.weight(1f),
-                )
-                OpenCultSecondaryButton(
-                    text = "Delete",
-                    onClick = {
-                        scope.launch {
-                            viewModel.deleteMeasurement(m.id)
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
 
         val allItems = detail.metricsByCategory.values.flatten().filterForCapability(capabilityMode)
@@ -431,7 +446,7 @@ fun MeasurementDetailScreen(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .openCultMicroPress(role = Role.Button) {
-                                            if (metric.value != null) trendInspectMetric = metric
+                                            onOpenMetricDetail(metric.id)
                                         }
                                         .padding(vertical = 4.dp),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -463,10 +478,33 @@ fun MeasurementDetailScreen(
         }
     }
 
+    val overflowTarget = detail.measurement
+    if (showOverflowMenu && overflowTarget != null) {
+        OpenCultPillSelectorSheet(
+            title = "Measurement Actions",
+            options = persistentListOf(
+                PillOption("SWITCH_MEMBER", "Switch Member", "Assign this reading to another household member"),
+                PillOption("DELETE_ENTRY", "Delete Measurement", "Remove this weigh-in from your timeline"),
+            ),
+            selected = "",
+            onSelect = { action ->
+                showOverflowMenu = false
+                when (action) {
+                    "SWITCH_MEMBER" -> showReassign = true
+                    "DELETE_ENTRY" -> scope.launch {
+                        viewModel.deleteMeasurement(overflowTarget.id)
+                        onBack()
+                    }
+                }
+            },
+            onDismiss = { showOverflowMenu = false },
+        )
+    }
+
     val reassignTarget = detail.measurement
     if (showReassign && detail.allProfiles.isNotEmpty() && reassignTarget != null) {
         OpenCultPillSelectorSheet(
-            title = "Reassign Measurement",
+            title = "Switch Member",
             options = detail.allProfiles.map { PillOption(it.id, it.displayName) }.toImmutableList(),
             selected = reassignTarget.profileId,
             onSelect = { newId ->
@@ -477,83 +515,5 @@ fun MeasurementDetailScreen(
             },
             onDismiss = { showReassign = false },
         )
-    }
-
-    val inspectTarget = trendInspectMetric
-    if (inspectTarget != null) {
-        val points = remember(detail.profileHistory, inspectTarget) {
-            viewModel.buildTrendSeries(detail.profileHistory, inspectTarget)
-        }
-        var selectedPointIdx by remember(points) { mutableIntStateOf((points.size - 1).coerceAtLeast(0)) }
-        ModalBottomSheet(
-            onDismissRequest = { trendInspectMetric = null },
-            containerColor = colors.elevatedSurface,
-            shape = OpenCultTheme.shapes.sheetSquircle,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                    .padding(bottom = 28.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = inspectTarget.label,
-                            style = OpenCultTheme.typography.sectionTitle,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = inspectTarget.description.ifBlank { inspectTarget.statusLabel },
-                            style = OpenCultTheme.typography.body,
-                            color = colors.textSecondary,
-                        )
-                    }
-                    OpenCultStatusChip(
-                        label = "${inspectTarget.formattedValue} ${inspectTarget.unit}".trim(),
-                    )
-                }
-
-                if (points.isEmpty()) {
-                    Text(
-                        text = "No historical readings recorded for this metric yet.",
-                        style = OpenCultTheme.typography.body,
-                        color = colors.textSecondary,
-                    )
-                } else {
-                    MetricTrendLineChart(
-                        points = points,
-                        selectedIndex = selectedPointIdx,
-                        onSelectIndex = { selectedPointIdx = it },
-                    )
-                    val vals = points.map { it.value.toDouble() }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Text(
-                            text = "Min: ${BodyMetricsEngine.formatStoredMetricValue(inspectTarget, vals.min())}",
-                            style = OpenCultTheme.typography.numericInline,
-                            color = colors.textSecondary,
-                        )
-                        Text(
-                            text = "Avg: ${BodyMetricsEngine.formatStoredMetricValue(inspectTarget, vals.average())}",
-                            style = OpenCultTheme.typography.numericInline,
-                            color = colors.textSecondary,
-                        )
-                        Text(
-                            text = "Max: ${BodyMetricsEngine.formatStoredMetricValue(inspectTarget, vals.max())}",
-                            style = OpenCultTheme.typography.numericInline,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            }
-        }
     }
 }

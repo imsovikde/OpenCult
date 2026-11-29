@@ -129,11 +129,14 @@ class WeighInViewModel @Inject constructor(
 ) : ViewModel() {
 
     val initialPreferredTier: ScaleTier =
-        if (vault.getPreferredScaleModel() == ScaleTier.CULT_BF01_4E.name) {
-            ScaleTier.CULT_BF01_4E
-        } else {
-            ScaleTier.CULT_PRO_8E
+        when (vault.getPreferredScaleModel()) {
+            ScaleTier.CULT_PRO_8E.name, ScaleTier.CULT_PRO_FEET_ONLY.name -> ScaleTier.CULT_PRO_8E
+            else -> ScaleTier.CULT_BF01_4E
         }
+
+    fun persistPreferredTier(tier: ScaleTier) {
+        activeMemberSession.setPreferredScaleModel(tier.name)
+    }
 
     val bleState = bleController.state
 
@@ -187,6 +190,7 @@ class WeighInViewModel @Inject constructor(
     fun connectToDiscovered(address: String, tier: ScaleTier, anthro: UserAnthropometry) {
         commitCoordinator.clearSessionDedup()
         _lastCommitResult.value = null
+        activeMemberSession.setPreferredScaleModel(tier.name)
         bleController.connectToDevice(address, anthro, tier)
     }
 
@@ -256,6 +260,7 @@ fun WeighInScreen(
 
     var selectedTier by remember(viewModel.initialPreferredTier) { mutableStateOf(viewModel.initialPreferredTier) }
     var ambiguousChooserState by remember { mutableStateOf<Pair<String, List<HouseholdProfileEntity>>?>(null) }
+    var disambiguationDevice by remember { mutableStateOf<DiscoveredScaleDevice?>(null) }
     var isCommitting by remember { mutableStateOf(false) }
 
     var prevPhase by remember { mutableStateOf(WeighInPhase.IDLE) }
@@ -365,7 +370,11 @@ fun WeighInScreen(
             when {
                 !effectiveBleGranted -> onRequestBlePermissions()
                 !effectiveBtOn -> onEnableBluetooth()
+                CultBleConstants.needsTierDisambiguation(dev.rawAdvertisedName.ifBlank { dev.name }) -> {
+                    disambiguationDevice = dev
+                }
                 else -> scope.launch {
+                    selectedTier = dev.suggestedTier
                     val anthro = viewModel.getActiveAnthropometry()
                     viewModel.connectToDiscovered(dev.address, dev.suggestedTier, anthro)
                 }
@@ -417,6 +426,38 @@ fun WeighInScreen(
                 viewModel.clearSessionForIdle()
                 onClose()
             },
+        )
+    }
+
+    val pendingScaleDisambiguation = disambiguationDevice
+    if (pendingScaleDisambiguation != null) {
+        OpenCultPillSelectorSheet(
+            title = "Confirm Your Scale Model",
+            options = persistentListOf(
+                PillOption(
+                    ScaleTier.CULT_BF01_4E.name,
+                    "Cult Smart Scale",
+                    "4 foot sensors on the glass platform",
+                ),
+                PillOption(
+                    ScaleTier.CULT_PRO_8E.name,
+                    "Cult Smart Scale Pro",
+                    "8 sensors including the pull-up handle",
+                ),
+            ),
+            selected = selectedTier.name,
+            onSelect = { tierName ->
+                val chosen = if (tierName == ScaleTier.CULT_PRO_8E.name) ScaleTier.CULT_PRO_8E else ScaleTier.CULT_BF01_4E
+                selectedTier = chosen
+                viewModel.persistPreferredTier(chosen)
+                val targetDev = pendingScaleDisambiguation
+                disambiguationDevice = null
+                scope.launch {
+                    val anthro = viewModel.getActiveAnthropometry()
+                    viewModel.connectToDiscovered(targetDev.address, chosen, anthro)
+                }
+            },
+            onDismiss = { disambiguationDevice = null },
         )
     }
 }
@@ -702,7 +743,7 @@ fun WeighInContent(
                 PillOption(
                     value = p.id,
                     label = p.displayName,
-                    subtitle = "${p.biologicalSex.replaceFirstChar { it.uppercase() }} - ${p.heightCm.toInt()} cm",
+                    subtitle = "${p.biologicalSex.replaceFirstChar { it.uppercase() }}, ${p.heightCm.toInt()} centimeters",
                 )
             }.toImmutableList(),
             selected = memberContext.activeProfile?.id ?: "",
@@ -908,7 +949,7 @@ private fun WeighInStageSettleCard(
             label = "settle_weight_roll",
         )
         Text(
-            text = if (session.liveWeightKg != null) String.format(Locale.US, "%.2f kg", animatedSettleWeight.toDouble()) else "--.-- kg",
+            text = if (session.liveWeightKg != null) String.format(Locale.US, "%.2f kilograms", animatedSettleWeight.toDouble()) else "--.-- kilograms",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
         )
@@ -960,11 +1001,12 @@ private fun WeighInStageContactCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        val showHandlebars = !isFeetOnly && session.detectedTier != ScaleTier.CULT_BF01_4E
         OpenCultStatusChip(
-            label = if (isFeetOnly) "Measuring Body & Heart Rate" else "Hold Handlebar Grips",
+            label = if (showHandlebars) "Hold Handlebar Grips" else "Measuring Body & Heart Rate",
         )
         Text(
-            text = session.liveWeightKg?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--.-- kg",
+            text = session.liveWeightKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--.-- kilograms",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
         )
@@ -979,7 +1021,7 @@ private fun WeighInStageContactCard(
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                text = session.heartRateBpm?.let { "$it bpm" } ?: "Detecting heart rate...",
+                text = session.heartRateBpm?.let { "$it beats per minute" } ?: "Detecting heart rate...",
                 style = OpenCultTheme.typography.numericInline,
                 color = if (session.heartRateBpm != null) colors.coralAlert else colors.textSecondary,
             )
@@ -1002,11 +1044,26 @@ private fun WeighInStageContactCard(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
             }
-            Text(
-                text = if (isFeetOnly) "Analyzing" else "${(session.dfPacketCount * 25).coerceIn(20, 100)}%",
-                style = OpenCultTheme.typography.sectionTitle,
-                color = colors.textPrimary,
-            )
+            if (isFeetOnly) {
+                Text(
+                    text = "Analyzing",
+                    style = OpenCultTheme.typography.sectionTitle,
+                    color = colors.textPrimary,
+                )
+            } else {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(
+                        text = "${(session.dfPacketCount * 25).coerceIn(20, 100)}",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "percent",
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
         }
         @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
@@ -1020,7 +1077,7 @@ private fun WeighInStageContactCard(
                 contentColor = colors.bentoSageMuted,
             )
             OpenCultStatusChip(
-                label = if (isFeetOnly) "Pulse Scanning" else "Handlebars Active",
+                label = if (showHandlebars) "Handlebars Active" else "Pulse Scanning",
             )
         }
     }
@@ -1047,12 +1104,12 @@ private fun WeighInStageCompleteCard(
             contentColor = colors.bentoSageMuted,
         )
         Text(
-            text = (report?.weightKg ?: session.liveWeightKg)?.let { String.format(Locale.US, "%.2f kg", it) } ?: "--.-- kg",
+            text = (report?.weightKg ?: session.liveWeightKg)?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--.-- kilograms",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
         )
         session.heartRateBpm?.let { hr ->
-            Text("$hr bpm", style = OpenCultTheme.typography.numericInline, color = colors.coralAlert)
+            Text("$hr beats per minute", style = OpenCultTheme.typography.numericInline, color = colors.coralAlert)
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),

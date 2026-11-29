@@ -223,7 +223,7 @@ class EndToEndAppAndVisualTest {
 
         composeRule.waitForIdle()
         composeRule.onNodeWithText("Body Segment Map").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("Reports").performClick()
+        composeRule.onNodeWithContentDescription("Analysis").performClick()
         assertThat(tappedNav).isTrue()
         val obsidianOut = File(screenshotDir, "visual_bodymap_obsidian.png")
         saveViewBitmap(rootView!!, obsidianOut)
@@ -267,8 +267,12 @@ class EndToEndAppAndVisualTest {
                 )
             }
         }
-        composeRule.onNodeWithText("--%").assertIsDisplayed()
         composeRule.onNodeWithText("No Readings").assertIsDisplayed()
+        composeRule.onNodeWithText("Weekly").assertIsDisplayed()
+        composeRule.onNodeWithText("Monthly").assertIsDisplayed()
+        composeRule.onNodeWithText("Yearly").assertIsDisplayed()
+        composeRule.onNodeWithText("Lifetime").assertIsDisplayed()
+        composeRule.onNodeWithText("--%").assertDoesNotExist()
     }
 
     @Test
@@ -323,8 +327,8 @@ class EndToEndAppAndVisualTest {
         }
 
         composeRule.onNodeWithText("Weight").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Weight Control").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Fat Grade").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Recommended Weight Change").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Body Fat Grade").performScrollTo().assertIsDisplayed()
     }
 
     private fun saveViewBitmap(view: View, dest: File) {

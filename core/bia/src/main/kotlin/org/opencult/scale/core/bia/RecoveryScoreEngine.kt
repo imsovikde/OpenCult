@@ -51,7 +51,7 @@ object RecoveryScoreEngine {
                 overallScore = null,
                 tier = null,
                 summaryHeadline = "Awaiting Recovery Signals",
-                actionGuidance = "Grant Sleep, Exercise, and HRV Health Connect permissions or capture a BIA weigh-in.",
+                actionGuidance = "Allow sleep, workouts, and Heart Rate Variability in Health Connect, or step onto your scale.",
                 components = normalized,
                 availableSignals = emptySet(),
                 missingSignals = missingSet,
@@ -72,20 +72,20 @@ object RecoveryScoreEngine {
         }
 
         val missingNote = if (missingSet.isNotEmpty()) {
-            " Re-weighted across ${availableSet.size}/6 live signals."
+            " Weighted across ${availableSet.size} of 6 live signals."
         } else {
             ""
         }
 
         val (headline, guidance) = when (tier) {
             RecoveryReadinessTier.PEAK -> "High Readiness (${tier.label})" to
-                "Recovery markers support high-output training today.$missingNote"
+                "Recovery markers support higher intensity training today.$missingNote"
             RecoveryReadinessTier.BALANCED -> "Steady Readiness (${tier.label})" to
-                "Normal metabolic and autonomic load. Standard training volume fits well.$missingNote"
+                "Balanced body stress and pulse load. A normal workout fits well.$missingNote"
             RecoveryReadinessTier.STRAINED -> "Elevated Fatigue (${tier.label})" to
-                "Keep sessions moderate (Zone 2 or technique) and prioritize early sleep.$missingNote"
+                "Keep sessions easy or technique focused and aim for earlier sleep.$missingNote"
             RecoveryReadinessTier.RECOVER -> "Recovery Needed (${tier.label})" to
-                "Favor active mobility, hydration, and rest before intense effort.$missingNote"
+                "Favor gentle mobility, steady hydration, and rest before hard effort.$missingNote"
         }
 
         return RecoveryReadinessReport(
@@ -127,7 +127,7 @@ object RecoveryScoreEngine {
             baseWeight = WEIGHT_SLEEP_DURATION,
             normalizedWeight = 0.0,
             available = true,
-            summaryText = "$hrs hrs logged vs ${String.format(Locale.US, "%.1f", target / 60.0)}h goal",
+            summaryText = "$hrs hours logged vs ${String.format(Locale.US, "%.1f", target / 60.0)} hours goal",
         )
     }
 
@@ -156,7 +156,7 @@ object RecoveryScoreEngine {
             baseWeight = WEIGHT_SLEEP_ARCH,
             normalizedWeight = 0.0,
             available = true,
-            summaryText = "Deep ${stages.deepMinutes}m · REM ${stages.remMinutes}m (${efficiency.roundToInt()}% eff)",
+            summaryText = "Deep ${stages.deepMinutes} minutes, Rapid Eye Movement ${stages.remMinutes} minutes (${efficiency.roundToInt()} percent sleep efficiency)",
         )
     }
 
@@ -170,7 +170,7 @@ object RecoveryScoreEngine {
                 baseWeight = WEIGHT_HRV,
                 normalizedWeight = 0.0,
                 available = false,
-                summaryText = "No HRV (RMSSD) reading",
+                summaryText = "No Heart Rate Variability reading",
             )
         }
         val baseline = input.hrvBaseline30dMs
@@ -179,10 +179,10 @@ object RecoveryScoreEngine {
             val deltaPct = ((ratio - 1.0) * 100.0).roundToInt()
             val mapped = (78.0 + (ratio - 1.0) * 110.0).roundToInt().coerceIn(15, 100)
             val sign = if (deltaPct >= 0) "+" else ""
-            mapped to "${hrv.roundToInt()} ms (${sign}$deltaPct% vs ${baseline.roundToInt()} ms 30d avg)"
+            mapped to "${hrv.roundToInt()} milliseconds (${sign}$deltaPct percent vs ${baseline.roundToInt()} milliseconds 30-day average)"
         } else {
             val mapped = (48.0 + (hrv - 30.0) * 0.65).roundToInt().coerceIn(35, 92)
-            mapped to "${hrv.roundToInt()} ms (building 30d baseline)"
+            mapped to "${hrv.roundToInt()} milliseconds (building 30-day average)"
         }
         return RecoveryComponentScore(
             key = RecoverySignalKey.AUTONOMIC_HRV,
@@ -205,18 +205,18 @@ object RecoveryScoreEngine {
                 baseWeight = WEIGHT_RHR,
                 normalizedWeight = 0.0,
                 available = false,
-                summaryText = "No resting or scale HR recorded",
+                summaryText = "No resting or standing heart rate recorded",
             )
         }
-        val sourceLabel = if (input.restingHrBpm != null) "HC RHR" else "Scale HR"
+        val sourceLabel = if (input.restingHrBpm != null) "Health Connect" else "Scale Pulse"
         val baseline = input.restingHrBaseline30dBpm
         val (score, detail) = if (baseline != null && baseline > 30.0) {
             val diff = rhr.toDouble() - baseline
             val mapped = (84.0 - diff * 5.0).roundToInt().coerceIn(20, 100)
-            mapped to "$rhr bpm ($sourceLabel vs ${baseline.roundToInt()} bpm 30d)"
+            mapped to "$rhr beats per minute ($sourceLabel vs ${baseline.roundToInt()} beats per minute 30-day average)"
         } else {
             val mapped = (76.0 + (68.0 - rhr) * 1.4).roundToInt().coerceIn(35, 95)
-            mapped to "$rhr bpm ($sourceLabel)"
+            mapped to "$rhr beats per minute ($sourceLabel)"
         }
         return RecoveryComponentScore(
             key = RecoverySignalKey.RESTING_HR,
@@ -238,7 +238,7 @@ object RecoveryScoreEngine {
                 baseWeight = WEIGHT_STRAIN,
                 normalizedWeight = 0.0,
                 available = false,
-                summaryText = "Grant Read Exercise permission",
+                summaryText = "Grant Read Exercise access",
             )
         }
         val now = input.measuredAtEpochMillis
@@ -250,9 +250,9 @@ object RecoveryScoreEngine {
         }
         val score = (94.0 - weightedLoad * 0.34).roundToInt().coerceIn(25, 98)
         val summary = if (workouts.isEmpty()) {
-            "Fresh (0 workouts in last 48h)"
+            "Fresh (no workouts in 48 hours)"
         } else {
-            "${workouts.size} sessions (${totalMinutes}m total in 48h)"
+            "${workouts.size} sessions ($totalMinutes minutes total in past 48 hours)"
         }
         return RecoveryComponentScore(
             key = RecoverySignalKey.TRAINING_STRAIN,
@@ -269,7 +269,7 @@ object RecoveryScoreEngine {
         val ratio = input.ecwTbwRatio
         if (ratio != null && ratio in 0.25..0.55) {
             val score = (96.0 - abs(ratio - 0.380) * 850.0).roundToInt().coerceIn(30, 100)
-            val status = if (ratio in 0.36..0.40) "Balanced 8E Fluid" else "Monitor ECW/TBW"
+            val status = if (ratio in 0.36..0.40) "Fluid ratio balanced" else "Fluid ratio outside target"
             return RecoveryComponentScore(
                 key = RecoverySignalKey.HYDRATION_ECW_TBW,
                 title = RecoverySignalKey.HYDRATION_ECW_TBW.displayName,
@@ -291,7 +291,7 @@ object RecoveryScoreEngine {
                 baseWeight = WEIGHT_HYDRATION,
                 normalizedWeight = 0.0,
                 available = true,
-                summaryText = "TBW ${String.format(Locale.US, "%.1f", tbw)}%",
+                summaryText = "Whole-body hydration ${String.format(Locale.US, "%.1f", tbw)} percent",
             )
         }
         return RecoveryComponentScore(
@@ -301,7 +301,7 @@ object RecoveryScoreEngine {
             baseWeight = WEIGHT_HYDRATION,
             normalizedWeight = 0.0,
             available = false,
-            summaryText = "Awaiting BIA hydration weigh-in",
+            summaryText = "Awaiting body water weigh-in",
         )
     }
 }

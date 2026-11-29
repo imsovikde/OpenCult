@@ -64,7 +64,7 @@ class HomeScreenTest {
         }
 
         composeRule.onNodeWithText("No Reading Today").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("--.- kg").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("--.- kilograms").performScrollTo().assertIsDisplayed()
         assertThat(composeRule.onAllNodesWithText("Start Weigh-In").fetchSemanticsNodes()).isEmpty()
         composeRule.onNodeWithText("6100 steps").performScrollTo().assertIsDisplayed()
     }
@@ -123,14 +123,14 @@ class HomeScreenTest {
         }
 
         composeRule.onNodeWithText("Recovery Readiness").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Sleep 7h 45m").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("HRV 66 ms").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sleep 7 hours 45 minutes").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Heart Rate Variability 66 milliseconds").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Grant 2 missing Health Connect signals").performScrollTo().performClick()
         assertThat(requestedMissing).isTrue()
 
         composeRule.onNodeWithText("Recovery Readiness").performScrollTo().performClick()
         composeRule.onNodeWithText("Recovery & Strain Breakdown").assertIsDisplayed()
-        composeRule.onNodeWithText("Sleep Architecture").assertIsDisplayed()
+        composeRule.onNodeWithText("Sleep Stages").assertIsDisplayed()
         composeRule.onNodeWithText("Run: Threshold Run").assertIsDisplayed()
     }
 
@@ -176,6 +176,9 @@ class HomeScreenTest {
             updatedAtMs = 1L,
         )
 
+        var openedMetricId: String? = null
+        var openedAnalysis = false
+
         composeRule.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
@@ -198,6 +201,8 @@ class HomeScreenTest {
                         onOpenWeighIn = {},
                         onOpenMeasurementDetail = {},
                         onOpenProfiles = {},
+                        onOpenMetricDetail = { openedMetricId = it },
+                        onOpenAnalysis = { openedAnalysis = true },
                         capabilityMode = ScaleCapabilityMode.STANDARD,
                     )
                 }
@@ -207,16 +212,20 @@ class HomeScreenTest {
         composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Body Composition Breakdown").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(
-            String.format(java.util.Locale.US, "Body Fat %.1f kg", report.fatMassKg),
+            String.format(java.util.Locale.US, "Body Fat %.1f kilograms", report.fatMassKg),
         ).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Weight & Body Goals").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("All Body Parameters").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("All Body Metrics").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Full Sheet").assertDoesNotExist()
         assertThat(composeRule.onAllNodesWithText("8E Only").fetchSemanticsNodes()).isEmpty()
         assertThat(composeRule.onAllNodesWithText("Requires 8E").fetchSemanticsNodes()).isEmpty()
         assertThat(composeRule.onAllNodesWithContentDescription("Healthy reference spectrum range indicator").fetchSemanticsNodes())
             .isNotEmpty()
 
         composeRule.onNodeWithText("Body Mass Index").performScrollTo().performClick()
-        composeRule.onNodeWithText("Healthy Range").assertIsDisplayed()
+        assertThat(openedMetricId).isEqualTo("bmi")
+
+        composeRule.onNodeWithText("See All History").performScrollTo().performClick()
+        assertThat(openedAnalysis).isTrue()
     }
 }

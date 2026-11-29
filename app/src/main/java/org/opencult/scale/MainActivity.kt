@@ -13,13 +13,16 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalView
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.core.view.WindowCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -55,7 +58,7 @@ class MainActivity : ComponentActivity() {
                 Manifest.permission.BLUETOOTH_CONNECT,
             )
             permissionFeedback = if (permanentlyDenied) {
-                "Bluetooth permission is disabled. Tap Open Settings -> Permissions -> Nearby devices to enable it."
+                "Bluetooth permission is disabled. Tap App Settings, choose Permissions, then Nearby devices to enable it."
             } else {
                 "Bluetooth scan and connect permissions are required to find nearby scales."
             }
@@ -107,6 +110,15 @@ class MainActivity : ComponentActivity() {
             val rationaleBody = getString(R.string.health_connect_rationale_body)
 
             OpenCultTheme(mode = themeMode) {
+                val isDarkTheme = OpenCultTheme.colors.isDark
+                val view = LocalView.current
+                if (!view.isInEditMode) {
+                    SideEffect {
+                        val insetsController = WindowCompat.getInsetsController(window, view)
+                        insetsController.isAppearanceLightStatusBars = !isDarkTheme
+                        insetsController.isAppearanceLightNavigationBars = !isDarkTheme
+                    }
+                }
                 OpenCultRootUi(
                     isOnboarded = isOnboarded,
                     themeMode = themeMode,
@@ -161,7 +173,7 @@ class MainActivity : ComponentActivity() {
         )
 
         if (blePermissionRequestedOnce && !showRationale) {
-            permissionFeedback = "Open App Settings -> Permissions -> Nearby devices to grant Bluetooth access."
+            permissionFeedback = "Open App Settings, choose Permissions, then Nearby devices to grant Bluetooth access."
             openAppDetailsSettings()
             return
         }
@@ -235,7 +247,7 @@ class MainActivity : ComponentActivity() {
         runCatching {
             startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
         }.onFailure {
-            permissionFeedback = "Open Android Settings -> Security & Privacy -> Health Connect to manage access."
+            permissionFeedback = "Open Android Settings, choose Security & Privacy, then Health Connect to manage access."
         }
     }
 

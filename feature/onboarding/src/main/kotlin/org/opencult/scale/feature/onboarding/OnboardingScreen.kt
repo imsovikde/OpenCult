@@ -168,7 +168,7 @@ class OnboardingViewModel @Inject constructor(
                 updatedAtMs = now,
             ),
         )
-        vault.setPreferredScaleModel(device.suggestedTier.name)
+        activeMemberSession.setPreferredScaleModel(device.suggestedTier.name)
         syncEngine.enqueueOutboxDrain()
     }
 
@@ -230,9 +230,7 @@ class OnboardingViewModel @Inject constructor(
         )
         repository.createOrUpdateProfile(profile)
         activeMemberSession.selectActiveProfile(id)
-        if (vault.getPreferredScaleModel() == null) {
-            vault.setPreferredScaleModel(preferredTier.name)
-        }
+        activeMemberSession.setPreferredScaleModel(preferredTier.name)
         vault.setOnboardingCompleted(true)
         syncEngine.enqueueOutboxDrain()
         return preferredTier.name
@@ -1261,7 +1259,8 @@ private fun OnboardingProfileSetupPage(
     var targetWeightText by remember { mutableStateOf("") }
     var activityLevel by remember { mutableStateOf(ActivityLevel.MODERATE) }
     var athleteMode by remember { mutableStateOf(false) }
-    var selectedTier by remember { mutableStateOf(ScaleTier.CULT_PRO_8E) }
+    var selectedTier by remember { mutableStateOf(ScaleTier.CULT_BF01_4E) }
+    var disambiguationDevice by remember { mutableStateOf<DiscoveredScaleDevice?>(null) }
     var didAutoScan by remember { mutableStateOf(false) }
     var skippedPairNote by remember { mutableStateOf(false) }
     var nameError by remember { mutableStateOf<String?>(null) }
@@ -1305,8 +1304,8 @@ private fun OnboardingProfileSetupPage(
             Spacer(Modifier.height(10.dp))
             OpenCultPillSelectorRow(
                 options = persistentListOf(
-                    PillOption(ScaleTier.CULT_PRO_8E, "Cult Smart Scale Pro"),
                     PillOption(ScaleTier.CULT_BF01_4E, "Cult Smart Scale"),
+                    PillOption(ScaleTier.CULT_PRO_8E, "Cult Smart Scale Pro"),
                 ),
                 selected = selectedTier,
                 onSelect = { selectedTier = it },
@@ -1377,9 +1376,14 @@ private fun OnboardingProfileSetupPage(
                     modifier = Modifier.fillMaxWidth(),
                     containerColor = colors.subtlePillSurface,
                     onClick = {
-                        selectedTier = dev.suggestedTier
                         skippedPairNote = false
-                        onPairDiscoveredScale(dev)
+                        val rawName = dev.rawAdvertisedName.ifBlank { dev.name }
+                        if (CultBleConstants.needsTierDisambiguation(rawName)) {
+                            disambiguationDevice = dev
+                        } else {
+                            selectedTier = dev.suggestedTier
+                            onPairDiscoveredScale(dev)
+                        }
                     },
                 ) {
                     Row(
@@ -1410,7 +1414,7 @@ private fun OnboardingProfileSetupPage(
 
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Primary Member Anthropometry",
+                text = "About You",
                 style = OpenCultTheme.typography.sectionTitle,
                 color = colors.textPrimary,
             )
@@ -1460,7 +1464,7 @@ private fun OnboardingProfileSetupPage(
                         heightText = it
                         heightError = null
                     },
-                    label = "Height (cm)",
+                    label = "Height (centimeters)",
                     placeholder = "170",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     errorText = heightError,
@@ -1469,7 +1473,7 @@ private fun OnboardingProfileSetupPage(
                 OpenCultTextField(
                     value = targetWeightText,
                     onValueChange = { targetWeightText = it },
-                    label = "Target (kg)",
+                    label = "Target Weight (kilograms)",
                     placeholder = "Optional",
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     modifier = Modifier.weight(1f),
@@ -1478,10 +1482,10 @@ private fun OnboardingProfileSetupPage(
             Spacer(Modifier.height(12.dp))
             OpenCultPillSelectorRow(
                 options = persistentListOf(
-                    PillOption(ActivityLevel.SEDENTARY, "Sedentary"),
-                    PillOption(ActivityLevel.MILD, "Mild"),
-                    PillOption(ActivityLevel.MODERATE, "Moderate"),
-                    PillOption(ActivityLevel.HEAVY, "Heavy"),
+                    PillOption(ActivityLevel.SEDENTARY, ActivityLevel.SEDENTARY.label),
+                    PillOption(ActivityLevel.MILD, ActivityLevel.MILD.label),
+                    PillOption(ActivityLevel.MODERATE, ActivityLevel.MODERATE.label),
+                    PillOption(ActivityLevel.HEAVY, ActivityLevel.HEAVY.label),
                 ),
                 selected = activityLevel,
                 onSelect = { activityLevel = it },
@@ -1507,7 +1511,7 @@ private fun OnboardingProfileSetupPage(
                     nameError = "Enter a member display name."
                 }
                 if (parsedHeight == null || parsedHeight !in 50.0..260.0) {
-                    heightError = "Height must be between 50 and 260 cm."
+                    heightError = "Height must be between 50 and 260 centimeters."
                 }
                 if (trimmedName.isEmpty() || parsedHeight == null || parsedHeight !in 50.0..260.0) {
                     return@OpenCultPrimaryButton
@@ -1535,6 +1539,33 @@ private fun OnboardingProfileSetupPage(
             datesWithMeasurements = persistentSetOf(),
             onSelectDate = { birthDate = it },
             onDismiss = { showCalendar = false },
+        )
+    }
+
+    val pendingScale = disambiguationDevice
+    if (pendingScale != null) {
+        org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet(
+            title = "Confirm Your Scale Model",
+            options = persistentListOf(
+                PillOption(
+                    ScaleTier.CULT_BF01_4E.name,
+                    "Cult Smart Scale",
+                    "4 foot sensors on the glass platform",
+                ),
+                PillOption(
+                    ScaleTier.CULT_PRO_8E.name,
+                    "Cult Smart Scale Pro",
+                    "8 sensors including the pull-up handle",
+                ),
+            ),
+            selected = selectedTier.name,
+            onSelect = { chosenName ->
+                val chosen = if (chosenName == ScaleTier.CULT_PRO_8E.name) ScaleTier.CULT_PRO_8E else ScaleTier.CULT_BF01_4E
+                selectedTier = chosen
+                disambiguationDevice = null
+                onPairDiscoveredScale(pendingScale.copy(suggestedTier = chosen))
+            },
+            onDismiss = { disambiguationDevice = null },
         )
     }
 }
