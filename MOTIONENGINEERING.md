@@ -100,6 +100,7 @@ When reduced motion is enabled:
 - [ ] Enabling `Animator duration scale = Off` (`0x`) removes all translations/ripples cleanly with zero broken states or frozen overlays (`INV-20`).
 - [ ] `MetricSpectrumGaugeBarCanvas` marker glides cleanly using `MotionTokens.TelemetryGlide` and `WeighInScreen` auto-closes smoothly `1500 ms` after unambiguous `"Saved & Synced to Health Connect"` confirmation.
 - [ ] Horizontally scrollable `StippledBarChart` period scrubbing and `MetricAnalyticsDetailScreen` / `OverlayRoute.MetricDetail` navigation settle with zero visual stutter under both standard motion and `Animator duration scale = Off` (`INV-43`, `INV-20`).
+- [ ] Phase 2 heart rate measurement (`MEASURING_HEART_RATE`) animates only a lifecycle-scoped `graphicsLayer` pulse (`hr_stage_pulse`) while `heartRateBpm == null && !reducedMotion`, holds cleanly up to `45_000L` ms without a 6-second cutoff, and obeys `POST_COMMIT_MAC_COOLDOWN_MS` (`25_000L` ms) so completed weigh-ins never bounce open a blank sheet (`INV-55`).
 
 ---
 
