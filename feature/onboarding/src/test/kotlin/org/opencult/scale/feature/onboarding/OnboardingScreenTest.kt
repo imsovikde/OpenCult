@@ -172,4 +172,110 @@ class OnboardingScreenTest {
         composeRule.onNodeWithText("4 foot sensors on the glass platform").performClick()
         assertThat(pairedTier).isEqualTo(ScaleTier.CULT_BF01_4E)
     }
+
+    @Test
+    fun onboarding_step_3_renders_samsung_health_consent_and_error_resolution_callbacks() {
+        var consentRequested = false
+        var resolvedCode: Int? = null
+        val snapshot = org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot(
+            scaleModelName = "Cult Smart Scale Pro",
+            capabilityMode = org.opencult.scale.core.bia.ScaleCapabilityMode.PRO,
+            sdkBundled = true,
+            platformStatus = org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus.AVAILABLE,
+            consentState = org.opencult.scale.core.samsunghealth.SamsungHealthConsentState.CONSENT_MISSING,
+            lastErrorCode = null,
+            lastErrorMessage = null,
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                OnboardingContent(
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    hcGrantedCount = 0,
+                    shSnapshot = snapshot,
+                    onRequestBlePermissions = {},
+                    onRequestHealthConnectPermissions = {},
+                    onRequestSamsungHealthPermissions = { consentRequested = true },
+                    onResolveSamsungHealthError = { resolvedCode = it },
+                    onSaveProfile = { _, _, _, _, _, _, _, _ -> },
+                    initialPage = 2,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Samsung Health").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Connect Samsung Health").performScrollTo().performClick()
+        assertThat(consentRequested).isTrue()
+    }
+
+    @Test
+    fun onboarding_step_3_resolves_samsung_health_error_in_obsidian() {
+        var resolvedCode: Int? = null
+        val snapshot = org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot(
+            scaleModelName = "Cult Smart Scale Pro",
+            capabilityMode = org.opencult.scale.core.bia.ScaleCapabilityMode.PRO,
+            sdkBundled = true,
+            platformStatus = org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus.OLD_VERSION,
+            consentState = org.opencult.scale.core.samsunghealth.SamsungHealthConsentState.UNAVAILABLE,
+            lastErrorCode = 3001,
+            lastErrorMessage = "Update Samsung Health from the app store to sync readings.",
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                OnboardingContent(
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    hcGrantedCount = 0,
+                    shSnapshot = snapshot,
+                    onRequestBlePermissions = {},
+                    onRequestHealthConnectPermissions = {},
+                    onRequestSamsungHealthPermissions = {},
+                    onResolveSamsungHealthError = { resolvedCode = it },
+                    onSaveProfile = { _, _, _, _, _, _, _, _ -> },
+                    initialPage = 2,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Update or Open Samsung Health").performScrollTo().performClick()
+        assertThat(resolvedCode).isEqualTo(3001)
+    }
+
+    @Test
+    fun onboarding_step_4_autofills_height_from_samsung_health_when_primary_read_granted() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                OnboardingContent(
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    hcGrantedCount = 0,
+                    shSnapshot = org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot(
+                        scaleModelName = "Cult Smart Scale",
+                        capabilityMode = org.opencult.scale.core.bia.ScaleCapabilityMode.STANDARD,
+                        sdkBundled = true,
+                        platformStatus = org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus.AVAILABLE,
+                        consentState = org.opencult.scale.core.samsunghealth.SamsungHealthConsentState.CONNECTED,
+                        grantedPermissions = org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator.coreConsentScopes,
+                    ),
+                    onRequestBlePermissions = {},
+                    onRequestHealthConnectPermissions = {},
+                    onFillFromSamsungHealth = {
+                        org.opencult.scale.core.samsunghealth.SamsungHealthUserProfileSeed(
+                            heightCm = 181.0,
+                            gender = "female",
+                            birthDateIso = "1995-08-20",
+                        )
+                    },
+                    onSaveProfile = { _, _, _, _, _, _, _, _ -> },
+                    initialPage = 3,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Fill from Samsung Health").performScrollTo().performClick()
+        composeRule.onNodeWithText("Imported profile details for your Primary Member.").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("181").performScrollTo().assertIsDisplayed()
+    }
 }

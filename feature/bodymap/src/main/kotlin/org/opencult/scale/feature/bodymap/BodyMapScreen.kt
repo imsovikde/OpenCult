@@ -260,6 +260,13 @@ fun BodyMapContent(
             AnatomicalSegment.LEFT_LEG -> if (layerMode == BodyMapLayerMode.MUSCLE) "left_leg_muscle_kg" else "left_leg_fat_kg"
             AnatomicalSegment.RIGHT_LEG -> if (layerMode == BodyMapLayerMode.MUSCLE) "right_leg_muscle_kg" else "right_leg_fat_kg"
         }
+        val selectedPctMetricId = when (selectedSegment) {
+            AnatomicalSegment.LEFT_ARM -> if (layerMode == BodyMapLayerMode.MUSCLE) "left_arm_muscle_pct" else "left_arm_fat_pct"
+            AnatomicalSegment.RIGHT_ARM -> if (layerMode == BodyMapLayerMode.MUSCLE) "right_arm_muscle_pct" else "right_arm_fat_pct"
+            AnatomicalSegment.TRUNK -> if (layerMode == BodyMapLayerMode.MUSCLE) "trunk_muscle_pct" else "trunk_fat_pct"
+            AnatomicalSegment.LEFT_LEG -> if (layerMode == BodyMapLayerMode.MUSCLE) "left_leg_muscle_pct" else "left_leg_fat_pct"
+            AnatomicalSegment.RIGHT_LEG -> if (layerMode == BodyMapLayerMode.MUSCLE) "right_leg_muscle_pct" else "right_leg_fat_pct"
+        }
 
         OpenCultBentoCard(
             modifier = Modifier.fillMaxWidth(),
@@ -327,14 +334,27 @@ fun BodyMapContent(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            OpenCultStatusChip(
-                label = "Open Trends & Research Guide",
-                containerColor = colors.cobaltSubtle,
-                contentColor = colors.brandCobalt,
-                modifier = Modifier.openCultMicroPress(role = androidx.compose.ui.semantics.Role.Button) {
-                    onOpenMetricDetail(selectedMetricId)
-                },
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpenCultStatusChip(
+                    label = "Open Mass Trend",
+                    containerColor = colors.cobaltSubtle,
+                    contentColor = colors.brandCobalt,
+                    modifier = Modifier.openCultMicroPress(role = androidx.compose.ui.semantics.Role.Button) {
+                        onOpenMetricDetail(selectedMetricId)
+                    },
+                )
+                OpenCultStatusChip(
+                    label = "Open Share Trend",
+                    containerColor = colors.cardSurface,
+                    contentColor = colors.textPrimary,
+                    modifier = Modifier.openCultMicroPress(role = androidx.compose.ui.semantics.Role.Button) {
+                        onOpenMetricDetail(selectedPctMetricId)
+                    },
+                )
+            }
         }
 
         OpenCultSectionHeader(title = "Bilateral Symmetry & Fluid Balance")

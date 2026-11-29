@@ -11,7 +11,8 @@ class InspectorScreenTest {
         val state = InspectorUiState()
         assertThat(state.restingHrOptIn).isFalse()
         assertThat(state.backgroundHcRead).isFalse()
-        assertThat(InspectorTab.entries).hasSize(3)
+        assertThat(InspectorTab.entries).hasSize(4)
+        assertThat(InspectorTab.entries).contains(InspectorTab.SAMSUNG_HEALTH)
 
         val base = HealthConnectGateway.requestedPermissions(includeRestingHr = false, includeBackgroundRead = false)
         val withRhr = HealthConnectGateway.requestedPermissions(includeRestingHr = true, includeBackgroundRead = false)

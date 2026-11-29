@@ -97,12 +97,29 @@ class HomeScreenTest {
         )
         var requestedMissing = false
 
+        val primaryProfile = HouseholdProfileEntity(
+            id = "p-rec",
+            accountId = "acc",
+            displayName = "Souvik",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1995-01-01",
+            heightCm = 178.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+
         composeRule.setContent {
             val baseDensity = LocalDensity.current
             CompositionLocalProvider(LocalDensity provides Density(baseDensity.density, fontScale = 1.5f)) {
                 OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
                     HomeScreenContent(
                         state = HomeDashboardUiState(
+                            activeProfile = primaryProfile,
+                            profiles = listOf(primaryProfile),
                             dailyHealthContext = DailyHealthContext(LocalDate.now(), 8100L, 465L, 2100),
                             recoveryWithContext = RecoveryWithContext(recCtx, recReport),
                             missingHcPermissionsCount = 2,
@@ -227,5 +244,49 @@ class HomeScreenTest {
 
         composeRule.onNodeWithText("See All History").performScrollTo().performClick()
         assertThat(openedAnalysis).isTrue()
+    }
+
+    @Test
+    fun secondary_member_home_displays_private_scale_profile_and_hides_external_sleep_workouts() {
+        val secondary = HouseholdProfileEntity(
+            id = "p-sec",
+            accountId = "acc",
+            displayName = "Sam",
+            avatarColor = "#E98258",
+            biologicalSex = "female",
+            birthDate = "1998-04-12",
+            heightCm = 165.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = false,
+            sortOrder = 1,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                HomeScreenContent(
+                    state = HomeDashboardUiState(
+                        activeProfile = secondary,
+                        profiles = listOf(secondary),
+                        dailyHealthContext = DailyHealthContext(LocalDate.now(), 9500L, 480L, 2200),
+                        hcGrantedCount = 12,
+                    ),
+                    decodeMetric = { _, _ -> null },
+                    onSelectDate = {},
+                    onSelectProfile = {},
+                    onToggleMemberLock = {},
+                    onReassignPending = { _, _ -> },
+                    onOpenWeighIn = {},
+                    onOpenMeasurementDetail = {},
+                    onOpenProfiles = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Private Scale Profile").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("External sleep and workout feeds are hidden to keep your household data separate.")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

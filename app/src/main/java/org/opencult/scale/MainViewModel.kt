@@ -1,6 +1,7 @@
 package org.opencult.scale
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -36,6 +37,12 @@ import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
+import org.opencult.scale.core.samsunghealth.RecoverySignalMerger
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
+import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SecureVault
 import org.opencult.scale.core.sync.SupabaseSyncEngine
@@ -55,6 +62,8 @@ class MainViewModel @Inject constructor(
     private val soundEngine: OpenCultSoundEngine,
     private val bleController: CultBleController,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
+    private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
     private val syncEngine: SupabaseSyncEngine,
     private val commitCoordinator: WeighInCommitCoordinator,
 ) : ViewModel() {
@@ -76,6 +85,18 @@ class MainViewModel @Inject constructor(
 
     private val _hcAvailability = MutableStateFlow(healthConnectGateway.availability())
     val hcAvailability: StateFlow<HealthConnectAvailability> = _hcAvailability.asStateFlow()
+
+    private val _shSnapshot = MutableStateFlow(
+        SamsungHealthCapabilitySnapshot(
+            scaleModelName = "Cult Smart Scale",
+            capabilityMode = ScaleCapabilityMode.STANDARD,
+            sdkBundled = false,
+            platformStatus = SamsungHealthPlatformStatus.STUB_UNBUNDLED,
+            consentState = org.opencult.scale.core.samsunghealth.SamsungHealthConsentState.UNAVAILABLE,
+            consumerParameters = SamsungHealthCapabilityCoordinator.buildConsumerParameterScope(ScaleCapabilityMode.STANDARD),
+        ),
+    )
+    val shSnapshot: StateFlow<SamsungHealthCapabilitySnapshot> = _shSnapshot.asStateFlow()
 
     private val _autoOpenWeighInRequests = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val autoOpenWeighInRequests: SharedFlow<Unit> = _autoOpenWeighInRequests.asSharedFlow()
@@ -134,9 +155,16 @@ class MainViewModel @Inject constructor(
                 }
                 bleController.startPassiveAutoReconnect(targets) {
                     val profile = validateOrRepairActiveMember()
-                    val steps = runCatching {
-                        healthConnectGateway.readTodayContext(LocalDate.now()).steps?.toInt()
-                    }.getOrNull()
+                    val steps = if (profile.isPrimaryHcUser) {
+                        runCatching {
+                            val today = LocalDate.now()
+                            val hcSteps = healthConnectGateway.readTodayContext(profile, today).steps
+                            val shSteps = samsungHealthGateway.readDailyAndRecoveryContext(profile, today).steps
+                            RecoverySignalMerger.mergeSteps(hcSteps, shSteps)?.toInt()
+                        }.getOrNull()
+                    } else {
+                        null
+                    }
                     with(repository) { profile.toAnthropometry(steps) }
                 }
             } else {
@@ -261,6 +289,37 @@ class MainViewModel @Inject constructor(
             _hcGrantedCount.value = runCatching {
                 healthConnectGateway.getGrantedPermissions().size
             }.getOrDefault(0)
+            val primaryName = repository.getActiveProfiles()
+                .firstOrNull { it.isPrimaryHcUser }
+                ?.displayName
+            _shSnapshot.value = samsungHealthGateway.inspectCapabilitySnapshot(
+                capabilityMode = capabilityMode.value,
+                primaryMemberName = primaryName,
+            )
+        }
+    }
+
+    suspend fun requestSamsungHealthPermissions(activity: Activity): Result<Set<String>> {
+        val result = samsungHealthGateway.requestPermissions(activity)
+        val primaryName = repository.getActiveProfiles()
+            .firstOrNull { it.isPrimaryHcUser }
+            ?.displayName
+        _shSnapshot.value = samsungHealthGateway.inspectCapabilitySnapshot(
+            capabilityMode = capabilityMode.value,
+            primaryMemberName = primaryName,
+        )
+        return result
+    }
+
+    suspend fun resolveSamsungHealthError(activity: Activity, errorCode: Int): Result<Unit> {
+        val result = samsungHealthGateway.resolvePlatformError(activity, errorCode)
+        refreshRuntimePermissions()
+        return result
+    }
+
+    fun auditExternalIsolation() {
+        viewModelScope.launch {
+            runCatching { externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords() }
         }
     }
 

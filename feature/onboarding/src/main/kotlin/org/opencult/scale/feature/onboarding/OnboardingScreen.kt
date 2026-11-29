@@ -33,6 +33,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -76,6 +77,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import org.opencult.scale.core.bia.ActivityLevel
 import org.opencult.scale.core.bia.BiologicalSex
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.ble.CultBleConstants
 import org.opencult.scale.core.ble.CultBleController
@@ -97,6 +99,13 @@ import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
+import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
+import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
+import org.opencult.scale.core.samsunghealth.SamsungHealthUserProfileSeed
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.AuthActionOutcome
 import org.opencult.scale.core.sync.EmailSecurityValidator
@@ -129,12 +138,15 @@ class OnboardingViewModel @Inject constructor(
     private val vault: SecureVault,
     private val activeMemberSession: ActiveMemberSession,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
+    private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
     private val syncEngine: SupabaseSyncEngine,
     private val bleController: CultBleController,
 ) : ViewModel() {
 
     val syncStatus: StateFlow<SyncStatusSnapshot> = syncEngine.status
     val bleState = bleController.state
+    val shConsentState = samsungHealthGateway.consentState
 
     fun startPairingScan(preferredTier: ScaleTier) {
         bleController.startScan(
@@ -180,6 +192,9 @@ class OnboardingViewModel @Inject constructor(
 
     fun healthConnectAvailability(): HealthConnectAvailability = healthConnectGateway.availability()
 
+    suspend fun readUserProfileFromSamsungHealth(isPrimaryContext: Boolean): SamsungHealthUserProfileSeed? =
+        samsungHealthGateway.readUserProfileForPrimary(isPrimaryContext)
+
     suspend fun signInWithEmail(
         email: String,
         password: String,
@@ -207,12 +222,19 @@ class OnboardingViewModel @Inject constructor(
         athleteMode: Boolean,
         targetWeightKg: Double?,
         preferredTier: ScaleTier,
+        hcGrantedCount: Int = 0,
+        shConsentState: SamsungHealthConsentState = SamsungHealthConsentState.UNAVAILABLE,
     ): String {
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
+        val accountId = syncEngine.currentAccountIdOrGuest()
+        val shGranted = shConsentState == SamsungHealthConsentState.CONNECTED ||
+            shConsentState == SamsungHealthConsentState.PARTIAL_GRANT ||
+            shConsentState == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+        val isPrimary = hcGrantedCount > 0 || shGranted
         val profile = HouseholdProfileEntity(
             id = id,
-            accountId = syncEngine.currentAccountIdOrGuest(),
+            accountId = accountId,
             displayName = displayName.trim().ifBlank { "Member" }.take(60),
             avatarColor = "#2185F7",
             biologicalSex = if (sex == BiologicalSex.FEMALE) "female" else "male",
@@ -223,12 +245,13 @@ class OnboardingViewModel @Inject constructor(
             autoMatchWindowKg = 2.50,
             targetWeightKg = targetWeightKg,
             targetBodyFatPct = if (sex == BiologicalSex.FEMALE) 22.0 else 15.0,
-            isPrimaryHcUser = true,
+            isPrimaryHcUser = isPrimary,
             sortOrder = 0,
             createdAtMs = now,
             updatedAtMs = now,
         )
         repository.createOrUpdateProfile(profile)
+        externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
         activeMemberSession.selectActiveProfile(id)
         activeMemberSession.setPreferredScaleModel(preferredTier.name)
         vault.setOnboardingCompleted(true)
@@ -236,6 +259,15 @@ class OnboardingViewModel @Inject constructor(
         return preferredTier.name
     }
 }
+
+private fun defaultShSnapshot(): SamsungHealthCapabilitySnapshot = SamsungHealthCapabilitySnapshot(
+    scaleModelName = "Cult Smart Scale",
+    capabilityMode = ScaleCapabilityMode.STANDARD,
+    sdkBundled = false,
+    platformStatus = SamsungHealthPlatformStatus.STUB_UNBUNDLED,
+    consentState = SamsungHealthConsentState.UNAVAILABLE,
+    consumerParameters = SamsungHealthCapabilityCoordinator.buildConsumerParameterScope(ScaleCapabilityMode.STANDARD),
+)
 
 @Composable
 fun OnboardingScreen(
@@ -247,22 +279,35 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
     bluetoothEnabled: Boolean = true,
     hcAvailability: HealthConnectAvailability = HealthConnectAvailability.AVAILABLE,
+    shSnapshot: SamsungHealthCapabilitySnapshot = defaultShSnapshot(),
     onEnableBluetooth: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onOpenHealthConnectSettings: () -> Unit = {},
+    onRequestSamsungHealthPermissions: () -> Unit = {},
+    onResolveSamsungHealthError: (Int) -> Unit = {},
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val bleState by viewModel.bleState.collectAsStateWithLifecycle()
+    val shLiveConsent by viewModel.shConsentState.collectAsStateWithLifecycle()
     var pairedScaleName by remember { mutableStateOf<String?>(null) }
+
+    val effectiveShSnapshot = remember(shSnapshot, shLiveConsent) {
+        if (shLiveConsent != SamsungHealthConsentState.UNAVAILABLE && shSnapshot.consentState == SamsungHealthConsentState.UNAVAILABLE) {
+            shSnapshot.copy(consentState = shLiveConsent)
+        } else {
+            shSnapshot
+        }
+    }
 
     OnboardingContent(
         bleGranted = bleGranted,
         bluetoothEnabled = bluetoothEnabled,
         hcGrantedCount = hcGrantedCount,
         hcAvailability = hcAvailability,
+        shSnapshot = effectiveShSnapshot,
         authState = OnboardingAuthState(
             backendConfigured = syncStatus.backendConfigured,
             isSignedIn = syncStatus.isSignedIn,
@@ -290,6 +335,11 @@ fun OnboardingScreen(
         onOpenAppSettings = onOpenAppSettings,
         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
         onOpenHealthConnectSettings = onOpenHealthConnectSettings,
+        onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
+        onResolveSamsungHealthError = onResolveSamsungHealthError,
+        onFillFromSamsungHealth = { isPrimary ->
+            viewModel.readUserProfileFromSamsungHealth(isPrimary)
+        },
         onSignIn = { email, pass, tok -> viewModel.signInWithEmail(email, pass, tok) },
         onSignUp = { email, pass, tok -> viewModel.signUpWithEmail(email, pass, tok) },
         onVerifyOtp = { email, code -> viewModel.verifyEmailOtp(email, code) },
@@ -314,6 +364,8 @@ fun OnboardingScreen(
                     athleteMode = athlete,
                     targetWeightKg = targetKg,
                     preferredTier = tier,
+                    hcGrantedCount = hcGrantedCount,
+                    shConsentState = effectiveShSnapshot.consentState,
                 )
                 onCompleted()
             }
@@ -341,10 +393,14 @@ fun OnboardingContent(
     modifier: Modifier = Modifier,
     bluetoothEnabled: Boolean = true,
     hcAvailability: HealthConnectAvailability = HealthConnectAvailability.AVAILABLE,
+    shSnapshot: SamsungHealthCapabilitySnapshot = defaultShSnapshot(),
     authState: OnboardingAuthState = OnboardingAuthState(),
     onEnableBluetooth: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onOpenHealthConnectSettings: () -> Unit = {},
+    onRequestSamsungHealthPermissions: () -> Unit = {},
+    onResolveSamsungHealthError: (Int) -> Unit = {},
+    onFillFromSamsungHealth: (suspend (Boolean) -> SamsungHealthUserProfileSeed?)? = null,
     onSignIn: suspend (String, String, String?) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
     onSignUp: suspend (String, String, String?) -> Result<AuthActionOutcome> = { mail, _, _ ->
         Result.success(AuthActionOutcome.VerificationEmailSent(mail))
@@ -414,11 +470,14 @@ fun OnboardingContent(
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
                     hcAvailability = hcAvailability,
+                    shSnapshot = shSnapshot,
                     onRequestBlePermissions = onRequestBlePermissions,
                     onEnableBluetooth = onEnableBluetooth,
                     onOpenAppSettings = onOpenAppSettings,
                     onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                     onOpenHealthConnectSettings = onOpenHealthConnectSettings,
+                    onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
+                    onResolveSamsungHealthError = onResolveSamsungHealthError,
                     onContinueNext = { goToPage(3) },
                 )
                 else -> OnboardingProfileSetupPage(
@@ -428,6 +487,8 @@ fun OnboardingContent(
                     discoveredScales = discoveredScales,
                     isScanningScales = isScanningScales,
                     pairedScaleName = pairedScaleName,
+                    canFillFromSamsungHealth = shSnapshot.canReadFromSamsungHealth,
+                    onFillFromSamsungHealth = onFillFromSamsungHealth,
                     onRequestBlePermissions = onRequestBlePermissions,
                     onEnableBluetooth = onEnableBluetooth,
                     onScanScaleForPairing = onScanScaleForPairing,
@@ -1063,11 +1124,14 @@ private fun OnboardingPermissionsPage(
     bluetoothEnabled: Boolean,
     hcGrantedCount: Int,
     hcAvailability: HealthConnectAvailability,
+    shSnapshot: SamsungHealthCapabilitySnapshot,
     onRequestBlePermissions: () -> Unit,
     onEnableBluetooth: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onRequestHealthConnectPermissions: () -> Unit,
     onOpenHealthConnectSettings: () -> Unit,
+    onRequestSamsungHealthPermissions: () -> Unit,
+    onResolveSamsungHealthError: (Int) -> Unit,
     onContinueNext: () -> Unit,
 ) {
     val colors = OpenCultTheme.colors
@@ -1088,7 +1152,7 @@ private fun OnboardingPermissionsPage(
             color = colors.textPrimary,
         )
         Text(
-            text = "Allow Bluetooth to find nearby Cult scales and Health Connect to sync your measurements.",
+            text = "Allow Bluetooth to find nearby Cult scales, plus Health Connect or Samsung Health to sync the single Primary Member automatically.",
             style = OpenCultTheme.typography.body,
             color = colors.textSecondary,
         )
@@ -1209,6 +1273,82 @@ private fun OnboardingPermissionsPage(
             }
         }
 
+        // Samsung Health Card (single-primary disclosure + capability-adapted copy)
+        val shConnected = shSnapshot.consentState == SamsungHealthConsentState.CONNECTED ||
+            shSnapshot.consentState == SamsungHealthConsentState.PARTIAL_GRANT ||
+            shSnapshot.consentState == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+        val shStatusChipColors = if (shConnected) {
+            colors.bentoSageSurface to colors.bentoSageMuted
+        } else {
+            colors.cobaltSubtle to colors.brandCobalt
+        }
+        OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Rounded.MonitorHeart, contentDescription = null, tint = colors.brandCobalt)
+                    Text(
+                        text = "Samsung Health",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                }
+                OpenCultStatusChip(
+                    label = when {
+                        shSnapshot.platformStatus != SamsungHealthPlatformStatus.AVAILABLE -> shSnapshot.platformStatus.label
+                        !shSnapshot.sdkBundled -> "Partner Library Needed"
+                        else -> shSnapshot.consentState.label
+                    },
+                    containerColor = shStatusChipColors.first,
+                    contentColor = shStatusChipColors.second,
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = shSnapshot.lastErrorMessage
+                    ?: "Syncs body composition and standing heart rate automatically for the single Primary Member only. Extra household profiles stay completely private.",
+                style = OpenCultTheme.typography.body,
+                color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(6.dp))
+            val scopePreview = shSnapshot.consumerParameters.firstOrNull()?.destinationSummary
+                ?: "Weight, body fat, skeletal muscle, water, and resting burn sync when granted."
+            Text(
+                text = scopePreview,
+                style = OpenCultTheme.typography.microLabel,
+                color = colors.textMuted,
+            )
+            Spacer(Modifier.height(10.dp))
+            val resolvableCode = when (shSnapshot.platformStatus) {
+                SamsungHealthPlatformStatus.NOT_INSTALLED -> 3000
+                SamsungHealthPlatformStatus.OLD_VERSION -> 3001
+                SamsungHealthPlatformStatus.DISABLED -> 3002
+                SamsungHealthPlatformStatus.NOT_INITIALIZED -> 3003
+                else -> shSnapshot.lastErrorCode?.takeIf { it in 3000..3003 }
+            }
+            OpenCultSecondaryButton(
+                text = when {
+                    resolvableCode != null -> "Update or Open Samsung Health"
+                    shConnected -> "Manage Samsung Health"
+                    else -> "Connect Samsung Health"
+                },
+                onClick = {
+                    if (resolvableCode != null) {
+                        onResolveSamsungHealthError(resolvableCode)
+                    } else {
+                        onRequestSamsungHealthPermissions()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+
         if (!bleGranted) {
             OpenCultSecondaryButton(
                 text = "Open App Settings",
@@ -1242,6 +1382,8 @@ private fun OnboardingProfileSetupPage(
     discoveredScales: List<DiscoveredScaleDevice> = emptyList(),
     isScanningScales: Boolean = false,
     pairedScaleName: String? = null,
+    canFillFromSamsungHealth: Boolean = false,
+    onFillFromSamsungHealth: (suspend (Boolean) -> SamsungHealthUserProfileSeed?)? = null,
     onRequestBlePermissions: () -> Unit = {},
     onEnableBluetooth: () -> Unit = {},
     onScanScaleForPairing: (ScaleTier) -> Unit = {},
@@ -1250,6 +1392,7 @@ private fun OnboardingProfileSetupPage(
 ) {
     val colors = OpenCultTheme.colors
     val scroll = rememberScrollState()
+    val scope = rememberCoroutineScope()
 
     var displayName by remember { mutableStateOf("") }
     var sex by remember { mutableStateOf(BiologicalSex.MALE) }
@@ -1263,6 +1406,7 @@ private fun OnboardingProfileSetupPage(
     var disambiguationDevice by remember { mutableStateOf<DiscoveredScaleDevice?>(null) }
     var didAutoScan by remember { mutableStateOf(false) }
     var skippedPairNote by remember { mutableStateOf(false) }
+    var shSeedStatus by remember { mutableStateOf<String?>(null) }
     var nameError by remember { mutableStateOf<String?>(null) }
     var heightError by remember { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -1300,6 +1444,16 @@ private fun OnboardingProfileSetupPage(
                 text = "Choose your scale model. Cult Smart Scale Pro automatically handles feet-only weigh-ins too.",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (selectedTier == ScaleTier.CULT_PRO_8E) {
+                    "Shows fifty-six plus full body and segmental readings cleanly in the app and auto-syncs core metrics."
+                } else {
+                    "Shows all twenty-five whole-body metrics cleanly and hides eight-sensor handle charts automatically."
+                },
+                style = OpenCultTheme.typography.microLabel,
+                color = colors.textMuted,
             )
             Spacer(Modifier.height(10.dp))
             OpenCultPillSelectorRow(
@@ -1418,6 +1572,34 @@ private fun OnboardingProfileSetupPage(
                 style = OpenCultTheme.typography.sectionTitle,
                 color = colors.textPrimary,
             )
+            if (canFillFromSamsungHealth && onFillFromSamsungHealth != null) {
+                Spacer(Modifier.height(8.dp))
+                OpenCultSecondaryButton(
+                    text = "Fill from Samsung Health",
+                    onClick = {
+                        scope.launch {
+                            val seed = onFillFromSamsungHealth(true)
+                            if (seed != null) {
+                                seed.heightCm?.let { heightText = it.toInt().toString() }
+                                seed.gender?.let { g ->
+                                    sex = if (g.equals("female", ignoreCase = true)) BiologicalSex.FEMALE else BiologicalSex.MALE
+                                }
+                                seed.birthDateIso?.let { iso ->
+                                    runCatching { LocalDate.parse(iso) }.getOrNull()?.let { birthDate = it }
+                                }
+                                shSeedStatus = "Imported profile details for your Primary Member."
+                            } else {
+                                shSeedStatus = "No height or profile details available from Samsung Health yet."
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                shSeedStatus?.let { msg ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(msg, style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
+                }
+            }
             Spacer(Modifier.height(12.dp))
             OpenCultTextField(
                 value = displayName,

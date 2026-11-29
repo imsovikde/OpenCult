@@ -82,6 +82,9 @@ import org.opencult.scale.core.designsystem.components.PillOption
 import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.healthconnect.RecoveryHealthContext
+import org.opencult.scale.core.samsunghealth.RecoverySignalMerger
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.sync.ActiveMemberSession
 
 data class MetricDetailHistoryItem(
@@ -103,6 +106,8 @@ data class MetricDetailUiState(
     val latestStatusLabel: String = "Recorded",
     val latestDateLabel: String = "",
     val latestScaleLabel: String = "Cult Smart Scale",
+    val isPrimaryMember: Boolean = true,
+    val primaryMemberName: String? = null,
     val samples: List<TimestampedMetricSample> = emptyList(),
     val historyItems: List<MetricDetailHistoryItem> = emptyList(),
     val researchEntry: MetricResearchEntry = MetricResearchCatalog.forMetric(
@@ -117,24 +122,44 @@ class MetricDetailViewModel @Inject constructor(
     private val repository: OpenCultRepository,
     private val activeMemberSession: ActiveMemberSession,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
 ) : ViewModel() {
 
     private val requestedMetricId = MutableStateFlow("weight_kg")
-    private val recoveryContextFlow = MutableStateFlow<org.opencult.scale.core.healthconnect.RecoveryHealthContext?>(null)
+    private val recoveryContextFlow = MutableStateFlow<RecoveryHealthContext?>(null)
 
     fun setMetricId(id: String) {
         requestedMetricId.value = id
     }
 
     suspend fun refreshRecoveryContextIfNeeded(id: String) {
-        if (RecoverySignalKey.entries.any { it.name == id }) {
-            recoveryContextFlow.value = runCatching {
-                healthConnectGateway.readTodayRecoveryContext(
-                    date = LocalDate.now(),
-                    includeRestingHr = activeMemberSession.restingHrOptInEnabled.value,
-                )
-            }.getOrNull()
+        if (RecoverySignalKey.entries.none { it.name == id }) return
+        val profiles = repository.getActiveProfiles()
+        val activeId = activeMemberSession.activeProfileId.value
+        val activeProfile = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        if (activeProfile == null || !activeProfile.isPrimaryHcUser) {
+            recoveryContextFlow.value = null
+            return
         }
+        val today = LocalDate.now()
+        val hc = runCatching {
+            healthConnectGateway.readTodayRecoveryContext(
+                profile = activeProfile,
+                date = today,
+                includeRestingHr = activeMemberSession.restingHrOptInEnabled.value,
+            )
+        }.getOrElse { RecoveryHealthContext(today) }
+        val sh = runCatching {
+            samsungHealthGateway.readDailyAndRecoveryContext(activeProfile, today)
+        }.getOrNull()
+        val merged = RecoverySignalMerger.merge(today, hcSteps = null, hcRecovery = hc, shData = sh)
+        recoveryContextFlow.value = hc.copy(
+            sleepDurationMinutes = merged.sleepDurationMinutes,
+            sleepStages = merged.sleepStages,
+            workoutsLast48h = merged.workoutsLast48h,
+            restingHrBpm = merged.restingHrBpm,
+            hasExercisePermission = merged.hasWorkoutHistoryAccess,
+        )
     }
 
     val uiState: StateFlow<MetricDetailUiState> = combine(
@@ -160,10 +185,13 @@ class MetricDetailViewModel @Inject constructor(
             profiles: List<HouseholdProfileEntity>,
             allMeasurements: List<MeasurementEntity>,
             activeProfileId: String?,
-            recoveryContext: org.opencult.scale.core.healthconnect.RecoveryHealthContext?,
+            recoveryContext: RecoveryHealthContext?,
             repository: OpenCultRepository? = null,
         ): MetricDetailUiState {
             val activeProfile = profiles.firstOrNull { it.id == activeProfileId } ?: profiles.firstOrNull()
+            val primaryMember = profiles.firstOrNull { it.isPrimaryHcUser }
+            val isPrimary = activeProfile?.isPrimaryHcUser == true
+            val effectiveRecoveryCtx = if (isPrimary) recoveryContext else null
             val anthro = if (activeProfile != null && repository != null) {
                 with(repository) { activeProfile.toAnthropometry() }
             } else {
@@ -181,7 +209,7 @@ class MetricDetailViewModel @Inject constructor(
                 val research = MetricResearchCatalog.forRecoverySignal(recoverySignal, anthro)
                 val latestM = memberMeasurements.firstOrNull()
                 val latestMap = latestM?.let { repository?.decodeMetricsJson(it.metricsJson) }.orEmpty()
-                val evalReport = recoveryContext?.let { ctx ->
+                val evalReport = effectiveRecoveryCtx?.let { ctx ->
                     RecoveryScoreEngine.evaluate(
                         org.opencult.scale.core.bia.RecoveryInput(
                             measuredAtEpochMillis = System.currentTimeMillis(),
@@ -203,23 +231,23 @@ class MetricDetailViewModel @Inject constructor(
                 val comp = evalReport?.components?.firstOrNull { it.key == recoverySignal }
                 val (numVal, fmtVal, unit) = when (recoverySignal) {
                     RecoverySignalKey.SLEEP_DURATION -> {
-                        val hours = recoveryContext?.sleepDurationMinutes?.div(60.0)
+                        val hours = effectiveRecoveryCtx?.sleepDurationMinutes?.div(60.0)
                         Triple(hours, hours?.let { String.format(Locale.US, "%.1f", it) } ?: "--", "hours")
                     }
                     RecoverySignalKey.SLEEP_ARCHITECTURE -> {
-                        val pct = recoveryContext?.sleepStages?.restorativePct
+                        val pct = effectiveRecoveryCtx?.sleepStages?.restorativePct
                         Triple(pct, pct?.let { String.format(Locale.US, "%.1f", it) } ?: "--", "percent")
                     }
                     RecoverySignalKey.AUTONOMIC_HRV -> {
-                        val hrv = recoveryContext?.hrvRmssdMs
+                        val hrv = effectiveRecoveryCtx?.hrvRmssdMs
                         Triple(hrv, hrv?.let { String.format(Locale.US, "%.0f", it) } ?: "--", "milliseconds")
                     }
                     RecoverySignalKey.RESTING_HR -> {
-                        val rhr = recoveryContext?.restingHrBpm ?: latestM?.heartRateBpm
+                        val rhr = effectiveRecoveryCtx?.restingHrBpm ?: latestM?.heartRateBpm
                         Triple(rhr?.toDouble(), rhr?.toString() ?: "--", "beats per minute")
                     }
                     RecoverySignalKey.TRAINING_STRAIN -> {
-                        val mins = recoveryContext?.workoutsLast48h?.sumOf { it.durationMinutes }?.toDouble()
+                        val mins = effectiveRecoveryCtx?.workoutsLast48h?.sumOf { it.durationMinutes }?.toDouble()
                         Triple(mins, mins?.toInt()?.toString() ?: "--", "minutes")
                     }
                     RecoverySignalKey.HYDRATION_ECW_TBW -> Triple(null, "--", "percent")
@@ -241,7 +269,7 @@ class MetricDetailViewModel @Inject constructor(
                         value = s.value,
                         formattedValue = "${s.value.toInt()} beats per minute",
                         dateLabel = Instant.ofEpochMilli(s.measuredAtMs).atZone(ZoneId.systemDefault()).format(timeFmt),
-                        scaleLabel = src?.let(::consumerSourceName) ?: "Health Connect",
+                        scaleLabel = src?.let(::consumerSourceName) ?: "Health Sync",
                     )
                 }
                 return MetricDetailUiState(
@@ -250,9 +278,15 @@ class MetricDetailViewModel @Inject constructor(
                     latestValue = numVal,
                     latestFormatted = fmtVal,
                     latestUnit = unit,
-                    latestStatusLabel = comp?.summaryText ?: "Live Health Connect Signal",
+                    latestStatusLabel = if (!isPrimary) {
+                        "Private profile (scale only)"
+                    } else {
+                        comp?.summaryText ?: "Connected Health Signal"
+                    },
                     latestDateLabel = "Updated today",
-                    latestScaleLabel = "Google Health Connect",
+                    latestScaleLabel = if (isPrimary) "Health Connect & Samsung Health" else "Cult Scale Only",
+                    isPrimaryMember = isPrimary,
+                    primaryMemberName = primaryMember?.displayName,
                     samples = samples,
                     historyItems = historyItems,
                     researchEntry = research,
@@ -305,6 +339,8 @@ class MetricDetailViewModel @Inject constructor(
                 latestStatusLabel = statusLabel,
                 latestDateLabel = newest?.dateLabel ?: "No readings yet",
                 latestScaleLabel = newest?.scaleLabel ?: "Cult Smart Scale",
+                isPrimaryMember = isPrimary,
+                primaryMemberName = primaryMember?.displayName,
                 samples = samples,
                 historyItems = historyItems,
                 researchEntry = research,
@@ -328,6 +364,7 @@ class MetricDetailViewModel @Inject constructor(
         private fun consumerSourceName(m: MeasurementEntity): String = when (m.source) {
             ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
             "health_connect_import" -> "Google Health Connect"
+            "samsung_health_import" -> "Samsung Health"
             else -> "Cult Smart Scale"
         }
     }
@@ -510,6 +547,28 @@ fun MetricAnalyticsDetailContent(
                     containerColor = statusChipColors.first,
                     contentColor = statusChipColors.second,
                 )
+            }
+        }
+
+        if (!state.isPrimaryMember) {
+            item(key = "private_metric_notice", contentType = "notice") {
+                OpenCultBentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = colors.subtlePillSurface,
+                    borderColor = colors.borderSubtle,
+                ) {
+                    Text(
+                        text = "Private Scale Profile",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Health Connect and Samsung Health stay connected to ${state.primaryMemberName ?: "the primary member"} only. No phone or watch data is blended here.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                }
             }
         }
 

@@ -55,6 +55,7 @@ import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.RawPacketDraft
 import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.RawBlePacketEntity
+import org.opencult.scale.core.database.entity.SamsungHealthSyncLedgerEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
@@ -66,6 +67,10 @@ import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
+import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
+import org.opencult.scale.core.samsunghealth.SamsungHealthErrorSpec
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SecureVault
 import org.opencult.scale.core.sync.SupabaseSyncEngine
@@ -75,12 +80,16 @@ import javax.inject.Inject
 enum class InspectorTab(val label: String) {
     PACKETS("BLE Hex"),
     HEALTH_CONNECT("Health Connect"),
+    SAMSUNG_HEALTH("Samsung Health"),
     SUPABASE("Cloud Sync"),
 }
 
 data class InspectorUiState(
     val packets: List<RawBlePacketEntity> = emptyList(),
     val hcLedger: List<HealthConnectSyncLedgerEntity> = emptyList(),
+    val shLedger: List<SamsungHealthSyncLedgerEntity> = emptyList(),
+    val shConsentState: SamsungHealthConsentState = SamsungHealthConsentState.UNAVAILABLE,
+    val shLastError: SamsungHealthErrorSpec? = null,
     val outboxCount: Int = 0,
     val syncStatus: SyncStatusSnapshot = SyncStatusSnapshot(),
     val restingHrOptIn: Boolean = false,
@@ -94,6 +103,8 @@ class InspectorViewModel @Inject constructor(
     private val repository: OpenCultRepository,
     private val db: OpenCultDatabase,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
+    private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
     private val syncEngine: SupabaseSyncEngine,
     private val vault: SecureVault,
     private val activeMemberSession: ActiveMemberSession,
@@ -117,6 +128,12 @@ class InspectorViewModel @Inject constructor(
         state.copy(restingHrOptIn = rhr)
     }.combine(activeMemberSession.backgroundHcReadEnabled) { state, bg ->
         state.copy(backgroundHcRead = bg)
+    }.combine(repository.observeSamsungHealthLedger(40)) { state, shRows ->
+        state.copy(shLedger = shRows)
+    }.combine(samsungHealthGateway.consentState) { state, shConsent ->
+        state.copy(shConsentState = shConsent)
+    }.combine(samsungHealthGateway.lastErrorSpec) { state, errSpec ->
+        state.copy(shLastError = errSpec)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InspectorUiState())
 
     fun hcAvailability(): HealthConnectAvailability = healthConnectGateway.availability()
@@ -174,6 +191,27 @@ class InspectorViewModel @Inject constructor(
             ?: return "No household member marked Primary HC User."
         val written = healthConnectGateway.backfillRecentMeasurements(primary.id, daysBack = 90)
         return "Synced $written measurements for ${primary.displayName} (idempotent)."
+    }
+
+    suspend fun backfillPrimarySamsungHealth90d(): String {
+        val primary = db.householdProfileDao().getActiveProfiles().singleOrNull { it.isPrimaryHcUser }
+            ?: return "No single Primary Member active."
+        val written = samsungHealthGateway.backfillRecentMeasurements(primary.id, daysBack = 90)
+        return "Samsung Health backfill: synced $written measurements for ${primary.displayName}."
+    }
+
+    suspend fun pullSamsungHealthChanges(): String {
+        val result = samsungHealthGateway.pullExternalBodyCompositionChanges(
+            accountId = syncEngine.currentAccountIdOrGuest(),
+            sinceToken = null,
+        ) ?: return "Samsung Health changes unavailable or no single primary member active."
+        syncEngine.enqueueOutboxDrain()
+        return "Samsung Health imported ${result.second} external body composition changes."
+    }
+
+    suspend fun runIsolationAuditNow(): String {
+        val report = externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords()
+        return "Audit complete: primary=${report.normalizedPrimaryProfileId ?: "none"}, purged=${report.purgedMeasurementIds.size}."
     }
 
     /** QA-only deterministic byte fixture replay relocated cleanly from the live Weigh-In screen. */
@@ -308,6 +346,8 @@ fun InspectorScreen(
     onBack: () -> Unit,
     onRequestHealthConnectPermissions: () -> Unit,
     modifier: Modifier = Modifier,
+    shSnapshot: org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot? = null,
+    onRequestSamsungHealthPermissions: () -> Unit = {},
     viewModel: InspectorViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -360,6 +400,7 @@ fun InspectorScreen(
             options = persistentListOf(
                 PillOption(InspectorTab.PACKETS, "BLE Hex"),
                 PillOption(InspectorTab.HEALTH_CONNECT, "Health Connect"),
+                PillOption(InspectorTab.SAMSUNG_HEALTH, "Samsung Health"),
                 PillOption(InspectorTab.SUPABASE, "Supabase Cloud"),
             ),
             selected = tab,
@@ -572,6 +613,94 @@ fun InspectorScreen(
                             OpenCultStatusChip(label = "${row.syncStatus} v${row.clientRecordVersion}")
                         }
                         Text(row.clientRecordId, style = OpenCultTheme.typography.monoHex, color = colors.textMuted)
+                    }
+                }
+            }
+
+            InspectorTab.SAMSUNG_HEALTH -> {
+                OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = "SDK Bundled: ${shSnapshot?.sdkBundled ?: false}  |  Platform: ${shSnapshot?.platformStatus?.name ?: "UNKNOWN"}",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                    Text(
+                        text = "Consent State: ${state.shConsentState.name}  |  Ledger Rows: ${state.shLedger.size}",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                    state.shLastError?.let { spec ->
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "ErrorCode ${spec.code} (${spec.constantName}) [${spec.category.name}]",
+                            style = OpenCultTheme.typography.monoHex,
+                            color = colors.coralAlert,
+                        )
+                        Text(
+                            text = "Action: ${spec.recoveryAction}  |  AutoRetry: ${spec.autoRetry}",
+                            style = OpenCultTheme.typography.microLabel,
+                            color = colors.textSecondary,
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OpenCultSecondaryButton(
+                            text = "Grant SH Perms",
+                            onClick = onRequestSamsungHealthPermissions,
+                            modifier = Modifier.weight(1f),
+                        )
+                        OpenCultSecondaryButton(
+                            text = "Pull SH Changes",
+                            onClick = {
+                                scope.launch {
+                                    feedback = viewModel.pullSamsungHealthChanges()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OpenCultPrimaryButton(
+                            text = "Backfill SH 90d",
+                            onClick = {
+                                scope.launch {
+                                    feedback = viewModel.backfillPrimarySamsungHealth90d()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                        OpenCultSecondaryButton(
+                            text = "Isolation Audit",
+                            onClick = {
+                                scope.launch {
+                                    feedback = viewModel.runIsolationAuditNow()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                state.shLedger.forEach { row ->
+                    OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("${row.shdDataType} (${row.scaleModelName})", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                            OpenCultStatusChip(
+                                label = buildString {
+                                    append(row.syncStatus)
+                                    row.errorCode?.let { append(" err=$it") }
+                                },
+                            )
+                        }
+                        Text(
+                            text = "${row.clientDataId}  |  uid=${row.shdUid ?: "none"}  |  attempts=${row.attemptCount}",
+                            style = OpenCultTheme.typography.monoHex,
+                            color = colors.textMuted,
+                        )
+                        row.lastError?.let { err ->
+                            Text(err, style = OpenCultTheme.typography.microLabel, color = colors.textSecondary)
+                        }
                     }
                 }
             }

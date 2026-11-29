@@ -75,6 +75,12 @@ import org.opencult.scale.core.designsystem.components.dockScrollClearance
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
+import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
+import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SupabaseSyncEngine
 import java.io.File
@@ -119,9 +125,12 @@ data class ExportMeasurementRow(
 data class ProfilesUiState(
     val profiles: List<HouseholdProfileEntity> = emptyList(),
     val activeProfileId: String? = null,
+    val primaryProfile: HouseholdProfileEntity? = null,
     val memberLockEnabled: Boolean = false,
     val soundFeedbackEnabled: Boolean = true,
     val devices: List<ScaleDeviceEntity> = emptyList(),
+    val shSyncedCount: Int = 0,
+    val shConsentState: SamsungHealthConsentState = SamsungHealthConsentState.UNAVAILABLE,
 )
 
 @HiltViewModel
@@ -131,6 +140,8 @@ class ProfilesViewModel @Inject constructor(
     private val activeMemberSession: ActiveMemberSession,
     private val soundEngine: OpenCultSoundEngine,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
+    private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
     private val syncEngine: SupabaseSyncEngine,
 ) : ViewModel() {
 
@@ -144,10 +155,15 @@ class ProfilesViewModel @Inject constructor(
         ProfilesUiState(
             profiles = profiles,
             activeProfileId = activeId ?: profiles.firstOrNull()?.id,
+            primaryProfile = profiles.singleOrNull { it.isPrimaryHcUser },
             memberLockEnabled = locked,
             soundFeedbackEnabled = soundEnabled,
             devices = devices,
         )
+    }.combine(samsungHealthGateway.consentState) { st, consent ->
+        st.copy(shConsentState = consent)
+    }.combine(repository.observeSamsungHealthLedger(40)) { st, shRows ->
+        st.copy(shSyncedCount = shRows.count { it.syncStatus == "synced" })
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfilesUiState())
 
     fun selectActiveMember(id: String) {
@@ -169,6 +185,31 @@ class ProfilesViewModel @Inject constructor(
     suspend fun getHcGrantedCount(): Int =
         runCatching { healthConnectGateway.getGrantedPermissions().size }.getOrDefault(0)
 
+    suspend fun setPrimaryMember(profileId: String): Result<String> = runCatching {
+        val accountId = syncEngine.currentAccountIdOrGuest()
+        repository.setPrimaryHealthProfile(accountId, profileId)
+        externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
+        syncEngine.enqueueOutboxDrain()
+        val chosen = repository.getProfile(profileId)?.displayName ?: "Selected member"
+        "$chosen is now linked to Health Connect and Samsung Health."
+    }
+
+    suspend fun clearPrimaryMember(): Result<String> = runCatching {
+        val accountId = syncEngine.currentAccountIdOrGuest()
+        repository.clearAllPrimaryHealthProfiles(accountId)
+        externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
+        syncEngine.enqueueOutboxDrain()
+        "All members set to private local storage only."
+    }
+
+    suspend fun syncPastPrimaryReadings(): String {
+        val primary = repository.getActiveProfiles().singleOrNull { it.isPrimaryHcUser }
+            ?: return "Choose a Primary Member before syncing past readings."
+        val hcCount = healthConnectGateway.backfillRecentMeasurements(primary.id, daysBack = 90)
+        val shCount = samsungHealthGateway.backfillRecentMeasurements(primary.id, daysBack = 90)
+        return "Synced past readings for ${primary.displayName}: $hcCount to Health Connect, $shCount to Samsung Health."
+    }
+
     suspend fun addMember(
         displayName: String,
         sex: BiologicalSex,
@@ -181,9 +222,10 @@ class ProfilesViewModel @Inject constructor(
         require(count < HouseholdMatcher.MAX_HOUSEHOLD_PROFILES) {
             "Maximum ${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES} household members allowed."
         }
+        val accountId = syncEngine.currentAccountIdOrGuest()
         val profile = HouseholdProfileEntity(
             id = UUID.randomUUID().toString(),
-            accountId = syncEngine.currentAccountIdOrGuest(),
+            accountId = accountId,
             displayName = displayName.trim().ifBlank { "Member ${count + 1}" }.take(60),
             avatarColor = if (sex == BiologicalSex.FEMALE) "#E98258" else "#2185F7",
             biologicalSex = if (sex == BiologicalSex.FEMALE) "female" else "male",
@@ -198,6 +240,7 @@ class ProfilesViewModel @Inject constructor(
             updatedAtMs = now,
         )
         repository.createOrUpdateProfile(profile)
+        externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
         activeMemberSession.selectActiveProfile(profile.id)
         syncEngine.enqueueOutboxDrain()
     }
@@ -270,16 +313,32 @@ class ProfilesViewModel @Inject constructor(
     }
 }
 
+private fun defaultProfilesShSnapshot(): SamsungHealthCapabilitySnapshot = SamsungHealthCapabilitySnapshot(
+    scaleModelName = "Cult Smart Scale",
+    capabilityMode = ScaleCapabilityMode.STANDARD,
+    sdkBundled = false,
+    platformStatus = SamsungHealthPlatformStatus.STUB_UNBUNDLED,
+    consentState = SamsungHealthConsentState.UNAVAILABLE,
+    consumerParameters = SamsungHealthCapabilityCoordinator.buildConsumerParameterScope(ScaleCapabilityMode.STANDARD),
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ProfilesScreen(
     currentThemeMode: OpenCultThemeMode,
     onChangeThemeMode: (OpenCultThemeMode) -> Unit,
     onOpenInspector: () -> Unit,
-    appVersionLabel: String = "Version 0.5.0",
+    appVersionLabel: String = "Version 0.6.0",
     modifier: Modifier = Modifier,
     onOpenPairScale: () -> Unit = {},
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
+    shSnapshot: SamsungHealthCapabilitySnapshot = defaultProfilesShSnapshot(),
+    hcGrantedCountExternal: Int? = null,
+    onRequestHealthConnectPermissions: () -> Unit = {},
+    onOpenHealthConnectSettings: () -> Unit = {},
+    onRequestSamsungHealthPermissions: () -> Unit = {},
+    onResolveSamsungHealthError: (Int) -> Unit = {},
+    onPrimaryOwnershipChanged: () -> Unit = {},
     viewModel: ProfilesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -357,12 +416,51 @@ fun ProfilesScreen(
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (profile.isPrimaryHcUser) {
-                            OpenCultStatusChip(label = "Health Sync")
+                            OpenCultStatusChip(
+                                label = "Primary Sync",
+                                containerColor = colors.bentoSageSurface,
+                                contentColor = colors.bentoSageMuted,
+                            )
                         }
                         if (isActive) {
                             OpenCultStatusChip(label = "Active")
                         }
                     }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (profile.isPrimaryHcUser) {
+                            "Receives two-way Health Connect and Samsung Health sync"
+                        } else {
+                            "Private local OpenCult storage only"
+                        },
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    OpenCultSecondaryButton(
+                        text = if (profile.isPrimaryHcUser) "Turn Off Sync" else "Set Primary",
+                        onClick = {
+                            scope.launch {
+                                val res = if (profile.isPrimaryHcUser) {
+                                    viewModel.clearPrimaryMember()
+                                } else {
+                                    viewModel.setPrimaryMember(profile.id)
+                                }
+                                res.onSuccess { msg ->
+                                    statusMessage = msg
+                                    onPrimaryOwnershipChanged()
+                                }.onFailure { err ->
+                                    statusMessage = err.message
+                                }
+                            }
+                        },
+                    )
                 }
             }
         }
@@ -476,8 +574,30 @@ fun ProfilesScreen(
             )
         }
 
-        OpenCultSectionHeader(title = "Health Connect & Personal Backup")
+        val activeHcCount = hcGrantedCountExternal ?: hcCount
+        val primaryName = state.primaryProfile?.displayName
+        val shEffectiveConsent = if (state.shConsentState != SamsungHealthConsentState.UNAVAILABLE) {
+            state.shConsentState
+        } else {
+            shSnapshot.consentState
+        }
+        val shConnected = shEffectiveConsent == SamsungHealthConsentState.CONNECTED ||
+            shEffectiveConsent == SamsungHealthConsentState.PARTIAL_GRANT ||
+            shEffectiveConsent == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+
+        OpenCultSectionHeader(
+            title = "Connected Health Apps",
+            subtitle = primaryName?.let { "Active for Primary Member: $it" } ?: "No Primary Member Linked Yet",
+        )
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+            OpenCultStatusChip(
+                label = primaryName?.let { "Linked Exclusively to $it" } ?: "Private Storage Only (Select a Primary Member Above)",
+                containerColor = if (primaryName != null) colors.cobaltSubtle else colors.subtlePillSurface,
+                contentColor = if (primaryName != null) colors.brandCobalt else colors.textSecondary,
+            )
+            Spacer(Modifier.height(10.dp))
+
+            // Google Health Connect row
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -486,17 +606,113 @@ fun ProfilesScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Google Health Connect", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
                     Text(
-                        text = if (hcCount > 0) "Automatic two-way sync ($hcCount active)" else "Grant access during weigh-in or recovery setup",
+                        text = if (activeHcCount > 0) "Automatic two-way sync ($activeHcCount active)" else "Grant access to sync weight, body composition, sleep, and heart rate",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
                 }
                 OpenCultStatusChip(
-                    label = if (hcCount > 0) "Connected" else "Off",
-                    containerColor = if (hcCount > 0) colors.bentoSageSurface else colors.bentoPeachSurface,
-                    contentColor = if (hcCount > 0) colors.bentoSageMuted else colors.bentoPeachFlame,
+                    label = if (activeHcCount > 0) "Connected" else "Off",
+                    containerColor = if (activeHcCount > 0) colors.bentoSageSurface else colors.bentoPeachSurface,
+                    contentColor = if (activeHcCount > 0) colors.bentoSageMuted else colors.bentoPeachFlame,
                 )
             }
+            Spacer(Modifier.height(8.dp))
+            OpenCultSecondaryButton(
+                text = if (activeHcCount > 0) "Manage Health Connect" else "Connect Health Connect",
+                onClick = {
+                    if (activeHcCount > 0) onOpenHealthConnectSettings() else onRequestHealthConnectPermissions()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(14.dp))
+
+            // Samsung Health row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Samsung Health", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                    Text(
+                        text = shSnapshot.lastErrorMessage
+                            ?: "Writes body composition and standing heart rate and merges daily recovery signals for $activeScaleTitle.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                }
+                OpenCultStatusChip(
+                    label = when {
+                        shSnapshot.platformStatus != SamsungHealthPlatformStatus.AVAILABLE -> shSnapshot.platformStatus.label
+                        !shSnapshot.sdkBundled -> "Library Off"
+                        else -> shEffectiveConsent.label
+                    },
+                    containerColor = if (shConnected) colors.bentoSageSurface else colors.cobaltSubtle,
+                    contentColor = if (shConnected) colors.bentoSageMuted else colors.brandCobalt,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            val shResolvableCode = when (shSnapshot.platformStatus) {
+                SamsungHealthPlatformStatus.NOT_INSTALLED -> 3000
+                SamsungHealthPlatformStatus.OLD_VERSION -> 3001
+                SamsungHealthPlatformStatus.DISABLED -> 3002
+                SamsungHealthPlatformStatus.NOT_INITIALIZED -> 3003
+                else -> shSnapshot.lastErrorCode?.takeIf { it in 3000..3003 }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpenCultSecondaryButton(
+                    text = when {
+                        shResolvableCode != null -> "Resolve Setup"
+                        shConnected -> "Manage Access"
+                        else -> "Connect Samsung Health"
+                    },
+                    onClick = {
+                        if (shResolvableCode != null) {
+                            onResolveSamsungHealthError(shResolvableCode)
+                        } else {
+                            onRequestSamsungHealthPermissions()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCultSecondaryButton(
+                    text = "Sync Past Readings",
+                    enabled = state.primaryProfile != null,
+                    onClick = {
+                        scope.launch {
+                            statusMessage = viewModel.syncPastPrimaryReadings()
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            Spacer(Modifier.height(10.dp))
+            val adaptedScope = SamsungHealthCapabilityCoordinator.buildConsumerParameterScope(capabilityMode)
+            Text(
+                text = if (capabilityMode == ScaleCapabilityMode.PRO) {
+                    "Scale Sync Coverage (Cult Smart Scale Pro)"
+                } else {
+                    "Scale Sync Coverage (Cult Smart Scale)"
+                },
+                style = OpenCultTheme.typography.buttonLabel,
+                color = colors.textPrimary,
+            )
+            Spacer(Modifier.height(4.dp))
+            adaptedScope.forEach { scopeItem ->
+                Text(
+                    text = "${scopeItem.label}: ${scopeItem.destinationSummary}",
+                    style = OpenCultTheme.typography.microLabel,
+                    color = colors.textSecondary,
+                )
+                Spacer(Modifier.height(2.dp))
+            }
+
             Spacer(Modifier.height(10.dp))
             OpenCultSecondaryButton(
                 text = "Save Personal Data Backup",

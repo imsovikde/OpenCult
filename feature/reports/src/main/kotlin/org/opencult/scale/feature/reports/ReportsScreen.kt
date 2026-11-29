@@ -413,6 +413,30 @@ fun ReportsScreenContent(
             }
         }
 
+        val activeMember = state.activeProfile
+        if (activeMember != null && !activeMember.isPrimaryHcUser) {
+            item(key = "private_profile_notice", contentType = "notice") {
+                val primaryOwnerName = state.profiles.firstOrNull { it.isPrimaryHcUser }?.displayName
+                OpenCultBentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = colors.subtlePillSurface,
+                    borderColor = colors.borderSubtle,
+                ) {
+                    Text(
+                        text = "Private Scale Profile",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "Health Connect and Samsung Health stay linked exclusively to ${primaryOwnerName ?: "the primary member"}. ${activeMember.displayName}'s charts use OpenCult scale history only.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
+        }
+
         item(key = "bf_arc_gauge", contentType = "gauge") {
             OpenCultBentoCard(
                 modifier = Modifier.fillMaxWidth(),

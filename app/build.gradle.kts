@@ -94,8 +94,8 @@ android {
         applicationId = "org.opencult.scale"
         minSdk = 31
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.5.0"
+        versionCode = 7
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -175,6 +175,7 @@ dependencies {
     implementation(project(":core:ble"))
     implementation(project(":core:database"))
     implementation(project(":core:healthconnect"))
+    implementation(project(":core:samsunghealth"))
     implementation(project(":core:sync-supabase"))
     implementation(project(":feature:onboarding"))
     implementation(project(":feature:home"))

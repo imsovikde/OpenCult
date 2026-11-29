@@ -60,7 +60,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.mapLatest
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import org.opencult.scale.core.bia.BiologicalSex
@@ -106,6 +109,9 @@ import org.opencult.scale.core.healthconnect.DailyHealthContext
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
 import org.opencult.scale.core.healthconnect.RecoveryHealthContext
 import org.opencult.scale.core.healthconnect.RecoveryWithContext
+import org.opencult.scale.core.samsunghealth.RecoverySignalMerger
+import org.opencult.scale.core.samsunghealth.SamsungHealthDailyRecoveryData
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.sync.ActiveMemberSession
 import org.opencult.scale.core.sync.SupabaseSyncEngine
 import org.opencult.scale.core.sync.SyncStatusSnapshot
@@ -120,6 +126,7 @@ import kotlin.math.abs
 data class HomeDashboardUiState(
     val profiles: List<HouseholdProfileEntity> = emptyList(),
     val activeProfile: HouseholdProfileEntity? = null,
+    val primaryMemberName: String? = null,
     val memberLockEnabled: Boolean = false,
     val selectedDate: LocalDate = LocalDate.now(),
     val measurements: List<MeasurementEntity> = emptyList(),
@@ -128,6 +135,7 @@ data class HomeDashboardUiState(
     val datesWithMeasurements: Set<LocalDate> = emptySet(),
     val savedDevices: List<ScaleDeviceEntity> = emptyList(),
     val dailyHealthContext: DailyHealthContext = DailyHealthContext(LocalDate.now(), null, null, null),
+    val shRecoveryData: SamsungHealthDailyRecoveryData? = null,
     val recoveryWithContext: RecoveryWithContext? = null,
     val hcGrantedCount: Int = 0,
     val missingHcPermissionsCount: Int = 0,
@@ -141,12 +149,14 @@ class HomeViewModel @Inject constructor(
     private val repository: OpenCultRepository,
     private val activeMemberSession: ActiveMemberSession,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
     private val syncEngine: SupabaseSyncEngine,
 ) : ViewModel() {
 
     private val selectedDateFlow = MutableStateFlow(LocalDate.now())
     private val healthContextFlow = MutableStateFlow(DailyHealthContext(LocalDate.now(), null, null, null))
     private val recoveryContextFlow = MutableStateFlow(RecoveryHealthContext(LocalDate.now()))
+    private val shRecoveryDataFlow = MutableStateFlow<SamsungHealthDailyRecoveryData?>(null)
     private val hcGrantedCountFlow = MutableStateFlow(0)
     private val missingHcCountFlow = MutableStateFlow(0)
 
@@ -158,6 +168,7 @@ class HomeViewModel @Inject constructor(
         activeMemberSession.memberLockEnabled,
     ) { profiles, allMeasurements, selDate, activeId, locked ->
         val activeProfile = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        val primaryMemberName = profiles.firstOrNull { it.isPrimaryHcUser }?.displayName
         val forMember = if (activeProfile != null) {
             allMeasurements.filter { it.profileId == activeProfile.id }
         } else {
@@ -168,6 +179,7 @@ class HomeViewModel @Inject constructor(
         HomeDashboardUiState(
             profiles = profiles,
             activeProfile = activeProfile,
+            primaryMemberName = primaryMemberName,
             memberLockEnabled = locked,
             selectedDate = selDate,
             measurements = forMember,
@@ -181,9 +193,9 @@ class HomeViewModel @Inject constructor(
         repository.observeDevices(),
         healthContextFlow,
         recoveryContextFlow,
-        hcGrantedCountFlow,
-    ) { base, devices, hcContext, recContext, hcPerms ->
-        TelemetrySnapshotInput(base, devices, hcContext, recContext, hcPerms)
+        shRecoveryDataFlow,
+    ) { base, devices, hcContext, recContext, shRec ->
+        TelemetrySnapshotInput(base, devices, hcContext, recContext, shRec, hcGrantedCountFlow.value)
     }.mapLatest { input ->
         val base = input.base
         val latest = base.measurements.firstOrNull { it.localDate == base.selectedDate.toString() }
@@ -211,18 +223,44 @@ class HomeViewModel @Inject constructor(
         } else {
             null
         }
+        val isPrimary = base.activeProfile?.isPrimaryHcUser == true
+        val effectiveHcContext = if (isPrimary) input.hcContext else DailyHealthContext(base.selectedDate, null, null, null)
+        val effectiveHcRec = if (isPrimary) input.recContext else RecoveryHealthContext(base.selectedDate)
+        val effectiveShRec = if (isPrimary) input.shRec else null
+        val mergedRecovery = RecoverySignalMerger.merge(
+            date = base.selectedDate,
+            hcSteps = effectiveHcContext.steps,
+            hcRecovery = effectiveHcRec,
+            shData = effectiveShRec,
+        )
+        val mergedDailyContext = if (isPrimary) {
+            effectiveHcContext.copy(
+                steps = mergedRecovery.steps ?: effectiveHcContext.steps,
+                sleepMinutes = mergedRecovery.sleepDurationMinutes?.toLong() ?: effectiveHcContext.sleepMinutes,
+                restingHeartRateBpm = mergedRecovery.restingHrBpm ?: effectiveHcContext.restingHeartRateBpm,
+            )
+        } else {
+            effectiveHcContext
+        }
+        val mergedRecContextForReport = effectiveHcRec.copy(
+            sleepDurationMinutes = mergedRecovery.sleepDurationMinutes,
+            sleepStages = mergedRecovery.sleepStages,
+            workoutsLast48h = mergedRecovery.workoutsLast48h,
+            restingHrBpm = mergedRecovery.restingHrBpm,
+            hasExercisePermission = mergedRecovery.hasWorkoutHistoryAccess,
+        )
         val recReport = RecoveryScoreEngine.evaluate(
             RecoveryInput(
                 measuredAtEpochMillis = System.currentTimeMillis(),
-                sleepDurationMinutes = input.recContext.sleepDurationMinutes,
-                sleepStages = input.recContext.sleepStages,
-                hrvRmssdMs = input.recContext.hrvRmssdMs,
-                hrvBaseline30dMs = input.recContext.hrvBaseline30dMs,
-                restingHrBpm = input.recContext.restingHrBpm,
-                restingHrBaseline30dBpm = input.recContext.restingHrBaseline30dBpm,
+                sleepDurationMinutes = mergedRecContextForReport.sleepDurationMinutes,
+                sleepStages = mergedRecContextForReport.sleepStages,
+                hrvRmssdMs = mergedRecContextForReport.hrvRmssdMs,
+                hrvBaseline30dMs = mergedRecContextForReport.hrvBaseline30dMs,
+                restingHrBpm = mergedRecContextForReport.restingHrBpm,
+                restingHrBaseline30dBpm = mergedRecContextForReport.restingHrBaseline30dBpm,
                 scaleHrBpm = latest?.heartRateBpm,
-                workoutsLast48h = input.recContext.workoutsLast48h,
-                hasWorkoutHistoryAccess = input.recContext.hasExercisePermission,
+                workoutsLast48h = mergedRecContextForReport.workoutsLast48h,
+                hasWorkoutHistoryAccess = mergedRecContextForReport.hasExercisePermission,
                 ecwTbwRatio = if (latest?.source == ScaleTier.CULT_PRO_8E.sourceWireName) latestMetrics["ecw_tbw_ratio"] else null,
                 tbwPct = latestMetrics["tbw_pct"],
                 sexIsMale = base.activeProfile?.biologicalSex != "female",
@@ -231,10 +269,13 @@ class HomeViewModel @Inject constructor(
         base.copy(
             latestReport = hydratedReport,
             savedDevices = input.devices,
-            dailyHealthContext = input.hcContext,
-            recoveryWithContext = RecoveryWithContext(input.recContext, recReport),
+            dailyHealthContext = mergedDailyContext,
+            shRecoveryData = effectiveShRec,
+            recoveryWithContext = RecoveryWithContext(mergedRecContextForReport, recReport),
             hcGrantedCount = input.hcPerms,
         )
+    }.combine(hcGrantedCountFlow) { state, hcPerms ->
+        state.copy(hcGrantedCount = hcPerms)
     }.combine(missingHcCountFlow) { state, missing ->
         state.copy(missingHcPermissionsCount = missing)
     }.combine(syncEngine.status) { state, sync ->
@@ -248,6 +289,7 @@ class HomeViewModel @Inject constructor(
         val devices: List<ScaleDeviceEntity>,
         val hcContext: DailyHealthContext,
         val recContext: RecoveryHealthContext,
+        val shRec: SamsungHealthDailyRecoveryData?,
         val hcPerms: Int,
     )
 
@@ -256,6 +298,15 @@ class HomeViewModel @Inject constructor(
             repository.ensureDefaultProfileIfEmpty(syncEngine.currentAccountIdOrGuest())
             refreshHealthContext(LocalDate.now())
         }
+        combine(
+            repository.observeActiveProfiles(),
+            activeMemberSession.activeProfileId,
+        ) { profiles, activeId ->
+            profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        }
+            .distinctUntilChangedBy { it?.id to it?.isPrimaryHcUser }
+            .onEach { refreshHealthContext(selectedDateFlow.value) }
+            .launchIn(viewModelScope)
     }
 
     fun selectActiveProfile(profileId: String) {
@@ -276,6 +327,17 @@ class HomeViewModel @Inject constructor(
     }
 
     private suspend fun refreshHealthContext(date: LocalDate) {
+        val profiles = repository.getActiveProfiles()
+        val activeId = activeMemberSession.activeProfileId.value
+        val activeProfile = profiles.firstOrNull { it.id == activeId } ?: profiles.firstOrNull()
+        if (activeProfile == null || !activeProfile.isPrimaryHcUser) {
+            hcGrantedCountFlow.value = 0
+            missingHcCountFlow.value = 0
+            healthContextFlow.value = DailyHealthContext(date, null, null, null)
+            recoveryContextFlow.value = RecoveryHealthContext(date)
+            shRecoveryDataFlow.value = null
+            return
+        }
         val includeRhr = activeMemberSession.restingHrOptInEnabled.value
         val includeBg = activeMemberSession.backgroundHcReadEnabled.value
         val summary = runCatching {
@@ -287,12 +349,35 @@ class HomeViewModel @Inject constructor(
         hcGrantedCountFlow.value = summary?.grantedCount
             ?: runCatching { healthConnectGateway.getGrantedPermissions().size }.getOrDefault(0)
         missingHcCountFlow.value = summary?.missingPermissions?.size ?: 0
-        healthContextFlow.value = healthConnectGateway.readTodayContext(date, includeRestingHr = includeRhr)
-        recoveryContextFlow.value = healthConnectGateway.readTodayRecoveryContext(date, includeRestingHr = includeRhr)
+        healthContextFlow.value = healthConnectGateway.readTodayContext(
+            profile = activeProfile,
+            date = date,
+            includeRestingHr = includeRhr,
+        )
+        recoveryContextFlow.value = healthConnectGateway.readTodayRecoveryContext(
+            profile = activeProfile,
+            date = date,
+            includeRestingHr = includeRhr,
+        )
+        shRecoveryDataFlow.value = runCatching {
+            samsungHealthGateway.readDailyAndRecoveryContext(activeProfile, date)
+        }.getOrNull()
     }
 
     suspend fun reassignPendingMeasurement(measurementId: String, profileId: String) {
-        healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, profileId)
+        samsungHealthGateway.deleteSyncedRecordsForMeasurement(measurementId)
+        val updated = healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, profileId)
+        if (updated != null) {
+            val target = repository.getProfile(profileId)
+            if (target?.isPrimaryHcUser == true) {
+                val model = if (updated.source == ScaleTier.CULT_PRO_8E.sourceWireName) {
+                    "Cult Smart Scale Pro"
+                } else {
+                    "Cult Smart Scale"
+                }
+                samsungHealthGateway.syncMeasurement(updated, target, model)
+            }
+        }
         syncEngine.enqueueOutboxDrain()
     }
 
@@ -936,6 +1021,27 @@ fun HomeScreenContent(
             }
         }
 
+        val isPrimaryMember = state.activeProfile?.isPrimaryHcUser == true
+        if (state.activeProfile != null && !isPrimaryMember) {
+            OpenCultBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = colors.subtlePillSurface,
+                borderColor = colors.borderSubtle,
+            ) {
+                Text(
+                    text = "Private Scale Profile",
+                    style = OpenCultTheme.typography.sectionTitle,
+                    color = colors.textPrimary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "Health Connect and Samsung Health stay linked exclusively to ${state.primaryMemberName ?: "the primary member"}. ${state.activeProfile.displayName}'s measurements stay private in OpenCult.",
+                    style = OpenCultTheme.typography.body,
+                    color = colors.textSecondary,
+                )
+            }
+        }
+
         // Recovery Readiness Meter
         val recBundle = state.recoveryWithContext
         val recReport = recBundle?.report
@@ -1000,18 +1106,26 @@ fun HomeScreenContent(
                             modifier = Modifier.weight(1f),
                         )
                         OpenCultStatusChip(
-                            label = recReport?.tier?.label ?: "Connect",
+                            label = if (!isPrimaryMember) "Private" else (recReport?.tier?.label ?: "Connect"),
                             containerColor = colors.cardSurface.copy(alpha = 0.85f),
-                            contentColor = if (recReport?.tier != null) recAccent else colors.textSecondary,
+                            contentColor = if (!isPrimaryMember) colors.textSecondary else if (recReport?.tier != null) recAccent else colors.textSecondary,
                         )
                     }
                     Text(
-                        text = recReport?.summaryHeadline ?: "Connect Health Connect signals",
+                        text = if (!isPrimaryMember) {
+                            "Scale recovery signals only"
+                        } else {
+                            recReport?.summaryHeadline ?: "Connect Health Connect signals"
+                        },
                         style = OpenCultTheme.typography.sectionTitle,
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = recReport?.actionGuidance ?: "Allow Sleep, Exercise, and Heart Rate Variability access for daily readiness tracking.",
+                        text = if (!isPrimaryMember) {
+                            "External sleep and workout feeds are hidden to keep your household data separate."
+                        } else {
+                            recReport?.actionGuidance ?: "Allow Sleep, Exercise, and Heart Rate Variability access for daily readiness tracking."
+                        },
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -1019,27 +1133,42 @@ fun HomeScreenContent(
             }
             Spacer(Modifier.height(10.dp))
             val recCtx = recBundle?.context
+            val shRec = state.shRecoveryData
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OpenCultStatusChip(
-                    label = recCtx?.sleepDurationMinutes?.let { "Sleep ${it / 60} hours ${it % 60} minutes" } ?: "Sleep pending",
-                )
-                OpenCultStatusChip(
-                    label = recCtx?.hrvRmssdMs?.let { "Heart Rate Variability ${it.toInt()} milliseconds" } ?: "Heart Rate Variability pending",
-                )
-                OpenCultStatusChip(
-                    label = if (recCtx?.hasExercisePermission == true) {
-                        val count = recCtx.workoutsLast48h.size
-                        "$count ${if (count == 1) "workout" else "workouts"} in 48 hours"
-                    } else {
-                        "Workouts pending"
-                    },
-                )
+                if (isPrimaryMember) {
+                    OpenCultStatusChip(
+                        label = recCtx?.sleepDurationMinutes?.let { "Sleep ${it / 60} hours ${it % 60} minutes" } ?: "Sleep pending",
+                    )
+                    OpenCultStatusChip(
+                        label = recCtx?.hrvRmssdMs?.let { "Heart Rate Variability ${it.toInt()} milliseconds" } ?: "Heart Rate Variability pending",
+                    )
+                    OpenCultStatusChip(
+                        label = if (recCtx?.hasExercisePermission == true) {
+                            val count = recCtx.workoutsLast48h.size
+                            "$count ${if (count == 1) "workout" else "workouts"} in 48 hours"
+                        } else {
+                            "Workouts pending"
+                        },
+                    )
+                    shRec?.spo2Pct?.let { spo2 ->
+                        OpenCultStatusChip(
+                            label = String.format(Locale.US, "Blood Oxygen %.0f percent", spo2),
+                        )
+                    }
+                    shRec?.energyScore?.let { energy ->
+                        OpenCultStatusChip(
+                            label = "Energy Score $energy",
+                        )
+                    }
+                } else {
+                    OpenCultStatusChip(label = "Scale Heart Rate and Hydration Only")
+                }
             }
-            if (state.missingHcPermissionsCount > 0) {
+            if (isPrimaryMember && state.missingHcPermissionsCount > 0) {
                 Spacer(Modifier.height(8.dp))
                 OpenCultStatusChip(
                     label = "Grant ${state.missingHcPermissionsCount} missing Health Connect signals",

@@ -34,6 +34,10 @@ import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
+import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
+import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
 import org.opencult.scale.feature.bodymap.BodyMapScreen
 import org.opencult.scale.feature.home.HomeScreen
 import org.opencult.scale.feature.home.MeasurementDetailScreen
@@ -63,8 +67,16 @@ fun OpenCultRootUi(
     bleGranted: Boolean,
     hcGrantedCount: Int,
     rationaleBanner: String? = null,
-    appVersionLabel: String = "v0.4.0",
+    appVersionLabel: String = "Version 0.6.0",
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
+    shSnapshot: SamsungHealthCapabilitySnapshot = SamsungHealthCapabilitySnapshot(
+        scaleModelName = SamsungHealthCapabilityCoordinator.scaleModelName(capabilityMode),
+        capabilityMode = capabilityMode,
+        sdkBundled = false,
+        platformStatus = SamsungHealthPlatformStatus.STUB_UNBUNDLED,
+        consentState = SamsungHealthConsentState.UNAVAILABLE,
+        consumerParameters = SamsungHealthCapabilityCoordinator.buildConsumerParameterScope(capabilityMode),
+    ),
     onRequestBlePermissions: () -> Unit,
     onRequestHealthConnectPermissions: () -> Unit,
     onChangeThemeMode: (OpenCultThemeMode) -> Unit,
@@ -76,6 +88,9 @@ fun OpenCultRootUi(
     onEnableBluetooth: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onOpenHealthConnectSettings: () -> Unit = {},
+    onRequestSamsungHealthPermissions: () -> Unit = {},
+    onResolveSamsungHealthError: (Int) -> Unit = {},
+    onPrimaryOwnershipChanged: () -> Unit = {},
     autoOpenWeighInSeq: Int = 0,
     onCloseWeighInSession: () -> Unit = {},
 ) {
@@ -152,11 +167,14 @@ fun OpenCultRootUi(
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
                     hcAvailability = hcAvailability,
+                    shSnapshot = shSnapshot,
                     onRequestBlePermissions = onRequestBlePermissions,
                     onEnableBluetooth = onEnableBluetooth,
                     onOpenAppSettings = onOpenAppSettings,
                     onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                     onOpenHealthConnectSettings = onOpenHealthConnectSettings,
+                    onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
+                    onResolveSamsungHealthError = onResolveSamsungHealthError,
                     onCompleted = onOnboardingCompleted,
                 )
             } else {
@@ -195,6 +213,8 @@ fun OpenCultRootUi(
                                 OverlayRoute.Inspector -> InspectorScreen(
                                     onBack = { activeOverlay = null },
                                     onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
+                                    shSnapshot = shSnapshot,
+                                    onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
                                 )
                                 is OverlayRoute.MeasurementDetail -> MeasurementDetailScreen(
                                     measurementId = overlay.measurementId,
@@ -256,6 +276,13 @@ fun OpenCultRootUi(
                                         onOpenInspector = { activeOverlay = OverlayRoute.Inspector },
                                         onOpenPairScale = { activeOverlay = OverlayRoute.WeighIn },
                                         capabilityMode = capabilityMode,
+                                        shSnapshot = shSnapshot,
+                                        hcGrantedCountExternal = hcGrantedCount,
+                                        onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
+                                        onOpenHealthConnectSettings = onOpenHealthConnectSettings,
+                                        onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
+                                        onResolveSamsungHealthError = onResolveSamsungHealthError,
+                                        onPrimaryOwnershipChanged = onPrimaryOwnershipChanged,
                                         appVersionLabel = appVersionLabel,
                                     )
                                 }

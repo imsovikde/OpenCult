@@ -236,4 +236,71 @@ class ReportsScreenTest {
         assertThat(formatReadingCount(1)).isEqualTo("1 reading")
         assertThat(formatReadingCount(6)).isEqualTo("6 readings")
     }
+
+    @Test
+    fun analysis_and_metric_detail_display_private_scale_profile_notice_only_for_secondary_members() {
+        val primary = sampleProfile().copy(isPrimaryHcUser = true)
+        val secondary = primary.copy(
+            id = "p-sec",
+            displayName = "Sam",
+            isPrimaryHcUser = false,
+            sortOrder = 1,
+        )
+        val secondaryMeasurements = sampleMeasurements().map { it.copy(profileId = "p-sec") }
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                ReportsScreenContent(
+                    state = ReportsUiState(
+                        profiles = listOf(primary, secondary),
+                        activeProfile = secondary,
+                        allMeasurements = secondaryMeasurements.reversed(),
+                    ),
+                    metricLookup = ::lookupFromJson,
+                    capabilityMode = ScaleCapabilityMode.PRO,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("Private Scale Profile"))
+        composeRule.onNodeWithText("Private Scale Profile").assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Health Connect and Samsung Health stay linked exclusively to ${primary.displayName}. Sam's charts use OpenCult scale history only.",
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    fun metric_detail_displays_private_scale_profile_notice_for_secondary_member() {
+        val primary = sampleProfile()
+        val secondary = primary.copy(
+            id = "p-sec",
+            displayName = "Sam",
+            isPrimaryHcUser = false,
+            sortOrder = 1,
+        )
+        val secondaryMeasurements = sampleMeasurements().map { it.copy(profileId = "p-sec") }
+        val secMetricState = MetricDetailViewModel.buildMetricDetailUiState(
+            metricId = "body_fat_pct",
+            profiles = listOf(primary, secondary),
+            allMeasurements = secondaryMeasurements.reversed(),
+            activeProfileId = secondary.id,
+            recoveryContext = null,
+            repository = null,
+        ).copy(
+            isPrimaryMember = false,
+            primaryMemberName = primary.displayName,
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                MetricAnalyticsDetailContent(
+                    state = secMetricState,
+                    onBack = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("Private Scale Profile"))
+        composeRule.onNodeWithText("Private Scale Profile").assertIsDisplayed()
+    }
 }

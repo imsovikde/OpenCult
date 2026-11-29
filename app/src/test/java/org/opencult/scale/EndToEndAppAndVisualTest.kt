@@ -285,7 +285,7 @@ class EndToEndAppAndVisualTest {
     }
 
     @Test
-    fun all_61_metrics_render_without_crash_at_360dp_15x_font_scale() {
+    fun all_75_metrics_render_without_crash_at_360dp_15x_font_scale() {
         val report = BodyMetricsEngine.calculate(
             anthropometry = UserAnthropometry(BiologicalSex.MALE, 30, 178.0, targetWeightKg = 72.0),
             requestedTier = ScaleTier.CULT_PRO_8E,
@@ -293,7 +293,7 @@ class EndToEndAppAndVisualTest {
             heartRateBpm = 64,
             dualFreqImpedance = DualFreqImpedance(307.4, 311.3, 26.8, 242.1, 256.2, 267.6, 275.5, 24.5, 219.1, 229.5),
         )
-        assertThat(report.metrics).hasSize(61)
+        assertThat(report.metrics).hasSize(75)
 
         composeRule.setContent {
             val baseDensity = LocalDensity.current
@@ -329,6 +329,7 @@ class EndToEndAppAndVisualTest {
         composeRule.onNodeWithText("Weight").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Recommended Weight Change").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Body Fat Grade").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Trunk Muscle Percentage").performScrollTo().assertIsDisplayed()
     }
 
     private fun saveViewBitmap(view: View, dest: File) {

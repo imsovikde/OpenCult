@@ -87,7 +87,9 @@ class BodyMapScreenTest {
         composeRule.onNodeWithText("Segment Muscle").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Fat").performScrollTo().performClick()
         composeRule.onNodeWithText("Regional Fat Mass").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("Open Trends & Research Guide").performScrollTo().performClick()
+        composeRule.onNodeWithText("Open Mass Trend").performScrollTo().performClick()
         assertThat(openedMetric).isEqualTo("trunk_fat_kg")
+        composeRule.onNodeWithText("Open Share Trend").performScrollTo().performClick()
+        assertThat(openedMetric).isEqualTo("trunk_fat_pct")
     }
 }

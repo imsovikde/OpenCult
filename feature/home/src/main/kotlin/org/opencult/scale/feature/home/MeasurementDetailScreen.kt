@@ -57,6 +57,7 @@ import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.database.entity.RawBlePacketEntity
+import org.opencult.scale.core.database.entity.SamsungHealthSyncLedgerEntity
 import org.opencult.scale.core.designsystem.components.MetricTrendLineChart
 import org.opencult.scale.core.designsystem.components.MetricTrendPoint
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
@@ -68,6 +69,7 @@ import org.opencult.scale.core.designsystem.components.PillOption
 import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.sync.SupabaseSyncEngine
 import java.time.Instant
 import java.time.ZoneId
@@ -83,6 +85,7 @@ data class MeasurementDetailState(
     val metricsByCategory: Map<MetricCategory, List<BodyMetricItem>> = emptyMap(),
     val rawPackets: List<RawBlePacketEntity> = emptyList(),
     val hcLedger: List<HealthConnectSyncLedgerEntity> = emptyList(),
+    val shLedger: List<SamsungHealthSyncLedgerEntity> = emptyList(),
 )
 
 @HiltViewModel
@@ -90,6 +93,7 @@ class MeasurementDetailViewModel @Inject constructor(
     private val repository: OpenCultRepository,
     private val db: OpenCultDatabase,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
     private val syncEngine: SupabaseSyncEngine,
 ) : ViewModel() {
 
@@ -99,6 +103,7 @@ class MeasurementDetailViewModel @Inject constructor(
         val profiles = db.householdProfileDao().getActiveProfiles()
         val pkts = repository.getPacketsForMeasurement(measurementId)
         val ledger = db.healthConnectLedgerDao().getForMeasurement(measurementId)
+        val shLedger = db.samsungHealthLedgerDao().getForMeasurement(measurementId)
         val history = repository.getAllMeasurementsForProfile(m.profileId).reversed()
 
         val storedMap = repository.decodeMetricsJson(m.metricsJson)
@@ -147,6 +152,7 @@ class MeasurementDetailViewModel @Inject constructor(
             metricsByCategory = resolved,
             rawPackets = pkts,
             hcLedger = ledger,
+            shLedger = shLedger,
         )
     }
 
@@ -168,11 +174,24 @@ class MeasurementDetailViewModel @Inject constructor(
     }
 
     suspend fun reassign(measurementId: String, newProfileId: String) {
-        healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, newProfileId)
+        samsungHealthGateway.deleteSyncedRecordsForMeasurement(measurementId)
+        val reassigned = healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, newProfileId)
+        if (reassigned != null) {
+            val target = repository.getProfile(newProfileId)
+            if (target?.isPrimaryHcUser == true) {
+                val model = if (reassigned.source == ScaleTier.CULT_PRO_8E.sourceWireName) {
+                    "Cult Smart Scale Pro"
+                } else {
+                    "Cult Smart Scale"
+                }
+                samsungHealthGateway.syncMeasurement(reassigned, target, model)
+            }
+        }
         syncEngine.enqueueOutboxDrain()
     }
 
     suspend fun deleteMeasurement(measurementId: String) {
+        samsungHealthGateway.deleteSyncedRecordsForMeasurement(measurementId)
         healthConnectGateway.deleteSyncedRecordsForMeasurement(measurementId)
         repository.softDeleteMeasurement(measurementId)
         syncEngine.enqueueOutboxDrain()
@@ -382,27 +401,64 @@ fun MeasurementDetailScreen(
             }
         }
 
-        if (detail.hcLedger.isNotEmpty()) {
-            OpenCultBentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = colors.bentoSageSurface,
-                borderColor = colors.bentoSageAccent.copy(alpha = 0.4f),
-            ) {
-                Row(
+        if (detail.hcLedger.isNotEmpty() || detail.shLedger.isNotEmpty()) {
+            if (detail.hcLedger.isNotEmpty()) {
+                OpenCultBentoCard(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
+                    containerColor = colors.bentoSageSurface,
+                    borderColor = colors.bentoSageAccent.copy(alpha = 0.4f),
                 ) {
-                    Text(
-                        text = "Synced to Google Health Connect",
-                        style = OpenCultTheme.typography.buttonLabel,
-                        color = colors.bentoSageMuted,
-                    )
-                    OpenCultStatusChip(
-                        label = "${detail.hcLedger.size} metrics",
-                        containerColor = colors.cardSurface,
-                        contentColor = colors.bentoSageMuted,
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "Synced to Google Health Connect",
+                            style = OpenCultTheme.typography.buttonLabel,
+                            color = colors.bentoSageMuted,
+                        )
+                        OpenCultStatusChip(
+                            label = "${detail.hcLedger.size} metrics",
+                            containerColor = colors.cardSurface,
+                            contentColor = colors.bentoSageMuted,
+                        )
+                    }
+                }
+            }
+            if (detail.shLedger.isNotEmpty()) {
+                val syncedCount = detail.shLedger.count { it.syncStatus == "synced" }
+                val latestStatus = detail.shLedger.firstOrNull()?.syncStatus ?: "pending"
+                OpenCultBentoCard(
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (syncedCount > 0) colors.bentoSageSurface else colors.cobaltSubtle,
+                    borderColor = (if (syncedCount > 0) colors.bentoSageAccent else colors.brandCobalt).copy(alpha = 0.4f),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (syncedCount > 0) "Synced to Samsung Health" else "Samsung Health Status",
+                                style = OpenCultTheme.typography.buttonLabel,
+                                color = if (syncedCount > 0) colors.bentoSageMuted else colors.brandCobalt,
+                            )
+                            detail.shLedger.firstOrNull()?.lastError?.let { errText ->
+                                Text(
+                                    text = errText,
+                                    style = OpenCultTheme.typography.microLabel,
+                                    color = colors.textSecondary,
+                                )
+                            }
+                        }
+                        OpenCultStatusChip(
+                            label = if (syncedCount > 0) "$syncedCount synced" else latestStatus.replace('_', ' '),
+                            containerColor = colors.cardSurface,
+                            contentColor = if (syncedCount > 0) colors.bentoSageMuted else colors.brandCobalt,
+                        )
+                    }
                 }
             }
         }

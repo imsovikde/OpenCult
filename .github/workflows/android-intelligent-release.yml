@@ -41,13 +41,25 @@ jobs:
       - name: Setup Gradle cache
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
+      - name: Decode optional Samsung Health Data SDK AAR if secret is configured
+        env:
+          SAMSUNG_AAR_B64: ${{ secrets.SAMSUNG_HEALTH_SDK_AAR_BASE64 }}
+        run: |
+          if [ -n "$SAMSUNG_AAR_B64" ]; then
+            mkdir -p core/samsunghealth/libs
+            echo "$SAMSUNG_AAR_B64" | base64 --decode > core/samsunghealth/libs/samsung-health-data-api-1.1.0.aar
+            echo "Samsung Health SDK AAR decoded for sdkEnabled build."
+          else
+            echo "SAMSUNG_HEALTH_SDK_AAR_BASE64 not configured; building with sdkStub source set."
+          fi
+
       - name: Verify release versioning & notes generators
         run: |
           python -m py_compile scripts/bump_version.py scripts/generate_release_notes.py
           python scripts/bump_version.py
           python scripts/generate_release_notes.py --version "${GITHUB_REF_NAME:-main}" --output release_notes.md
 
-      - name: Run core BIA and 14-module unit tests and debug APK build
+      - name: Run core BIA and 15-module Android unit tests and debug APK build
         run: |
           chmod +x ./gradlew
           ./gradlew :core:bia:test testDebugUnitTest :app:assembleDebug --no-daemon --max-workers=2 --console=plain

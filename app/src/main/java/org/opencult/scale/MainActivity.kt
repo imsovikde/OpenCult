@@ -26,9 +26,13 @@ import androidx.core.view.WindowCompat
 import androidx.health.connect.client.HealthConnectClient
 import androidx.health.connect.client.PermissionController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.launch
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
+import org.opencult.scale.core.samsunghealth.SamsungHealthErrorTranslator
+import org.opencult.scale.core.samsunghealth.SamsungHealthSdkException
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
@@ -98,6 +102,7 @@ class MainActivity : ComponentActivity() {
             val hcGrantedCount by viewModel.hcGrantedCount.collectAsStateWithLifecycle()
             val hcAvailability by viewModel.hcAvailability.collectAsStateWithLifecycle()
             val capabilityMode by viewModel.capabilityMode.collectAsStateWithLifecycle()
+            val shSnapshot by viewModel.shSnapshot.collectAsStateWithLifecycle()
             var autoOpenWeighInSeq by androidx.compose.runtime.remember { mutableIntStateOf(0) }
             LaunchedEffect(Unit) {
                 viewModel.autoOpenWeighInRequests.collect {
@@ -127,6 +132,7 @@ class MainActivity : ComponentActivity() {
                     hcGrantedCount = hcGrantedCount,
                     hcAvailability = hcAvailability,
                     capabilityMode = capabilityMode,
+                    shSnapshot = shSnapshot,
                     rationaleBanner = if (showHcRationale) "$rationaleTitle: $rationaleBody" else null,
                     permissionFeedback = permissionFeedback,
                     onDismissPermissionFeedback = { permissionFeedback = null },
@@ -137,6 +143,9 @@ class MainActivity : ComponentActivity() {
                     onOpenAppSettings = { openAppDetailsSettings() },
                     onRequestHealthConnectPermissions = { requestHealthConnectWithFallback() },
                     onOpenHealthConnectSettings = { openHealthConnectSettings() },
+                    onRequestSamsungHealthPermissions = { requestSamsungHealthWithFallback() },
+                    onResolveSamsungHealthError = { code -> resolveSamsungHealthWithFallback(code) },
+                    onPrimaryOwnershipChanged = { viewModel.auditExternalIsolation() },
                     onChangeThemeMode = { viewModel.setThemeMode(it) },
                     onOnboardingCompleted = { viewModel.markOnboarded() },
                     onCloseWeighInSession = { viewModel.clearCompletedWeighInSession() },
@@ -248,6 +257,51 @@ class MainActivity : ComponentActivity() {
             startActivity(Intent(HealthConnectClient.ACTION_HEALTH_CONNECT_SETTINGS))
         }.onFailure {
             permissionFeedback = "Open Android Settings, choose Security & Privacy, then Health Connect to manage access."
+        }
+    }
+
+    private fun requestSamsungHealthWithFallback() {
+        lifecycleScope.launch {
+            viewModel.requestSamsungHealthPermissions(this@MainActivity)
+                .onSuccess { granted ->
+                    permissionFeedback = if (granted.isNotEmpty()) {
+                        "Samsung Health access connected (${granted.size} data types)."
+                    } else {
+                        "No Samsung Health permissions granted yet. OpenCult continues privately and via Health Connect."
+                    }
+                }
+                .onFailure { err ->
+                    val code = (err as? SamsungHealthSdkException)?.errorCode
+                    if (code != null && code in 3000..3003) {
+                        resolveSamsungHealthWithFallback(code)
+                    } else if (code != null) {
+                        val spec = SamsungHealthErrorTranslator.translate(code, err.message)
+                        permissionFeedback = spec.consumerSummary
+                    } else {
+                        permissionFeedback = err.message ?: "Samsung Health could not be connected."
+                    }
+                }
+        }
+    }
+
+    private fun resolveSamsungHealthWithFallback(errorCode: Int) {
+        lifecycleScope.launch {
+            viewModel.resolveSamsungHealthError(this@MainActivity, errorCode)
+                .onFailure {
+                    val launchIntent = packageManager.getLaunchIntentForPackage("com.sec.android.app.shealth")
+                    if (launchIntent != null && errorCode != 3000 && errorCode != 3001) {
+                        runCatching { startActivity(launchIntent) }
+                    } else {
+                        val playIntent = Intent(
+                            Intent.ACTION_VIEW,
+                            Uri.parse("https://play.google.com/store/apps/details?id=com.sec.android.app.shealth"),
+                        )
+                        runCatching { startActivity(playIntent) }
+                            .onFailure {
+                                permissionFeedback = SamsungHealthErrorTranslator.translate(errorCode).consumerSummary
+                            }
+                    }
+                }
         }
     }
 

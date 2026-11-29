@@ -15,12 +15,17 @@ import org.opencult.scale.core.bia.RecoveryScoreEngine
 import org.opencult.scale.core.bia.RecoverySignalKey
 import org.opencult.scale.core.bia.RecoverySleepStageSummary
 import org.opencult.scale.core.bia.RecoveryWorkoutSummary
+import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.TimeGranularity
 import org.opencult.scale.core.bia.TimestampedMetricSample
 import org.opencult.scale.core.bia.UserAnthropometry
 import org.opencult.scale.core.ble.CultBleConstants
 import org.opencult.scale.core.designsystem.components.OpenCultDestination
+import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
+import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
+import org.opencult.scale.core.samsunghealth.SamsungHealthErrorTranslator
+import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
 import org.opencult.scale.feature.reports.ReportRange
 import org.opencult.scale.feature.reports.ReportSourceFilter
 
@@ -151,5 +156,25 @@ class ConsumerCopyPolicyTest {
         if (cmp != null) {
             assertCleanCopy("PeriodComparison.summarySentence", cmp.summarySentence)
         }
+
+        listOf(ScaleCapabilityMode.STANDARD, ScaleCapabilityMode.PRO).forEach { mode ->
+            val modelName = SamsungHealthCapabilityCoordinator.scaleModelName(mode)
+            assertCleanCopy("SamsungHealthCapabilityCoordinator.scaleModel($mode)", modelName)
+            SamsungHealthCapabilityCoordinator.buildConsumerParameterScope(mode).forEach { item ->
+                assertCleanCopy("SamsungHealthVisibleMetric(${item.key}).label", item.label)
+                assertCleanCopy("SamsungHealthVisibleMetric(${item.key}).dest", item.destinationSummary)
+            }
+        }
+        SamsungHealthPlatformStatus.entries.forEach { assertCleanCopy("SamsungHealthPlatformStatus", it.label) }
+        SamsungHealthConsentState.entries.forEach { assertCleanCopy("SamsungHealthConsentState", it.label) }
+        SamsungHealthErrorTranslator.allKnownCodes.forEach { code ->
+            val spec = SamsungHealthErrorTranslator.translate(code)
+            assertCleanCopy("SamsungHealthErrorTranslator($code).recoveryAction", spec.recoveryAction)
+            assertCleanCopy("SamsungHealthErrorTranslator($code).consumerSummary", spec.consumerSummary)
+        }
+        assertCleanCopy(
+            "SecondaryMemberNotice",
+            "Private Scale Profile. Health Connect and Samsung Health stay linked exclusively to the primary member.",
+        )
     }
 }
