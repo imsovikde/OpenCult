@@ -245,7 +245,8 @@ class WeighInScreenTest {
     }
 
     @Test
-    fun standard_tier_hides_handlebar_prompt_during_contact_phase() {
+    fun standard_tier_hides_handlebar_prompt_and_shows_honest_sensor_state_plus_early_tick() {
+        var confirmedEarlySave = false
         composeRule.setContent {
             OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
                 WeighInContent(
@@ -253,10 +254,53 @@ class WeighInScreenTest {
                         hasPermissions = true,
                         isBluetoothEnabled = true,
                         session = ScaleSessionSnapshot(
-                            phase = WeighInPhase.FEET_ONLY_LOCKED,
+                            phase = WeighInPhase.MEASURING_HEART_RATE,
                             detectedTier = ScaleTier.CULT_BF01_4E,
-                            liveWeightKg = 74.20,
-                            heartRateBpm = 67,
+                            liveWeightKg = 78.15,
+                            heartRateBpm = null,
+                            hasElectrodeContact = true,
+                        ),
+                    ),
+                    memberContext = WeighInMemberContext(memberLockEnabled = false),
+                    selectedTier = ScaleTier.CULT_BF01_4E,
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    isCommitting = false,
+                    onSelectTier = {},
+                    onToggleMemberLock = {},
+                    onScanOrGateClick = {},
+                    onRequestBlePermissions = {},
+                    onOpenAppSettings = {},
+                    onConnectDiscovered = {},
+                    onConfirmFeetOnly = { confirmedEarlySave = true },
+                    onCommitMeasurement = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Measuring Heart Rate").assertIsDisplayed()
+        composeRule.onNodeWithText("Foot Sensors Active").assertIsDisplayed()
+        composeRule.onNodeWithText("Hold Handlebar Grips").assertDoesNotExist()
+        composeRule.onNodeWithText("Handlebars Active").assertDoesNotExist()
+        composeRule.onNodeWithTag("weighin_early_save_tick").performScrollTo().performClick()
+        assertThat(confirmedEarlySave).isTrue()
+    }
+
+    @Test
+    fun off_electrode_weight_only_never_shows_foot_sensors_active() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                WeighInContent(
+                    bleState = BleHardwareUiState(
+                        hasPermissions = true,
+                        isBluetoothEnabled = true,
+                        session = ScaleSessionSnapshot(
+                            phase = WeighInPhase.WEIGHT_ONLY_LOCKED,
+                            detectedTier = ScaleTier.CULT_BF01_4E,
+                            liveWeightKg = 18.70,
+                            heartRateBpm = null,
+                            hasElectrodeContact = false,
                         ),
                     ),
                     memberContext = WeighInMemberContext(memberLockEnabled = false),
@@ -277,9 +321,7 @@ class WeighInScreenTest {
             }
         }
 
-        composeRule.onNodeWithText("Measuring Body & Heart Rate").assertIsDisplayed()
-        composeRule.onNodeWithText("Pulse Scanning").assertIsDisplayed()
-        composeRule.onNodeWithText("Hold Handlebar Grips").assertDoesNotExist()
-        composeRule.onNodeWithText("Handlebars Active").assertDoesNotExist()
+        composeRule.onNodeWithText("Electrodes Not Touched").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Foot Sensors Active").assertDoesNotExist()
     }
 }

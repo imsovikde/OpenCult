@@ -222,8 +222,8 @@ class MetricDetailViewModel @Inject constructor(
                             scaleHrBpm = latestM?.heartRateBpm,
                             workoutsLast48h = ctx.workoutsLast48h,
                             hasWorkoutHistoryAccess = ctx.hasExercisePermission,
-                            ecwTbwRatio = latestMap["ecw_tbw_ratio"],
-                            tbwPct = latestMap["tbw_pct"],
+                            ecwTbwRatio = latestM?.let { repository?.decodeHonestMetric(it, "ecw_tbw_ratio") },
+                            tbwPct = latestM?.let { repository?.decodeHonestMetric(it, "tbw_pct") },
                             sexIsMale = anthro.sex == BiologicalSex.MALE,
                         ),
                     )
@@ -311,8 +311,7 @@ class MetricDetailViewModel @Inject constructor(
                 val v = if (meta.id == "weight_kg") {
                     m.weightKg
                 } else {
-                    val decoded = repository?.decodeMetricsJson(m.metricsJson)
-                    decoded?.get(meta.id)
+                    repository?.decodeHonestMetric(m, meta.id)
                 } ?: return@mapNotNull null
                 MetricDetailHistoryItem(
                     measurementId = m.id,

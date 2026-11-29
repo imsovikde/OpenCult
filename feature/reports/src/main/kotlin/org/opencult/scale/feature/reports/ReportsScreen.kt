@@ -136,10 +136,8 @@ class ReportsViewModel @Inject constructor(
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ReportsUiState())
 
-    fun metricValue(m: MeasurementEntity, metricId: String): Double? = when (metricId) {
-        "weight_kg" -> m.weightKg
-        else -> repository.decodeMetricsJson(m.metricsJson)[metricId]
-    }
+    fun metricValue(m: MeasurementEntity, metricId: String): Double? =
+        repository.decodeHonestMetric(m, metricId)
 }
 
 @Composable
@@ -473,7 +471,11 @@ fun ReportsScreenContent(
                 )
                 if (latestBf == null) {
                     Text(
-                        text = "No measurements yet for this filter. Step onto your scale or adjust filters below.",
+                        text = if (filteredAscending.isNotEmpty()) {
+                            "Weight Only readings recorded for this filter. Step barefoot onto the electrodes to capture Body Fat."
+                        } else {
+                            "No measurements yet for this filter. Step onto your scale or adjust filters below."
+                        },
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -768,6 +770,12 @@ fun ReportsScreenContent(
                         if (bfVal != null) {
                             OpenCultStatusChip(
                                 label = String.format(Locale.US, "%.1f percent fat", bfVal),
+                            )
+                        } else {
+                            OpenCultStatusChip(
+                                label = "Weight Only",
+                                containerColor = colors.subtlePillSurface,
+                                contentColor = colors.textSecondary,
                             )
                         }
                     }

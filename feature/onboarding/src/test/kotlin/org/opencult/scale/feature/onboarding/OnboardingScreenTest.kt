@@ -278,4 +278,51 @@ class OnboardingScreenTest {
         composeRule.onNodeWithText("Imported profile details for your Primary Member.").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("181").performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun onboarding_step_3_shows_partial_hc_recovery_and_honest_stub_samsung_card() {
+        var hcRequested = false
+        var shRequested = false
+        val stubSnapshot = org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot(
+            scaleModelName = "Cult Smart Scale",
+            capabilityMode = org.opencult.scale.core.bia.ScaleCapabilityMode.STANDARD,
+            sdkBundled = false,
+            platformStatus = org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus.STUB_UNBUNDLED,
+            consentState = org.opencult.scale.core.samsunghealth.SamsungHealthConsentState.UNAVAILABLE,
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                OnboardingContent(
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    hcGrantedCount = 14,
+                    hcPermissionSummary = org.opencult.scale.core.healthconnect.HealthConnectPermissionSummary(
+                        grantedCount = 14,
+                        totalRequested = 16,
+                        missingPermissions = setOf("perm_a", "perm_b"),
+                    ),
+                    shSnapshot = stubSnapshot,
+                    onRequestBlePermissions = {},
+                    onRequestHealthConnectPermissions = { hcRequested = true },
+                    onRequestSamsungHealthPermissions = { shRequested = true },
+                    onSaveProfile = { _, _, _, _, _, _, _, _ -> },
+                    initialPage = 2,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Partial Access (14 of 16 active)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Grant All Health Connect Access").performScrollTo().performClick()
+        assertThat(hcRequested).isTrue()
+
+        composeRule.onNodeWithText("Direct SDK Not Included (Health Connect Sync Active)").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Sync via Health Connect").performScrollTo().performClick()
+        assertThat(shRequested).isFalse()
+
+        composeRule.onNodeWithText("Partner Setup Details").performScrollTo().performClick()
+        composeRule.onNodeWithText("Direct Samsung Health integration requires an approved partner library bundled with the app. Health Connect handles automatic two-way sync in the meantime.")
+            .performScrollTo()
+            .assertIsDisplayed()
+    }
 }

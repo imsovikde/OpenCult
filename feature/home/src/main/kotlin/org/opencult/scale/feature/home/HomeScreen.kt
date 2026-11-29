@@ -200,7 +200,6 @@ class HomeViewModel @Inject constructor(
         val base = input.base
         val latest = base.measurements.firstOrNull { it.localDate == base.selectedDate.toString() }
             ?: base.measurements.firstOrNull()
-        val latestMetrics = latest?.let { repository.decodeMetricsJson(it.metricsJson) } ?: emptyMap()
         val rawReport = if (latest != null && base.activeProfile != null) {
             repository.recalculateReportFromStored(latest, base.activeProfile)
         } else {
@@ -209,14 +208,14 @@ class HomeViewModel @Inject constructor(
         val hydratedReport = if (rawReport != null && latest != null) {
             rawReport.copy(
                 metrics = rawReport.metrics.map { item ->
-                    if (latestMetrics.containsKey(item.id)) {
-                        val storedVal = latestMetrics[item.id]
-                        item.copy(
-                            value = storedVal,
-                            formattedValue = BodyMetricsEngine.formatStoredMetricValue(item, storedVal),
+                    val honestVal = repository.decodeHonestMetric(latest, item.id)
+                    when {
+                        honestVal != null -> item.copy(
+                            value = honestVal,
+                            formattedValue = BodyMetricsEngine.formatStoredMetricValue(item, honestVal),
                         )
-                    } else {
-                        item
+                        !rawReport.hasMeasuredBia && item.value == null -> item
+                        else -> item
                     }
                 },
             )
@@ -261,8 +260,12 @@ class HomeViewModel @Inject constructor(
                 scaleHrBpm = latest?.heartRateBpm,
                 workoutsLast48h = mergedRecContextForReport.workoutsLast48h,
                 hasWorkoutHistoryAccess = mergedRecContextForReport.hasExercisePermission,
-                ecwTbwRatio = if (latest?.source == ScaleTier.CULT_PRO_8E.sourceWireName) latestMetrics["ecw_tbw_ratio"] else null,
-                tbwPct = latestMetrics["tbw_pct"],
+                ecwTbwRatio = if (latest?.source == ScaleTier.CULT_PRO_8E.sourceWireName) {
+                    latest?.let { repository.decodeHonestMetric(it, "ecw_tbw_ratio") }
+                } else {
+                    null
+                },
+                tbwPct = latest?.let { repository.decodeHonestMetric(it, "tbw_pct") },
                 sexIsMale = base.activeProfile?.biologicalSex != "female",
             ),
         )
@@ -382,7 +385,7 @@ class HomeViewModel @Inject constructor(
     }
 
     fun decodeMetric(m: MeasurementEntity, key: String): Double? =
-        repository.decodeMetricsJson(m.metricsJson)[key]
+        repository.decodeHonestMetric(m, key)
 }
 
 @Composable
@@ -577,23 +580,39 @@ fun HomeScreenContent(
             contentPadding = OpenCultTheme.spacing.cardLargePadding,
             onClick = { if (latest != null) onOpenMeasurementDetail(latest.id) else onOpenWeighIn() },
         ) {
+            val latestHasBia = remember(latest, state.latestReport) {
+                when {
+                    latest == null -> false
+                    state.latestReport != null -> state.latestReport.hasMeasuredBia
+                    else -> decodeMetric(latest, "body_fat_pct") != null
+                }
+            }
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                OpenCultStatusChip(
-                    label = when (latest?.source) {
-                        ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
-                        ScaleTier.CULT_BF01_4E.sourceWireName -> if (capabilityMode == ScaleCapabilityMode.PRO && latest.impedance50KhzOhm == null) {
-                            "Cult Smart Scale Pro (Foot Sensors)"
-                        } else {
-                            "Cult Smart Scale"
-                        }
-                        "health_connect_import" -> "Google Health Connect"
-                        else -> "No Reading Today"
-                    },
-                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OpenCultStatusChip(
+                        label = when (latest?.source) {
+                            ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
+                            ScaleTier.CULT_BF01_4E.sourceWireName -> "Cult Smart Scale"
+                            "health_connect_import" -> "Google Health Connect"
+                            "samsung_health_import" -> "Samsung Health"
+                            else -> "No Reading Today"
+                        },
+                    )
+                    if (latest != null && !latestHasBia) {
+                        OpenCultStatusChip(
+                            label = "Weight Only",
+                            containerColor = colors.subtlePillSurface,
+                            contentColor = colors.textSecondary,
+                        )
+                    }
+                }
                 Text(
                     text = state.selectedDate.toString(),
                     style = OpenCultTheme.typography.microLabel,
@@ -634,6 +653,14 @@ fun HomeScreenContent(
                             contentColor = if (abs(delta) >= 0.8) colors.bentoPeachFlame else colors.bentoSageMuted,
                         )
                     }
+                }
+                if (!latestHasBia) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "Weight Only reading. Step barefoot onto all four metal pads for Body Fat, Muscle, Hydration, and Burn.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
                 }
                 Spacer(Modifier.height(14.dp))
                 HeroWeightSparkChart(entries = sparkBars)
@@ -1186,9 +1213,14 @@ fun HomeScreenContent(
             visibleReportMetrics.filter { it.value != null }
         }
         if (matrixMetrics.isNotEmpty()) {
+            val matrixIsWeightOnly = latest != null && state.latestReport?.hasMeasuredBia == false
             OpenCultSectionHeader(
                 title = "All Body Metrics",
-                subtitle = "${matrixMetrics.size} measured metrics",
+                subtitle = if (matrixIsWeightOnly) {
+                    "Weight Only (${matrixMetrics.size} measurements)"
+                } else {
+                    "${matrixMetrics.size} measured metrics"
+                },
             )
 
             MetricCategory.entries.forEach { category ->
@@ -1277,7 +1309,7 @@ fun HomeScreenContent(
                                 color = colors.textPrimary,
                             )
                             Text(
-                                text = "$timeStr  |  ${if (bf != null) String.format(Locale.US, "Body Fat %.1f percent", bf) else "Pending"}",
+                                text = "$timeStr  |  ${if (bf != null) String.format(Locale.US, "Body Fat %.1f percent", bf) else "Weight Only"}",
                                 style = OpenCultTheme.typography.body,
                                 color = colors.textSecondary,
                             )

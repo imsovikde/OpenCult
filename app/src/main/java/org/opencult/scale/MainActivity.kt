@@ -31,6 +31,7 @@ import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.launch
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
+import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
 import org.opencult.scale.core.samsunghealth.SamsungHealthErrorTranslator
 import org.opencult.scale.core.samsunghealth.SamsungHealthSdkException
 
@@ -100,6 +101,7 @@ class MainActivity : ComponentActivity() {
             val bleGranted by viewModel.bleGranted.collectAsStateWithLifecycle()
             val bluetoothEnabled by viewModel.bluetoothEnabled.collectAsStateWithLifecycle()
             val hcGrantedCount by viewModel.hcGrantedCount.collectAsStateWithLifecycle()
+            val hcPermissionSummary by viewModel.hcPermissionSummary.collectAsStateWithLifecycle()
             val hcAvailability by viewModel.hcAvailability.collectAsStateWithLifecycle()
             val capabilityMode by viewModel.capabilityMode.collectAsStateWithLifecycle()
             val shSnapshot by viewModel.shSnapshot.collectAsStateWithLifecycle()
@@ -130,6 +132,7 @@ class MainActivity : ComponentActivity() {
                     bleGranted = bleGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
+                    hcPermissionSummary = hcPermissionSummary,
                     hcAvailability = hcAvailability,
                     capabilityMode = capabilityMode,
                     shSnapshot = shSnapshot,
@@ -145,6 +148,7 @@ class MainActivity : ComponentActivity() {
                     onOpenHealthConnectSettings = { openHealthConnectSettings() },
                     onRequestSamsungHealthPermissions = { requestSamsungHealthWithFallback() },
                     onResolveSamsungHealthError = { code -> resolveSamsungHealthWithFallback(code) },
+                    onRefreshRuntimePermissions = { viewModel.refreshRuntimePermissions() },
                     onPrimaryOwnershipChanged = { viewModel.auditExternalIsolation() },
                     onChangeThemeMode = { viewModel.setThemeMode(it) },
                     onOnboardingCompleted = { viewModel.markOnboarded() },
@@ -261,23 +265,32 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestSamsungHealthWithFallback() {
+        if (!viewModel.shSnapshot.value.sdkBundled) {
+            if (viewModel.hcPermissionSummary.value.missingPermissions.isNotEmpty()) {
+                requestHealthConnectWithFallback()
+            } else {
+                openHealthConnectSettings()
+            }
+            return
+        }
         lifecycleScope.launch {
             viewModel.requestSamsungHealthPermissions(this@MainActivity)
                 .onSuccess { granted ->
-                    permissionFeedback = if (granted.isNotEmpty()) {
-                        "Samsung Health access connected (${granted.size} data types)."
-                    } else {
-                        "No Samsung Health permissions granted yet. OpenCult continues privately and via Health Connect."
+                    val consent = viewModel.shSnapshot.value.consentState
+                    if (consent == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED) {
+                        permissionFeedback = null
+                    } else if (granted.isEmpty()) {
+                        permissionFeedback = "No Samsung Health permissions granted yet. OpenCult continues privately and via Health Connect."
                     }
                 }
                 .onFailure { err ->
                     val code = (err as? SamsungHealthSdkException)?.errorCode
                     if (code != null && code in 3000..3003) {
                         resolveSamsungHealthWithFallback(code)
-                    } else if (code != null) {
+                    } else if (code != null && code != 2003) {
                         val spec = SamsungHealthErrorTranslator.translate(code, err.message)
                         permissionFeedback = spec.consumerSummary
-                    } else {
+                    } else if (code == null) {
                         permissionFeedback = err.message ?: "Samsung Health could not be connected."
                     }
                 }

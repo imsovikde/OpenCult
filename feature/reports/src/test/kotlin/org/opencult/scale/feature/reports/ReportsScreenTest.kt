@@ -303,4 +303,49 @@ class ReportsScreenTest {
         composeRule.onNodeWithTag("metric_detail_list").performScrollToNode(hasText("Private Scale Profile"))
         composeRule.onNodeWithText("Private Scale Profile").assertIsDisplayed()
     }
+
+    @Test
+    fun analysis_shows_weight_only_chip_when_body_fat_is_null() {
+        val ms = LocalDate.of(2026, 11, 29).atTime(8, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val woMeas = MeasurementEntity(
+            id = "m-wo-1",
+            accountId = "acc-1",
+            profileId = "p-1",
+            scaleDeviceId = null,
+            measuredAtMs = ms,
+            localDate = "2026-11-29",
+            source = ScaleTier.CULT_BF01_4E.sourceWireName,
+            assignmentState = "confirmed",
+            weightKg = 18.70,
+            heartRateBpm = null,
+            impedance50KhzOhm = null,
+            metricsJson = """{"weight_kg":18.7}""",
+            provenanceJson = """{"weight_kg":"DIRECT_HARDWARE","body_fat_pct":"UNAVAILABLE_ON_TIER"}""",
+            mutationId = "mut-wo",
+            createdAtMs = ms,
+            updatedAtMs = ms,
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                ReportsScreenContent(
+                    state = ReportsUiState(
+                        profiles = listOf(sampleProfile()),
+                        activeProfile = sampleProfile(),
+                        allMeasurements = listOf(woMeas),
+                    ),
+                    metricLookup = { _, key -> if (key == "weight_kg") 18.70 else null },
+                    capabilityMode = ScaleCapabilityMode.STANDARD,
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(hasText("Weight Only"))
+        composeRule.onNodeWithText("Weight Only").assertIsDisplayed()
+        composeRule.onNodeWithTag("analysis_list").performScrollToNode(
+            hasText("Weight Only readings recorded for this filter. Step barefoot onto the electrodes to capture Body Fat."),
+        )
+        composeRule.onNodeWithText("Weight Only readings recorded for this filter. Step barefoot onto the electrodes to capture Body Fat.")
+            .assertIsDisplayed()
+    }
 }

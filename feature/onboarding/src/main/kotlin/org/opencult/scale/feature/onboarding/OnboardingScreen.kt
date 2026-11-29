@@ -99,6 +99,7 @@ import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.healthconnect.HealthConnectPermissionSummary
 import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
@@ -278,6 +279,7 @@ fun OnboardingScreen(
     onCompleted: () -> Unit,
     modifier: Modifier = Modifier,
     bluetoothEnabled: Boolean = true,
+    hcPermissionSummary: HealthConnectPermissionSummary? = null,
     hcAvailability: HealthConnectAvailability = HealthConnectAvailability.AVAILABLE,
     shSnapshot: SamsungHealthCapabilitySnapshot = defaultShSnapshot(),
     onEnableBluetooth: () -> Unit = {},
@@ -306,6 +308,7 @@ fun OnboardingScreen(
         bleGranted = bleGranted,
         bluetoothEnabled = bluetoothEnabled,
         hcGrantedCount = hcGrantedCount,
+        hcPermissionSummary = hcPermissionSummary,
         hcAvailability = hcAvailability,
         shSnapshot = effectiveShSnapshot,
         authState = OnboardingAuthState(
@@ -392,6 +395,7 @@ fun OnboardingContent(
     ) -> Unit,
     modifier: Modifier = Modifier,
     bluetoothEnabled: Boolean = true,
+    hcPermissionSummary: HealthConnectPermissionSummary? = null,
     hcAvailability: HealthConnectAvailability = HealthConnectAvailability.AVAILABLE,
     shSnapshot: SamsungHealthCapabilitySnapshot = defaultShSnapshot(),
     authState: OnboardingAuthState = OnboardingAuthState(),
@@ -469,6 +473,7 @@ fun OnboardingContent(
                     bleGranted = bleGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
+                    hcPermissionSummary = hcPermissionSummary,
                     hcAvailability = hcAvailability,
                     shSnapshot = shSnapshot,
                     onRequestBlePermissions = onRequestBlePermissions,
@@ -1123,6 +1128,7 @@ private fun OnboardingPermissionsPage(
     bleGranted: Boolean,
     bluetoothEnabled: Boolean,
     hcGrantedCount: Int,
+    hcPermissionSummary: HealthConnectPermissionSummary?,
     hcAvailability: HealthConnectAvailability,
     shSnapshot: SamsungHealthCapabilitySnapshot,
     onRequestBlePermissions: () -> Unit,
@@ -1200,6 +1206,11 @@ private fun OnboardingPermissionsPage(
             }
         }
 
+        val totalHcRequested = hcPermissionSummary?.totalRequested ?: HealthConnectGateway.ALL_PERMISSIONS.size
+        val hasPartialHc = hcGrantedCount > 0 && (
+            hcPermissionSummary?.missingPermissions?.isNotEmpty() == true ||
+                (hcPermissionSummary == null && hcGrantedCount < totalHcRequested)
+            )
         val hcCardContent: @Composable (Modifier) -> Unit = { cardModifier ->
             OpenCultBentoCard(modifier = cardModifier) {
                 Icon(Icons.Rounded.Favorite, contentDescription = null, tint = colors.coralAlert)
@@ -1212,16 +1223,32 @@ private fun OnboardingPermissionsPage(
                 Spacer(Modifier.height(6.dp))
                 OpenCultStatusChip(
                     label = when (hcAvailability) {
-                        HealthConnectAvailability.AVAILABLE -> if (hcGrantedCount > 0) "Connected ($hcGrantedCount)" else "Not Connected"
+                        HealthConnectAvailability.AVAILABLE -> when {
+                            hasPartialHc -> "Partial Access ($hcGrantedCount of $totalHcRequested active)"
+                            hcGrantedCount > 0 -> "Connected ($hcGrantedCount)"
+                            else -> "Not Connected"
+                        }
                         HealthConnectAvailability.UPDATE_REQUIRED -> "Update Needed"
                         HealthConnectAvailability.UNAVAILABLE -> "Unavailable"
                     },
-                    containerColor = if (hcGrantedCount > 0) colors.bentoSageSurface else colors.cobaltSubtle,
-                    contentColor = if (hcGrantedCount > 0) colors.bentoSageMuted else colors.brandCobalt,
+                    containerColor = when {
+                        hasPartialHc -> colors.cobaltSubtle
+                        hcGrantedCount > 0 -> colors.bentoSageSurface
+                        else -> colors.cobaltSubtle
+                    },
+                    contentColor = when {
+                        hasPartialHc -> colors.brandCobalt
+                        hcGrantedCount > 0 -> colors.bentoSageMuted
+                        else -> colors.brandCobalt
+                    },
                 )
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Two-way body, sleep, workouts & heart sync.",
+                    text = if (hasPartialHc) {
+                        "${totalHcRequested - hcGrantedCount} permissions remain for automatic Health Connect sync."
+                    } else {
+                        "Two-way body, sleep, workouts & heart sync."
+                    },
                     style = OpenCultTheme.typography.body,
                     color = colors.textSecondary,
                 )
@@ -1230,11 +1257,12 @@ private fun OnboardingPermissionsPage(
                 OpenCultSecondaryButton(
                     text = when {
                         hcAvailability == HealthConnectAvailability.UPDATE_REQUIRED -> "Update Health"
+                        hasPartialHc -> "Grant All Health Connect Access"
                         hcGrantedCount > 0 -> "Manage Access"
                         else -> "Connect Health"
                     },
                     onClick = {
-                        if (hcGrantedCount > 0 && hcAvailability == HealthConnectAvailability.AVAILABLE) {
+                        if (hcAvailability == HealthConnectAvailability.AVAILABLE && hcGrantedCount > 0 && !hasPartialHc) {
                             onOpenHealthConnectSettings()
                         } else {
                             onRequestHealthConnectPermissions()
@@ -1274,10 +1302,13 @@ private fun OnboardingPermissionsPage(
         }
 
         // Samsung Health Card (single-primary disclosure + capability-adapted copy)
-        val shConnected = shSnapshot.consentState == SamsungHealthConsentState.CONNECTED ||
-            shSnapshot.consentState == SamsungHealthConsentState.PARTIAL_GRANT ||
-            shSnapshot.consentState == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
-        val shStatusChipColors = if (shConnected) {
+        var showPartnerSetupDetails by remember { mutableStateOf(false) }
+        val shConnected = shSnapshot.sdkBundled && (
+            shSnapshot.consentState == SamsungHealthConsentState.CONNECTED ||
+                shSnapshot.consentState == SamsungHealthConsentState.PARTIAL_GRANT ||
+                shSnapshot.consentState == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+            )
+        val shStatusChipColors = if (shConnected || !shSnapshot.sdkBundled) {
             colors.bentoSageSurface to colors.bentoSageMuted
         } else {
             colors.cobaltSubtle to colors.brandCobalt
@@ -1301,8 +1332,8 @@ private fun OnboardingPermissionsPage(
                 }
                 OpenCultStatusChip(
                     label = when {
+                        !shSnapshot.sdkBundled -> "Direct SDK Not Included (Health Connect Sync Active)"
                         shSnapshot.platformStatus != SamsungHealthPlatformStatus.AVAILABLE -> shSnapshot.platformStatus.label
-                        !shSnapshot.sdkBundled -> "Partner Library Needed"
                         else -> shSnapshot.consentState.label
                     },
                     containerColor = shStatusChipColors.first,
@@ -1311,8 +1342,11 @@ private fun OnboardingPermissionsPage(
             }
             Spacer(Modifier.height(6.dp))
             Text(
-                text = shSnapshot.lastErrorMessage
-                    ?: "Syncs body composition and standing heart rate automatically for the single Primary Member only. Extra household profiles stay completely private.",
+                text = when {
+                    !shSnapshot.sdkBundled -> "Direct Samsung Health partner integration is not included in this build. Health Connect sync stays active automatically for the single Primary Member."
+                    shSnapshot.lastErrorMessage != null -> shSnapshot.lastErrorMessage!!
+                    else -> "Syncs body composition and standing heart rate automatically for the single Primary Member only. Extra household profiles stay completely private."
+                },
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )
@@ -1334,19 +1368,46 @@ private fun OnboardingPermissionsPage(
             }
             OpenCultSecondaryButton(
                 text = when {
+                    !shSnapshot.sdkBundled -> "Sync via Health Connect"
                     resolvableCode != null -> "Update or Open Samsung Health"
                     shConnected -> "Manage Samsung Health"
                     else -> "Connect Samsung Health"
                 },
                 onClick = {
-                    if (resolvableCode != null) {
-                        onResolveSamsungHealthError(resolvableCode)
-                    } else {
-                        onRequestSamsungHealthPermissions()
+                    when {
+                        !shSnapshot.sdkBundled -> {
+                            if (hcAvailability == HealthConnectAvailability.AVAILABLE && hcGrantedCount > 0 && !hasPartialHc) {
+                                onOpenHealthConnectSettings()
+                            } else {
+                                onRequestHealthConnectPermissions()
+                            }
+                        }
+                        resolvableCode != null -> onResolveSamsungHealthError(resolvableCode)
+                        else -> onRequestSamsungHealthPermissions()
                     }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (!shSnapshot.sdkBundled || shSnapshot.consentState == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED) {
+                Spacer(Modifier.height(8.dp))
+                OpenCultSecondaryButton(
+                    text = if (showPartnerSetupDetails) "Hide Partner Setup Details" else "Partner Setup Details",
+                    onClick = { showPartnerSetupDetails = !showPartnerSetupDetails },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                AnimatedVisibility(visible = showPartnerSetupDetails) {
+                    Text(
+                        text = if (!shSnapshot.sdkBundled) {
+                            "Direct Samsung Health integration requires an approved partner library bundled with the app. Health Connect handles automatic two-way sync in the meantime."
+                        } else {
+                            "Reading from Samsung Health is active. Direct Samsung Health writes require partner approval for this app signature, while Google Health Connect syncs continuously."
+                        },
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
+            }
         }
 
         if (!bleGranted) {

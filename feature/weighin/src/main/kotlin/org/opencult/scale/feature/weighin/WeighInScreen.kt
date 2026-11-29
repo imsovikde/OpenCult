@@ -54,6 +54,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -194,8 +195,12 @@ class WeighInViewModel @Inject constructor(
         bleController.connectToDevice(address, anthro, tier)
     }
 
+    fun confirmEarlySave() {
+        bleController.confirmEarlySave()
+    }
+
     fun confirmFeetOnly() {
-        bleController.confirmFeetOnlyReading()
+        confirmEarlySave()
     }
 
     suspend fun commitCompletedSession(overrideProfileId: String? = null): WeighInCommitResult? {
@@ -219,6 +224,7 @@ class WeighInViewModel @Inject constructor(
                         capturedAtMs = it.capturedAtEpochMs,
                     )
                 },
+                sessionFingerprint = snap.sessionId,
             ),
             overrideProfileId = overrideProfileId,
         )
@@ -319,7 +325,10 @@ fun WeighInScreen(
         if (s.phase != prevPhase) {
             when (s.phase) {
                 WeighInPhase.STEP_ON -> viewModel.playCue(OpenCultSoundCue.SCALE_CONNECTED)
-                WeighInPhase.HOLD_HANDLES_BIA, WeighInPhase.FEET_ONLY_LOCKED -> {
+                WeighInPhase.MEASURING_BODY_COMPOSITION,
+                WeighInPhase.HOLD_HANDLES_BIA,
+                WeighInPhase.MEASURING_HEART_RATE,
+                WeighInPhase.WEIGHT_ONLY_LOCKED -> {
                     if (prevPhase == WeighInPhase.WEIGHING_SETTLING || prevPhase == WeighInPhase.STEP_ON) {
                         viewModel.playCue(OpenCultSoundCue.WEIGHT_LOCKED)
                     }
@@ -493,7 +502,10 @@ fun WeighInContent(
     val stageIndex = when (session.phase) {
         WeighInPhase.IDLE, WeighInPhase.SCANNING, WeighInPhase.CONNECTING, WeighInPhase.ERROR -> 0
         WeighInPhase.STEP_ON, WeighInPhase.WEIGHING_SETTLING -> 1
-        WeighInPhase.HOLD_HANDLES_BIA, WeighInPhase.FEET_ONLY_LOCKED -> 2
+        WeighInPhase.MEASURING_BODY_COMPOSITION,
+        WeighInPhase.HOLD_HANDLES_BIA,
+        WeighInPhase.MEASURING_HEART_RATE,
+        WeighInPhase.WEIGHT_ONLY_LOCKED -> 2
         WeighInPhase.LOCKED_COMPLETE -> 3
     }
 
@@ -573,6 +585,7 @@ fun WeighInContent(
                     2 -> WeighInStageContactCard(
                         session = session,
                         reducedMotion = reducedMotion,
+                        onConfirmEarlySave = onConfirmFeetOnly,
                     )
                     else -> WeighInStageCompleteCard(
                         session = session,
@@ -976,17 +989,25 @@ private fun WeighInStageSettleCard(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WeighInStageContactCard(
     session: ScaleSessionSnapshot,
     reducedMotion: Boolean,
+    onConfirmEarlySave: () -> Unit = {},
 ) {
     val colors = OpenCultTheme.colors
-    val isFeetOnly = session.phase == WeighInPhase.FEET_ONLY_LOCKED
-    val sweepFraction = if (isFeetOnly) {
-        if (session.heartRateBpm != null) 0.9f else 0.55f
-    } else {
-        (session.dfPacketCount.coerceIn(0, 4) / 4f).coerceAtLeast(0.2f)
+    val isMeasuringHr = session.phase == WeighInPhase.MEASURING_HEART_RATE
+    val isWeightOnly = session.phase == WeighInPhase.WEIGHT_ONLY_LOCKED
+    val showHandlebars = session.phase == WeighInPhase.HOLD_HANDLES_BIA &&
+        session.detectedTier != ScaleTier.CULT_BF01_4E
+    val hasContact = session.hasElectrodeContact || showHandlebars || session.dfPacketCount > 0
+
+    val sweepFraction = when {
+        isWeightOnly -> 1.0f
+        isMeasuringHr -> if (session.heartRateBpm != null) 0.96f else 0.78f
+        showHandlebars -> (session.dfPacketCount.coerceIn(0, 4) / 4f).coerceAtLeast(0.25f)
+        else -> (session.stableFrameCount.coerceIn(1, 5) / 5f).coerceAtLeast(0.45f)
     }
     val sweepAnimated by animateFloatAsState(
         targetValue = sweepFraction,
@@ -1001,30 +1022,63 @@ private fun WeighInStageContactCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        val showHandlebars = !isFeetOnly && session.detectedTier != ScaleTier.CULT_BF01_4E
-        OpenCultStatusChip(
-            label = if (showHandlebars) "Hold Handlebar Grips" else "Measuring Body & Heart Rate",
-        )
+        val headerChip = when {
+            showHandlebars -> "Hold Handlebar Grips"
+            isMeasuringHr -> "Measuring Heart Rate"
+            isWeightOnly -> "Weight Locked"
+            session.hasElectrodeContact || hasContact -> "Measuring Body Composition"
+            else -> "Measuring Weight"
+        }
+        OpenCultStatusChip(label = headerChip)
         Text(
             text = session.liveWeightKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--.-- kilograms",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
         )
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Favorite,
-                contentDescription = null,
-                tint = colors.coralAlert,
-                modifier = Modifier.size(18.dp),
-            )
+        if (isWeightOnly || !hasContact) {
             Text(
-                text = session.heartRateBpm?.let { "$it beats per minute" } ?: "Detecting heart rate...",
-                style = OpenCultTheme.typography.numericInline,
-                color = if (session.heartRateBpm != null) colors.coralAlert else colors.textSecondary,
+                text = "Step barefoot on the foot electrodes to measure body composition.",
+                style = OpenCultTheme.typography.body,
+                color = colors.textSecondary,
             )
+        } else {
+            val hrPulseScale = if (isMeasuringHr && session.heartRateBpm == null && !reducedMotion) {
+                val pulse = rememberInfiniteTransition(label = "hr_stage_pulse")
+                val v by pulse.animateFloat(
+                    initialValue = 0.92f,
+                    targetValue = 1.12f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 650, easing = LinearEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "hr_heart_scale",
+                )
+                v
+            } else {
+                1f
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Favorite,
+                    contentDescription = null,
+                    tint = colors.coralAlert,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer(scaleX = hrPulseScale, scaleY = hrPulseScale),
+                )
+                Text(
+                    text = when {
+                        session.heartRateBpm != null -> "${session.heartRateBpm} beats per minute"
+                        isMeasuringHr -> "Measuring Heart Rate..."
+                        else -> "Detecting heart rate..."
+                    },
+                    style = OpenCultTheme.typography.numericInline,
+                    color = if (session.heartRateBpm != null) colors.coralAlert else colors.textSecondary,
+                )
+            }
         }
         Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1044,42 +1098,124 @@ private fun WeighInStageContactCard(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
             }
-            if (isFeetOnly) {
-                Text(
-                    text = "Analyzing",
-                    style = OpenCultTheme.typography.sectionTitle,
-                    color = colors.textPrimary,
-                )
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            when {
+                isMeasuringHr -> {
                     Text(
-                        text = "${(session.dfPacketCount * 25).coerceIn(20, 100)}",
+                        text = "Pulse",
                         style = OpenCultTheme.typography.sectionTitle,
                         color = colors.textPrimary,
                     )
+                }
+                isWeightOnly -> {
                     Text(
-                        text = "percent",
-                        style = OpenCultTheme.typography.microLabel,
-                        color = colors.textSecondary,
+                        text = "Ready",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
+                    )
+                }
+                showHandlebars -> {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = "${(session.dfPacketCount * 25).coerceIn(20, 100)}",
+                            style = OpenCultTheme.typography.sectionTitle,
+                            color = colors.textPrimary,
+                        )
+                        Text(
+                            text = "percent",
+                            style = OpenCultTheme.typography.microLabel,
+                            color = colors.textSecondary,
+                        )
+                    }
+                }
+                else -> {
+                    Text(
+                        text = "Scanning",
+                        style = OpenCultTheme.typography.sectionTitle,
+                        color = colors.textPrimary,
                     )
                 }
             }
         }
-        @OptIn(ExperimentalLayoutApi::class)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            if (hasContact && !isWeightOnly) {
+                OpenCultStatusChip(
+                    label = "Foot Sensors Active",
+                    containerColor = colors.bentoSageSurface,
+                    contentColor = colors.bentoSageMuted,
+                )
+            } else {
+                OpenCultStatusChip(
+                    label = "Electrodes Not Touched",
+                    containerColor = colors.subtlePillSurface,
+                    contentColor = colors.textSecondary,
+                )
+            }
             OpenCultStatusChip(
-                label = "Foot Sensors Active",
-                containerColor = colors.bentoSageSurface,
-                contentColor = colors.bentoSageMuted,
-            )
-            OpenCultStatusChip(
-                label = if (showHandlebars) "Handlebars Active" else "Pulse Scanning",
+                label = when {
+                    showHandlebars -> "Handlebars Active"
+                    isMeasuringHr -> "Hold Still for Heart Rate"
+                    isWeightOnly -> "Weight Only"
+                    else -> "Body Composition Active"
+                },
             )
         }
+        if (session.liveWeightKg != null) {
+            val earlySaveLabel = when {
+                isWeightOnly -> "Save Weight Only Now"
+                isMeasuringHr -> "Save Now (Skip Heart Rate)"
+                showHandlebars -> "Save Without Handlebars"
+                else -> "Save Reading Now"
+            }
+            WeighInEarlySaveTickButton(
+                label = earlySaveLabel,
+                onClick = onConfirmEarlySave,
+            )
+        }
+    }
+}
+
+@Composable
+private fun WeighInEarlySaveTickButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = OpenCultTheme.colors
+    Row(
+        modifier = modifier
+            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+            .testTag("weighin_early_save_tick")
+            .clip(OpenCultTheme.shapes.pill)
+            .background(colors.cobaltSubtle)
+            .border(1.dp, colors.brandCobalt.copy(alpha = 0.4f), OpenCultTheme.shapes.pill)
+            .openCultMicroPress(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(28.dp)
+                .clip(CircleShape)
+                .background(colors.brandCobalt),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = "Save measurement now",
+                tint = colors.dockActiveIcon,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+        Text(
+            text = label,
+            style = OpenCultTheme.typography.buttonLabel,
+            color = colors.brandCobalt,
+        )
     }
 }
 
@@ -1089,6 +1225,7 @@ private fun WeighInStageCompleteCard(
 ) {
     val colors = OpenCultTheme.colors
     val report = session.completedReport
+    val hasMeasuredBia = report?.hasMeasuredBia == true
     val metricCount = report?.metrics?.count { it.value != null } ?: 0
 
     Column(
@@ -1099,7 +1236,7 @@ private fun WeighInStageCompleteCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         OpenCultStatusChip(
-            label = "Measurement Complete",
+            label = if (hasMeasuredBia) "Measurement Complete" else "Weight Only Saved",
             containerColor = colors.bentoSageSurface,
             contentColor = colors.bentoSageMuted,
         )
@@ -1111,14 +1248,22 @@ private fun WeighInStageCompleteCard(
         session.heartRateBpm?.let { hr ->
             Text("$hr beats per minute", style = OpenCultTheme.typography.numericInline, color = colors.coralAlert)
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        @OptIn(ExperimentalLayoutApi::class)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            OpenCultStatusChip(label = "$metricCount metrics")
+            OpenCultStatusChip(
+                label = if (hasMeasuredBia) {
+                    "$metricCount metrics"
+                } else {
+                    "Weight Only ($metricCount measurements)"
+                },
+            )
             OpenCultStatusChip(
                 label = CultBleConstants.consumerModelName(
                     tier = session.detectedTier,
-                    hardwareWasProFeetOnly = session.detectedTier == ScaleTier.CULT_PRO_FEET_ONLY,
+                    hardwareWasProFeetOnly = false,
                 ),
             )
         }

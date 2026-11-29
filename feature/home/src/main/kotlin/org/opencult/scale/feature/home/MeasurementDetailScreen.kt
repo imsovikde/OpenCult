@@ -116,29 +116,32 @@ class MeasurementDetailViewModel @Inject constructor(
                 30,
                 176.0,
             ),
-            requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
+            requestedTier = ScaleTier.CULT_BF01_4E,
             weightKg = m.weightKg,
             heartRateBpm = m.heartRateBpm,
         ).metrics
 
         val resolved = catalog.map { base ->
-            val v = storedMap[base.id]
+            val v = repository.decodeHonestMetric(m, base.id)
             val prov = provMap[base.id] ?: base.provenance
-            val fmtVal = if (storedMap.containsKey(base.id)) {
-                BodyMetricsEngine.formatStoredMetricValue(base, v)
-            } else {
-                base.formattedValue
+            val resolvedValue = when {
+                v != null -> v
+                base.value == null -> null
+                else -> base.value
             }
+            val effectiveProv = if (resolvedValue == null) base.provenance else prov
+            val fmtVal = BodyMetricsEngine.formatStoredMetricValue(base, resolvedValue)
             base.copy(
-                value = if (storedMap.containsKey(base.id)) v else base.value,
+                value = resolvedValue,
                 formattedValue = fmtVal,
-                provenance = prov,
+                provenance = effectiveProv,
                 statusLabel = when {
-                    base.statusLabel.isNotBlank() && v != null && prov == base.provenance -> base.statusLabel
-                    prov == MetricProvenance.DIRECT_HARDWARE -> "Measured"
-                    prov == MetricProvenance.DERIVED_8E_BIA -> "Body Scan"
-                    prov == MetricProvenance.DERIVED_4E_BIA -> "Body Scan"
-                    prov == MetricProvenance.ANTHROPOMETRIC_ESTIMATE -> "Estimated"
+                    resolvedValue == null -> "Electrodes Not Touched"
+                    base.statusLabel.isNotBlank() && effectiveProv == base.provenance -> base.statusLabel
+                    effectiveProv == MetricProvenance.DIRECT_HARDWARE -> "Measured"
+                    effectiveProv == MetricProvenance.DERIVED_8E_BIA -> "Body Scan"
+                    effectiveProv == MetricProvenance.DERIVED_4E_BIA -> "Body Scan"
+                    effectiveProv == MetricProvenance.ANTHROPOMETRIC_ESTIMATE -> "Estimated"
                     else -> "Measured"
                 },
             )
@@ -162,7 +165,7 @@ class MeasurementDetailViewModel @Inject constructor(
     ): ImmutableList<MetricTrendPoint> {
         val dayFmt = DateTimeFormatter.ofPattern("d/M")
         return history.mapNotNull { row ->
-            val v = if (metric.id == "weight_kg") row.weightKg else repository.decodeMetricsJson(row.metricsJson)[metric.id]
+            val v = repository.decodeHonestMetric(row, metric.id)
             v ?: return@mapNotNull null
             val lbl = Instant.ofEpochMilli(row.measuredAtMs).atZone(ZoneId.systemDefault()).format(dayFmt)
             MetricTrendPoint(
@@ -322,6 +325,12 @@ fun MeasurementDetailScreen(
             return@Column
         }
 
+        val allItems = remember(detail.metricsByCategory, capabilityMode) {
+            detail.metricsByCategory.values.flatten().filterForCapability(capabilityMode)
+        }
+        val hasMeasuredBia = remember(detail.metricsByCategory) {
+            detail.metricsByCategory.values.flatten().any { it.id == "body_fat_pct" && it.value != null }
+        }
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth(), containerColor = colors.elevatedSurface) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -348,12 +357,9 @@ fun MeasurementDetailScreen(
             }
             val sourceTitle = when (m.source) {
                 ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
-                ScaleTier.CULT_BF01_4E.sourceWireName -> if (capabilityMode == ScaleCapabilityMode.PRO && m.impedance50KhzOhm == null) {
-                    "Cult Smart Scale Pro (Foot Sensors)"
-                } else {
-                    "Cult Smart Scale"
-                }
+                ScaleTier.CULT_BF01_4E.sourceWireName -> "Cult Smart Scale"
                 "health_connect_import" -> "Google Health Connect"
+                "samsung_health_import" -> "Samsung Health"
                 else -> "OpenCult Reading"
             }
             val timeFormatted = remember(m.measuredAtMs) {
@@ -362,14 +368,27 @@ fun MeasurementDetailScreen(
                     .format(DateTimeFormatter.ofPattern("MMMM d, yyyy 'at' HH:mm", Locale.US))
             }
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = "$sourceTitle  |  $timeFormatted",
-                style = OpenCultTheme.typography.body,
-                color = colors.textSecondary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "$sourceTitle  |  $timeFormatted",
+                    style = OpenCultTheme.typography.body,
+                    color = colors.textSecondary,
+                    modifier = Modifier.weight(1f),
+                )
+                if (!hasMeasuredBia) {
+                    OpenCultStatusChip(
+                        label = "Weight Only",
+                        containerColor = colors.subtlePillSurface,
+                        contentColor = colors.textSecondary,
+                    )
+                }
+            }
         }
 
-        val allItems = detail.metricsByCategory.values.flatten().filterForCapability(capabilityMode)
         val activeCount = allItems.count { it.value != null }
         if (allItems.isNotEmpty()) {
             OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
@@ -384,9 +403,17 @@ fun MeasurementDetailScreen(
                         color = colors.textPrimary,
                     )
                     OpenCultStatusChip(
-                        label = "$activeCount parameters",
+                        label = if (hasMeasuredBia) "$activeCount parameters" else "Weight Only ($activeCount measurements)",
                         containerColor = if (activeCount == allItems.size) colors.bentoSageSurface else colors.cobaltSubtle,
                         contentColor = if (activeCount == allItems.size) colors.bentoSageMuted else colors.brandCobalt,
+                    )
+                }
+                if (!hasMeasuredBia) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Body composition was not measured on this weigh-in because the foot electrodes were not touched.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
                     )
                 }
                 Spacer(Modifier.height(8.dp))

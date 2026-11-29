@@ -289,4 +289,78 @@ class HomeScreenTest {
             .performScrollTo()
             .assertIsDisplayed()
     }
+
+    @Test
+    fun weight_only_measurement_displays_honest_weight_only_labels_and_zero_fake_body_fat() {
+        val today = LocalDate.now()
+        val profile = HouseholdProfileEntity(
+            id = "p1",
+            accountId = "acc",
+            displayName = "Souvik",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1995-05-14",
+            heightCm = 176.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+        val weightOnlyReport = BodyMetricsEngine.calculate(
+            anthropometry = UserAnthropometry(BiologicalSex.MALE, 31, 176.0),
+            requestedTier = ScaleTier.CULT_BF01_4E,
+            weightKg = 18.70,
+            singleFreq50KhzOhm = null,
+        )
+        val meas = MeasurementEntity(
+            id = "m-wo",
+            accountId = "acc",
+            profileId = profile.id,
+            scaleDeviceId = null,
+            measuredAtMs = 1_764_150_000_000L,
+            localDate = today.toString(),
+            source = ScaleTier.CULT_BF01_4E.sourceWireName,
+            assignmentState = "confirmed",
+            weightKg = 18.70,
+            heartRateBpm = null,
+            impedance50KhzOhm = null,
+            metricsJson = "{}",
+            provenanceJson = "{}",
+            mutationId = "mut",
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                HomeScreenContent(
+                    state = HomeDashboardUiState(
+                        profiles = listOf(profile),
+                        activeProfile = profile,
+                        selectedDate = today,
+                        measurements = listOf(meas),
+                        latestReport = weightOnlyReport,
+                        dailyHealthContext = DailyHealthContext(today, 4500L, 420L, 1900),
+                        hcGrantedCount = 16,
+                    ),
+                    decodeMetric = { _, _ -> null },
+                    onSelectDate = {},
+                    onSelectProfile = {},
+                    onToggleMemberLock = {},
+                    onReassignPending = { _, _ -> },
+                    onOpenWeighIn = {},
+                    onOpenMeasurementDetail = {},
+                    onOpenProfiles = {},
+                    capabilityMode = ScaleCapabilityMode.STANDARD,
+                )
+            }
+        }
+
+        composeRule.onAllNodesWithText("Weight Only")[0].performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Weight Only reading. Step barefoot onto all four metal pads for Body Fat, Muscle, Hydration, and Burn.")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("Pending").assertDoesNotExist()
+    }
 }

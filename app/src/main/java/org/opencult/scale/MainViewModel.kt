@@ -37,6 +37,7 @@ import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.healthconnect.HealthConnectPermissionSummary
 import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
 import org.opencult.scale.core.samsunghealth.RecoverySignalMerger
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
@@ -83,6 +84,15 @@ class MainViewModel @Inject constructor(
     private val _hcGrantedCount = MutableStateFlow(0)
     val hcGrantedCount: StateFlow<Int> = _hcGrantedCount.asStateFlow()
 
+    private val _hcPermissionSummary = MutableStateFlow(
+        HealthConnectPermissionSummary(
+            grantedCount = 0,
+            totalRequested = HealthConnectGateway.ALL_PERMISSIONS.size,
+            missingPermissions = HealthConnectGateway.ALL_PERMISSIONS,
+        ),
+    )
+    val hcPermissionSummary: StateFlow<HealthConnectPermissionSummary> = _hcPermissionSummary.asStateFlow()
+
     private val _hcAvailability = MutableStateFlow(healthConnectGateway.availability())
     val hcAvailability: StateFlow<HealthConnectAvailability> = _hcAvailability.asStateFlow()
 
@@ -116,8 +126,7 @@ class MainViewModel @Inject constructor(
         activeMemberSession.preferredScaleModel,
     ) { devices, measurements, preferredModel ->
         val hasProHistory = measurements.any { row ->
-            row.source == ScaleTier.CULT_PRO_8E.sourceWireName ||
-                row.source == ScaleTier.CULT_PRO_FEET_ONLY.sourceWireName
+            row.source == ScaleTier.CULT_PRO_8E.sourceWireName
         }
         resolveScaleCapabilityMode(
             pairedModelTiers = devices.map { it.modelTier },
@@ -133,6 +142,7 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
 
         viewModelScope.launch {
+            repository.repairMisclassifiedBf01Devices(syncEngine.currentAccountIdOrGuest())
             validateOrRepairActiveMember()
         }
 
@@ -180,20 +190,22 @@ class MainViewModel @Inject constructor(
                     autoOpenedCurrentSession = false
                 }
                 if (_isOnboarded.value && appForegroundFlow.value && isRealScaleSession) {
+                    val coolingDown = bleController.isMacInPostCommitCooldown(snap.deviceMac)
                     val wakeupPhase = snap.phase in setOf(
-                        WeighInPhase.CONNECTING,
                         WeighInPhase.STEP_ON,
                         WeighInPhase.WEIGHING_SETTLING,
+                        WeighInPhase.MEASURING_BODY_COMPOSITION,
                         WeighInPhase.HOLD_HANDLES_BIA,
-                        WeighInPhase.FEET_ONLY_LOCKED,
+                        WeighInPhase.MEASURING_HEART_RATE,
+                        WeighInPhase.WEIGHT_ONLY_LOCKED,
                     )
-                    if (wakeupPhase && !autoOpenedCurrentSession) {
+                    if (wakeupPhase && !coolingDown && !autoOpenedCurrentSession) {
                         autoOpenedCurrentSession = true
                         _autoOpenWeighInRequests.tryEmit(Unit)
                     }
                     val report = snap.completedReport
                     if (snap.phase == WeighInPhase.LOCKED_COMPLETE && report != null) {
-                        val sessionKey = "${snap.deviceMac}|${report.weightKg}|${snap.capturedFrames.size}"
+                        val sessionKey = snap.sessionId
                         if (lastAutoCommittedKey != sessionKey) {
                             lastAutoCommittedKey = sessionKey
                             val committed = commitCoordinator.commitWeighIn(
@@ -286,9 +298,17 @@ class MainViewModel @Inject constructor(
         val avail = healthConnectGateway.availability()
         _hcAvailability.value = avail
         viewModelScope.launch {
-            _hcGrantedCount.value = runCatching {
-                healthConnectGateway.getGrantedPermissions().size
-            }.getOrDefault(0)
+            val summary = runCatching {
+                healthConnectGateway.getPermissionSummary(
+                    includeRestingHr = activeMemberSession.restingHrOptInEnabled.value,
+                    includeBackgroundRead = activeMemberSession.backgroundHcReadEnabled.value,
+                )
+            }.getOrElse {
+                val req = requestedHcPermissions()
+                HealthConnectPermissionSummary(0, req.size, req)
+            }
+            _hcPermissionSummary.value = summary
+            _hcGrantedCount.value = summary.grantedCount
             val primaryName = repository.getActiveProfiles()
                 .firstOrNull { it.isPrimaryHcUser }
                 ?.displayName

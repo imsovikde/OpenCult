@@ -34,6 +34,7 @@ import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectAvailability
+import org.opencult.scale.core.healthconnect.HealthConnectPermissionSummary
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
 import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
@@ -66,6 +67,7 @@ fun OpenCultRootUi(
     themeMode: OpenCultThemeMode,
     bleGranted: Boolean,
     hcGrantedCount: Int,
+    hcPermissionSummary: HealthConnectPermissionSummary? = null,
     rationaleBanner: String? = null,
     appVersionLabel: String = "Version 0.6.0",
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
@@ -90,6 +92,7 @@ fun OpenCultRootUi(
     onOpenHealthConnectSettings: () -> Unit = {},
     onRequestSamsungHealthPermissions: () -> Unit = {},
     onResolveSamsungHealthError: (Int) -> Unit = {},
+    onRefreshRuntimePermissions: () -> Unit = {},
     onPrimaryOwnershipChanged: () -> Unit = {},
     autoOpenWeighInSeq: Int = 0,
     onCloseWeighInSession: () -> Unit = {},
@@ -166,6 +169,7 @@ fun OpenCultRootUi(
                     bleGranted = bleGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
+                    hcPermissionSummary = hcPermissionSummary,
                     hcAvailability = hcAvailability,
                     shSnapshot = shSnapshot,
                     onRequestBlePermissions = onRequestBlePermissions,
@@ -278,10 +282,12 @@ fun OpenCultRootUi(
                                         capabilityMode = capabilityMode,
                                         shSnapshot = shSnapshot,
                                         hcGrantedCountExternal = hcGrantedCount,
+                                        hcPermissionSummary = hcPermissionSummary,
                                         onRequestHealthConnectPermissions = onRequestHealthConnectPermissions,
                                         onOpenHealthConnectSettings = onOpenHealthConnectSettings,
                                         onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
                                         onResolveSamsungHealthError = onResolveSamsungHealthError,
+                                        onRefreshRuntimePermissions = onRefreshRuntimePermissions,
                                         onPrimaryOwnershipChanged = onPrimaryOwnershipChanged,
                                         appVersionLabel = appVersionLabel,
                                     )

@@ -2,6 +2,7 @@ package org.opencult.scale.feature.profiles
 
 import android.content.Context
 import android.content.Intent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -75,6 +76,7 @@ import org.opencult.scale.core.designsystem.components.dockScrollClearance
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
 import org.opencult.scale.core.designsystem.theme.OpenCultThemeMode
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.healthconnect.HealthConnectPermissionSummary
 import org.opencult.scale.core.samsunghealth.ExternalHealthIsolationAuditor
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilityCoordinator
 import org.opencult.scale.core.samsunghealth.SamsungHealthCapabilitySnapshot
@@ -128,6 +130,8 @@ data class ProfilesUiState(
     val primaryProfile: HouseholdProfileEntity? = null,
     val memberLockEnabled: Boolean = false,
     val soundFeedbackEnabled: Boolean = true,
+    val restingHrOptInEnabled: Boolean = false,
+    val backgroundHcReadEnabled: Boolean = false,
     val devices: List<ScaleDeviceEntity> = emptyList(),
     val shSyncedCount: Int = 0,
     val shConsentState: SamsungHealthConsentState = SamsungHealthConsentState.UNAVAILABLE,
@@ -164,6 +168,10 @@ class ProfilesViewModel @Inject constructor(
         st.copy(shConsentState = consent)
     }.combine(repository.observeSamsungHealthLedger(40)) { st, shRows ->
         st.copy(shSyncedCount = shRows.count { it.syncStatus == "synced" })
+    }.combine(activeMemberSession.restingHrOptInEnabled) { st, restingOptIn ->
+        st.copy(restingHrOptInEnabled = restingOptIn)
+    }.combine(activeMemberSession.backgroundHcReadEnabled) { st, backgroundOptIn ->
+        st.copy(backgroundHcReadEnabled = backgroundOptIn)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), ProfilesUiState())
 
     fun selectActiveMember(id: String) {
@@ -181,6 +189,28 @@ class ProfilesViewModel @Inject constructor(
             soundEngine.play(OpenCultSoundCue.SCALE_CONNECTED)
         }
     }
+
+    fun setRestingHrOptInEnabled(enabled: Boolean) {
+        activeMemberSession.setRestingHrOptInEnabled(enabled)
+    }
+
+    fun setBackgroundHcReadEnabled(enabled: Boolean) {
+        activeMemberSession.setBackgroundHcReadEnabled(enabled)
+    }
+
+    suspend fun getHcPermissionSummary(): HealthConnectPermissionSummary =
+        runCatching {
+            healthConnectGateway.getPermissionSummary(
+                includeRestingHr = activeMemberSession.restingHrOptInEnabled.value,
+                includeBackgroundRead = activeMemberSession.backgroundHcReadEnabled.value,
+            )
+        }.getOrElse {
+            val req = healthConnectGateway.supportedRequestedPermissions(
+                includeRestingHr = activeMemberSession.restingHrOptInEnabled.value,
+                includeBackgroundRead = activeMemberSession.backgroundHcReadEnabled.value,
+            )
+            HealthConnectPermissionSummary(0, req.size, req)
+        }
 
     suspend fun getHcGrantedCount(): Int =
         runCatching { healthConnectGateway.getGrantedPermissions().size }.getOrDefault(0)
@@ -334,10 +364,12 @@ fun ProfilesScreen(
     capabilityMode: ScaleCapabilityMode = ScaleCapabilityMode.PRO,
     shSnapshot: SamsungHealthCapabilitySnapshot = defaultProfilesShSnapshot(),
     hcGrantedCountExternal: Int? = null,
+    hcPermissionSummary: HealthConnectPermissionSummary? = null,
     onRequestHealthConnectPermissions: () -> Unit = {},
     onOpenHealthConnectSettings: () -> Unit = {},
     onRequestSamsungHealthPermissions: () -> Unit = {},
     onResolveSamsungHealthError: (Int) -> Unit = {},
+    onRefreshRuntimePermissions: () -> Unit = {},
     onPrimaryOwnershipChanged: () -> Unit = {},
     viewModel: ProfilesViewModel = hiltViewModel(),
 ) {
@@ -349,6 +381,7 @@ fun ProfilesScreen(
 
     var showAddSheet by remember { mutableStateOf(false) }
     var showScaleActionSheet by remember { mutableStateOf(false) }
+    var showPartnerSetupDetails by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newHeight by remember { mutableStateOf("170") }
     var newSex by remember { mutableStateOf(BiologicalSex.FEMALE) }
@@ -356,9 +389,12 @@ fun ProfilesScreen(
     var newPrimaryHc by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var hcCount by remember { mutableIntStateOf(0) }
+    var localHcSummary by remember { mutableStateOf<HealthConnectPermissionSummary?>(null) }
 
-    LaunchedEffect(Unit) {
-        hcCount = viewModel.getHcGrantedCount()
+    LaunchedEffect(state.restingHrOptInEnabled, state.backgroundHcReadEnabled) {
+        val summary = viewModel.getHcPermissionSummary()
+        localHcSummary = summary
+        hcCount = summary.grantedCount
     }
 
     Column(
@@ -574,16 +610,24 @@ fun ProfilesScreen(
             )
         }
 
-        val activeHcCount = hcGrantedCountExternal ?: hcCount
+        val effectiveHcSummary = hcPermissionSummary ?: localHcSummary
+        val activeHcCount = effectiveHcSummary?.grantedCount ?: hcGrantedCountExternal ?: hcCount
+        val totalHcRequested = effectiveHcSummary?.totalRequested ?: HealthConnectGateway.ALL_PERMISSIONS.size
+        val hasPartialHc = activeHcCount > 0 && (
+            effectiveHcSummary?.missingPermissions?.isNotEmpty() == true ||
+                (effectiveHcSummary == null && activeHcCount < totalHcRequested)
+            )
         val primaryName = state.primaryProfile?.displayName
         val shEffectiveConsent = if (state.shConsentState != SamsungHealthConsentState.UNAVAILABLE) {
             state.shConsentState
         } else {
             shSnapshot.consentState
         }
-        val shConnected = shEffectiveConsent == SamsungHealthConsentState.CONNECTED ||
-            shEffectiveConsent == SamsungHealthConsentState.PARTIAL_GRANT ||
-            shEffectiveConsent == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+        val shConnected = shSnapshot.sdkBundled && (
+            shEffectiveConsent == SamsungHealthConsentState.CONNECTED ||
+                shEffectiveConsent == SamsungHealthConsentState.PARTIAL_GRANT ||
+                shEffectiveConsent == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+            )
 
         OpenCultSectionHeader(
             title = "Connected Health Apps",
@@ -606,25 +650,94 @@ fun ProfilesScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Google Health Connect", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
                     Text(
-                        text = if (activeHcCount > 0) "Automatic two-way sync ($activeHcCount active)" else "Grant access to sync weight, body composition, sleep, and heart rate",
+                        text = when {
+                            hasPartialHc -> "${totalHcRequested - activeHcCount} Health Connect permissions are still needed for full sync."
+                            activeHcCount > 0 -> "Automatic two-way sync ($activeHcCount active)"
+                            else -> "Grant access to sync weight, body composition, sleep, and heart rate"
+                        },
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
                 }
                 OpenCultStatusChip(
-                    label = if (activeHcCount > 0) "Connected" else "Off",
-                    containerColor = if (activeHcCount > 0) colors.bentoSageSurface else colors.bentoPeachSurface,
-                    contentColor = if (activeHcCount > 0) colors.bentoSageMuted else colors.bentoPeachFlame,
+                    label = when {
+                        hasPartialHc -> "Partial Access ($activeHcCount of $totalHcRequested active)"
+                        activeHcCount > 0 -> "Connected"
+                        else -> "Off"
+                    },
+                    containerColor = when {
+                        hasPartialHc -> colors.cobaltSubtle
+                        activeHcCount > 0 -> colors.bentoSageSurface
+                        else -> colors.bentoPeachSurface
+                    },
+                    contentColor = when {
+                        hasPartialHc -> colors.brandCobalt
+                        activeHcCount > 0 -> colors.bentoSageMuted
+                        else -> colors.bentoPeachFlame
+                    },
                 )
             }
             Spacer(Modifier.height(8.dp))
             OpenCultSecondaryButton(
-                text = if (activeHcCount > 0) "Manage Health Connect" else "Connect Health Connect",
+                text = when {
+                    hasPartialHc -> "Grant All Health Connect Access"
+                    activeHcCount > 0 -> "Manage Health Connect"
+                    else -> "Connect Health Connect"
+                },
                 onClick = {
-                    if (activeHcCount > 0) onOpenHealthConnectSettings() else onRequestHealthConnectPermissions()
+                    if (activeHcCount == 0 || hasPartialHc) {
+                        onRequestHealthConnectPermissions()
+                    } else {
+                        onOpenHealthConnectSettings()
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Resting Heart Rate Read", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                    Text(
+                        text = "Include wearable resting heart rate from Health Connect in your daily readiness score.",
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
+                    )
+                }
+                Switch(
+                    checked = state.restingHrOptInEnabled,
+                    onCheckedChange = {
+                        viewModel.setRestingHrOptInEnabled(it)
+                        onRefreshRuntimePermissions()
+                    },
+                )
+            }
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Background Health Sync", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                    Text(
+                        text = "Allow OpenCult to read updated Health Connect sleep and workout totals in the background.",
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
+                    )
+                }
+                Switch(
+                    checked = state.backgroundHcReadEnabled,
+                    onCheckedChange = {
+                        viewModel.setBackgroundHcReadEnabled(it)
+                        onRefreshRuntimePermissions()
+                    },
+                )
+            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -637,20 +750,23 @@ fun ProfilesScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text("Samsung Health", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
                     Text(
-                        text = shSnapshot.lastErrorMessage
-                            ?: "Writes body composition and standing heart rate and merges daily recovery signals for $activeScaleTitle.",
+                        text = when {
+                            !shSnapshot.sdkBundled -> "This build syncs body composition and standing heart rate via Google Health Connect because the direct Samsung partner library is not bundled."
+                            shSnapshot.lastErrorMessage != null -> shSnapshot.lastErrorMessage!!
+                            else -> "Writes body composition and standing heart rate and merges daily recovery signals for $activeScaleTitle."
+                        },
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
                 }
                 OpenCultStatusChip(
                     label = when {
+                        !shSnapshot.sdkBundled -> "Direct SDK Not Included (Health Connect Sync Active)"
                         shSnapshot.platformStatus != SamsungHealthPlatformStatus.AVAILABLE -> shSnapshot.platformStatus.label
-                        !shSnapshot.sdkBundled -> "Library Off"
                         else -> shEffectiveConsent.label
                     },
-                    containerColor = if (shConnected) colors.bentoSageSurface else colors.cobaltSubtle,
-                    contentColor = if (shConnected) colors.bentoSageMuted else colors.brandCobalt,
+                    containerColor = if (shConnected || !shSnapshot.sdkBundled) colors.bentoSageSurface else colors.cobaltSubtle,
+                    contentColor = if (shConnected || !shSnapshot.sdkBundled) colors.bentoSageMuted else colors.brandCobalt,
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -667,15 +783,22 @@ fun ProfilesScreen(
             ) {
                 OpenCultSecondaryButton(
                     text = when {
+                        !shSnapshot.sdkBundled -> "Sync via Health Connect"
                         shResolvableCode != null -> "Resolve Setup"
                         shConnected -> "Manage Access"
                         else -> "Connect Samsung Health"
                     },
                     onClick = {
-                        if (shResolvableCode != null) {
-                            onResolveSamsungHealthError(shResolvableCode)
-                        } else {
-                            onRequestSamsungHealthPermissions()
+                        when {
+                            !shSnapshot.sdkBundled -> {
+                                if (activeHcCount == 0 || hasPartialHc) {
+                                    onRequestHealthConnectPermissions()
+                                } else {
+                                    onOpenHealthConnectSettings()
+                                }
+                            }
+                            shResolvableCode != null -> onResolveSamsungHealthError(shResolvableCode)
+                            else -> onRequestSamsungHealthPermissions()
                         }
                     },
                     modifier = Modifier.weight(1f),
@@ -690,6 +813,26 @@ fun ProfilesScreen(
                     },
                     modifier = Modifier.weight(1f),
                 )
+            }
+            if (!shSnapshot.sdkBundled || shEffectiveConsent == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED) {
+                Spacer(Modifier.height(8.dp))
+                OpenCultSecondaryButton(
+                    text = if (showPartnerSetupDetails) "Hide Partner Setup Details" else "Partner Setup Details",
+                    onClick = { showPartnerSetupDetails = !showPartnerSetupDetails },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                AnimatedVisibility(visible = showPartnerSetupDetails) {
+                    Text(
+                        text = if (!shSnapshot.sdkBundled) {
+                            "Direct Samsung Health connection requires an approved Samsung partner library file included at build time. OpenCult connects Samsung Health automatically through Google Health Connect when Health Connect permissions are granted."
+                        } else {
+                            "Reading from Samsung Health works now. Writing directly into Samsung Health requires partner app approval for this app signature, while Google Health Connect continues syncing your scale records."
+                        },
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textSecondary,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
 
             Spacer(Modifier.height(10.dp))
