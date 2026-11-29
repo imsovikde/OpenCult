@@ -17,6 +17,7 @@ import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.database.entity.RawBlePacketEntity
+import org.opencult.scale.core.database.entity.SamsungHealthSyncLedgerEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.database.entity.SyncOutboxEntity
 import java.time.Instant
@@ -71,9 +72,21 @@ class OpenCultRepository @Inject constructor(
     fun observeHealthConnectLedger(limit: Int = 50): Flow<List<HealthConnectSyncLedgerEntity>> =
         db.healthConnectLedgerDao().observeRecent(limit)
 
+    fun observeSamsungHealthLedger(limit: Int = 50): Flow<List<SamsungHealthSyncLedgerEntity>> =
+        db.samsungHealthLedgerDao().observeRecent(limit)
+
     suspend fun getProfileCount(): Int = db.householdProfileDao().countActiveProfiles()
 
+    suspend fun getActiveProfiles(): List<HouseholdProfileEntity> =
+        db.householdProfileDao().getActiveProfiles()
+
     suspend fun getProfile(id: String): HouseholdProfileEntity? = db.householdProfileDao().getById(id)
+
+    suspend fun getPrimaryProfile(accountId: String? = null): HouseholdProfileEntity? {
+        val primaries = db.householdProfileDao().getActiveProfiles()
+            .filter { it.isPrimaryHcUser && (accountId == null || it.accountId == accountId) }
+        return if (primaries.size == 1) primaries.first() else null
+    }
 
     suspend fun getMeasurement(id: String): MeasurementEntity? = db.measurementDao().getById(id)
 
@@ -95,39 +108,79 @@ class OpenCultRepository @Inject constructor(
                     "Household profile cap (${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES}) reached."
                 }
             }
+            if (profile.isPrimaryHcUser && profile.deletedAtMs == null) {
+                val clearedSiblings = db.householdProfileDao()
+                    .getOtherPrimaryProfiles(profile.accountId, profile.id)
+                if (clearedSiblings.isNotEmpty()) {
+                    db.householdProfileDao().clearOtherPrimaryFlags(
+                        accountId = profile.accountId,
+                        keepProfileId = profile.id,
+                        nowMs = profile.updatedAtMs,
+                    )
+                    db.syncOutboxDao().enqueueAll(
+                        clearedSiblings.map { sibling ->
+                            PrimaryOwnershipPolicy.profileOutboxItem(
+                                sibling.copy(isPrimaryHcUser = false, updatedAtMs = profile.updatedAtMs),
+                                nowMs = profile.updatedAtMs,
+                            )
+                        },
+                    )
+                }
+            }
             db.householdProfileDao().upsert(profile)
-            val mutationId = UUID.randomUUID().toString()
-            db.syncOutboxDao().enqueue(
-                SyncOutboxEntity(
-                    id = UUID.randomUUID().toString(),
-                    entityType = "profile",
-                    entityId = profile.id,
-                    operation = "UPSERT",
-                    payloadJson = json.encodeToString(
-                        mapOf(
-                            "id" to profile.id,
-                            "account_id" to profile.accountId,
-                            "display_name" to profile.displayName,
-                            "avatar_color" to profile.avatarColor,
-                            "biological_sex" to profile.biologicalSex,
-                            "birth_date" to profile.birthDate,
-                            "height_cm" to profile.heightCm.toString(),
-                            "activity_level" to profile.activityLevel,
-                            "athlete_mode" to profile.athleteMode.toString(),
-                            "auto_match_window_kg" to profile.autoMatchWindowKg.toString(),
-                            "target_weight_kg" to (profile.targetWeightKg?.toString() ?: ""),
-                            "target_body_fat_pct" to (profile.targetBodyFatPct?.toString() ?: ""),
-                            "is_primary_hc_user" to profile.isPrimaryHcUser.toString(),
-                            "sort_order" to profile.sortOrder.toString(),
-                        ),
-                    ),
-                    mutationId = mutationId,
-                    createdAtMs = profile.updatedAtMs,
-                    nextAttemptAtMs = profile.updatedAtMs,
-                ),
-            )
+            db.syncOutboxDao().enqueue(PrimaryOwnershipPolicy.profileOutboxItem(profile))
         }
     }
+
+    suspend fun setPrimaryHealthProfile(accountId: String, profileId: String) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val target = db.householdProfileDao().getById(profileId)
+                ?: throw IllegalArgumentException("Profile $profileId not found.")
+            require(target.accountId == accountId && target.deletedAtMs == null) {
+                "Profile $profileId is not active under account $accountId."
+            }
+            val siblings = db.householdProfileDao().getActiveProfiles()
+                .filter { it.accountId == accountId }
+            db.householdProfileDao().setSinglePrimaryProfile(accountId, profileId, now)
+            val changedOutbox = siblings
+                .filter { (it.id == profileId) != it.isPrimaryHcUser || it.id == profileId }
+                .map { member ->
+                    PrimaryOwnershipPolicy.profileOutboxItem(
+                        member.copy(isPrimaryHcUser = member.id == profileId, updatedAtMs = now),
+                        nowMs = now,
+                    )
+                }
+            if (changedOutbox.isNotEmpty()) {
+                db.syncOutboxDao().enqueueAll(changedOutbox)
+            }
+        }
+    }
+
+    suspend fun clearAllPrimaryHealthProfiles(accountId: String) {
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            val previousPrimaries = db.householdProfileDao().getPrimaryProfiles(accountId)
+            db.householdProfileDao().clearAllPrimaryFlags(accountId, now)
+            if (previousPrimaries.isNotEmpty()) {
+                db.syncOutboxDao().enqueueAll(
+                    previousPrimaries.map { member ->
+                        PrimaryOwnershipPolicy.profileOutboxItem(
+                            member.copy(isPrimaryHcUser = false, updatedAtMs = now),
+                            nowMs = now,
+                        )
+                    },
+                )
+            }
+        }
+    }
+
+    suspend fun normalizePrimaryOwnership(accountId: String? = null): HouseholdProfileEntity? =
+        PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(
+            db = db,
+            accountId = accountId,
+            enqueueOutbox = true,
+        )
 
     suspend fun ensureDefaultProfileIfEmpty(accountId: String): HouseholdProfileEntity {
         val existing = db.householdProfileDao().getActiveProfiles()
@@ -146,7 +199,7 @@ class OpenCultRepository @Inject constructor(
             autoMatchWindowKg = 2.50,
             targetWeightKg = 72.0,
             targetBodyFatPct = 15.0,
-            isPrimaryHcUser = true,
+            isPrimaryHcUser = false,
             sortOrder = 0,
             createdAtMs = now,
             updatedAtMs = now,
@@ -281,6 +334,40 @@ class OpenCultRepository @Inject constructor(
         externalRecordId: String,
         weightKg: Double,
         measuredAtMs: Long,
+    ): MeasurementEntity = upsertExternalImportedWeight(
+        accountId = accountId,
+        targetProfile = targetProfile,
+        externalRecordId = externalRecordId,
+        weightKg = weightKg,
+        measuredAtMs = measuredAtMs,
+        source = "health_connect_import",
+        notePrefix = "Health Connect external import",
+    )
+
+    suspend fun upsertExternalSamsungHealthWeight(
+        accountId: String,
+        targetProfile: HouseholdProfileEntity,
+        externalRecordId: String,
+        weightKg: Double,
+        measuredAtMs: Long,
+    ): MeasurementEntity = upsertExternalImportedWeight(
+        accountId = accountId,
+        targetProfile = targetProfile,
+        externalRecordId = externalRecordId,
+        weightKg = weightKg,
+        measuredAtMs = measuredAtMs,
+        source = "samsung_health_import",
+        notePrefix = "Samsung Health external import",
+    )
+
+    private suspend fun upsertExternalImportedWeight(
+        accountId: String,
+        targetProfile: HouseholdProfileEntity,
+        externalRecordId: String,
+        weightKg: Double,
+        measuredAtMs: Long,
+        source: String,
+        notePrefix: String,
     ): MeasurementEntity {
         val deterministicId = externalImportUuid(externalRecordId)
         val now = System.currentTimeMillis()
@@ -306,7 +393,7 @@ class OpenCultRepository @Inject constructor(
             scaleDeviceId = null,
             measuredAtMs = measuredAtMs,
             localDate = localDate,
-            source = "health_connect_import",
+            source = source,
             assignmentState = "confirmed",
             weightKg = report.weightKg,
             heartRateBpm = null,
@@ -314,7 +401,7 @@ class OpenCultRepository @Inject constructor(
             impedanceHighOhm = null,
             metricsJson = json.encodeToString(metricsMap),
             provenanceJson = json.encodeToString(provenanceMap),
-            notes = "Health Connect external import ($externalRecordId)",
+            notes = "$notePrefix ($externalRecordId)",
             mutationId = mut,
             createdAtMs = existing?.createdAtMs ?: now,
             updatedAtMs = now,

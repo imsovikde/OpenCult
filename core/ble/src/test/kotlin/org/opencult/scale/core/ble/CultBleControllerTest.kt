@@ -190,7 +190,7 @@ class CultBleControllerTest {
         assertThat(doneSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(doneSnap.completedReport?.weightKg).isWithin(0.01).of(74.80)
         assertThat(doneSnap.completedReport?.heartRateBpm).isEqualTo(68)
-        assertThat(doneSnap.completedReport?.metrics).hasSize(61)
+        assertThat(doneSnap.completedReport?.metrics).hasSize(75)
     }
 
     @Test

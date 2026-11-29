@@ -29,7 +29,7 @@ class BodyMetricsEngineTest {
     )
 
     @Test
-    fun emits_all_61_prd_metrics_aligned_with_catalog_and_mass_conservation() {
+    fun emits_all_75_prd_metrics_aligned_with_catalog_and_mass_conservation() {
         val report = BodyMetricsEngine.calculate(
             anthropometry = defaultUser,
             requestedTier = ScaleTier.CULT_PRO_8E,
@@ -40,9 +40,9 @@ class BodyMetricsEngineTest {
 
         assertThat(report.effectiveTier).isEqualTo(ScaleTier.CULT_PRO_8E)
         assertThat(report.plausibility.passed).isTrue()
-        assertThat(report.metrics).hasSize(61)
-        assertThat(report.metrics.map { it.prdCode }.distinct()).hasSize(61)
-        assertThat(report.metrics.map { it.id }.distinct()).hasSize(61)
+        assertThat(report.metrics).hasSize(75)
+        assertThat(report.metrics.map { it.prdCode }.distinct()).hasSize(75)
+        assertThat(report.metrics.map { it.id }.distinct()).hasSize(75)
         assertThat(report.metrics.first().prdCode).isEqualTo("M-01")
         assertThat(report.metrics.first { it.prdCode == "M-03" }.id).isEqualTo("who_bmi_category")
         assertThat(report.metrics.first { it.prdCode == "M-03" }.formattedValue).isEqualTo("Normal")
@@ -52,8 +52,12 @@ class BodyMetricsEngineTest {
         assertThat(report.metrics.first { it.prdCode == "M-41" }.formattedValue).doesNotContain(".")
         assertThat(report.metrics[55].prdCode).isEqualTo("M-56")
         assertThat(report.metrics[55].id).isEqualTo("bilateral_muscle_symmetry_idx")
-        assertThat(report.metrics.last().prdCode).isEqualTo("M-61")
-        assertThat(report.metrics.last().id).isEqualTo("fat_grade")
+        assertThat(report.metrics.first { it.prdCode == "M-62" }.id).isEqualTo("health_evaluation_grade")
+        assertThat(report.metrics.first { it.prdCode == "M-63" }.id).isEqualTo("dci_kcal")
+        assertThat(report.metrics.first { it.prdCode == "M-64" }.id).isEqualTo("standard_weight_kg")
+        assertThat(report.metrics.first { it.prdCode == "M-65" }.id).isEqualTo("waist_hip_ratio")
+        assertThat(report.metrics.last().prdCode).isEqualTo("M-75")
+        assertThat(report.metrics.last().id).isEqualTo("trunk_muscle_pct")
         assertThat(report.physiqueType).isNotEmpty()
         assertThat(report.fatGrade).isIn(listOf("Lean", "Healthy", "Overfat", "Obese"))
         assertThat(report.metrics.none { it.id == "whr_estimate" }).isTrue()

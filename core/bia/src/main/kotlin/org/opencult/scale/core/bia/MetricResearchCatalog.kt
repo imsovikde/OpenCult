@@ -138,7 +138,7 @@ object MetricResearchCatalog {
         val smmHighPct = if (isMale) 48.0 else 42.0
 
         return when (metricId) {
-            "weight_kg", "ideal_weight_kg", "weight_delta_to_target_kg", "weight_control_kg", "obesity_degree_pct" -> {
+            "weight_kg", "ideal_weight_kg", "standard_weight_kg", "weight_delta_to_target_kg", "weight_control_kg", "obesity_degree_pct" -> {
                 val (lowB, highB, minB, maxB) = when (metricId) {
                     "weight_delta_to_target_kg", "weight_control_kg" -> listOf(-1.5, 1.5, -20.0, 20.0)
                     "obesity_degree_pct" -> listOf(-10.0, 10.0, -30.0, 50.0)
@@ -147,6 +147,7 @@ object MetricResearchCatalog {
                 val title = when (metricId) {
                     "weight_kg" -> "Weight"
                     "ideal_weight_kg" -> "Healthy Target Weight"
+                    "standard_weight_kg" -> "Standard Weight"
                     "weight_delta_to_target_kg" -> "Weight Difference to Goal"
                     "weight_control_kg" -> "Recommended Weight Change"
                     else -> "Weight Variation vs Ideal"
@@ -374,6 +375,9 @@ object MetricResearchCatalog {
             "bone_mass_kg", "bone_mineral_pct", "protein_mass_kg", "protein_pct", "mineral_mass_kg",
             "left_arm_muscle_kg", "right_arm_muscle_kg", "trunk_muscle_kg", "left_leg_muscle_kg", "right_leg_muscle_kg",
             "left_arm_fat_kg", "right_arm_fat_kg", "trunk_fat_kg", "left_leg_fat_kg", "right_leg_fat_kg",
+            "left_arm_fat_pct", "left_arm_muscle_pct", "right_arm_fat_pct", "right_arm_muscle_pct",
+            "left_leg_fat_pct", "left_leg_muscle_pct", "right_leg_fat_pct", "right_leg_muscle_pct",
+            "trunk_fat_pct", "trunk_muscle_pct", "waist_hip_ratio",
             "bilateral_muscle_symmetry_idx", "body_type_code" -> {
                 val (refRange, title) = when (metricId) {
                     "skeletal_muscle_mass_kg" -> MetricReferenceRange(targetRefKg * 0.24, targetRefKg * (smmLowPct / 100.0), targetRefKg * (smmHighPct / 100.0), targetRefKg * 0.60) to "Skeletal Muscle Weight"
@@ -387,6 +391,17 @@ object MetricResearchCatalog {
                     "muscle_to_fat_ratio" -> MetricReferenceRange(0.5, 1.4, 3.0, 5.0) to "Muscle to Fat Balance"
                     "body_type_code" -> MetricReferenceRange(1.0, 4.0, 6.0, 9.0) to "Overall Physique Type"
                     "muscle_control_kg" -> MetricReferenceRange(0.0, 0.0, 1.0, 12.0) to "Recommended Muscle Gain"
+                    "waist_hip_ratio" -> MetricReferenceRange(0.65, if (isMale) 0.80 else 0.72, if (isMale) 0.90 else 0.85, 1.10) to "Waist-to-Hip Ratio"
+                    "left_arm_fat_pct" -> MetricReferenceRange(5.0, bfLow * 0.85, bfHigh * 1.10, 45.0) to "Left Arm Fat Percentage"
+                    "right_arm_fat_pct" -> MetricReferenceRange(5.0, bfLow * 0.85, bfHigh * 1.10, 45.0) to "Right Arm Fat Percentage"
+                    "left_leg_fat_pct" -> MetricReferenceRange(5.0, bfLow * 0.85, bfHigh * 1.10, 45.0) to "Left Leg Fat Percentage"
+                    "right_leg_fat_pct" -> MetricReferenceRange(5.0, bfLow * 0.85, bfHigh * 1.10, 45.0) to "Right Leg Fat Percentage"
+                    "trunk_fat_pct" -> MetricReferenceRange(5.0, bfLow * 0.85, bfHigh * 1.10, 45.0) to "Trunk Fat Percentage"
+                    "left_arm_muscle_pct" -> MetricReferenceRange(60.0, 85.0, 120.0, 150.0) to "Left Arm Muscle Percentage"
+                    "right_arm_muscle_pct" -> MetricReferenceRange(60.0, 85.0, 120.0, 150.0) to "Right Arm Muscle Percentage"
+                    "left_leg_muscle_pct" -> MetricReferenceRange(60.0, 85.0, 120.0, 150.0) to "Left Leg Muscle Percentage"
+                    "right_leg_muscle_pct" -> MetricReferenceRange(60.0, 85.0, 120.0, 150.0) to "Right Leg Muscle Percentage"
+                    "trunk_muscle_pct" -> MetricReferenceRange(60.0, 85.0, 120.0, 150.0) to "Trunk Muscle Percentage"
                     else -> MetricReferenceRange(1.0, targetRefKg * 0.35, targetRefKg * 0.72, targetRefKg * 1.1) to when {
                         metricId.contains("arm_muscle") -> if (metricId.startsWith("left")) "Left Arm Muscle" else "Right Arm Muscle"
                         metricId.contains("leg_muscle") -> if (metricId.startsWith("left")) "Left Leg Muscle" else "Right Leg Muscle"
@@ -407,6 +422,9 @@ object MetricResearchCatalog {
                     plainTitle = title,
                     whatItTellsYou = when {
                         metricId == "bilateral_muscle_symmetry_idx" -> "This balance number compares muscle between your left and right arms and legs. Differences under 4 percent are typical everyday asymmetry from handedness."
+                        metricId == "waist_hip_ratio" -> "Waist-to-hip balance compares abdominal midsection girth with hip width. Lower central fat relative to hips aligns with steadier cardiovascular and metabolic risk."
+                        metricId.endsWith("_fat_pct") -> "Regional fat percentage estimates how much of that specific body region is adipose tissue, helping spot midsection versus limb fat trends."
+                        metricId.endsWith("_muscle_pct") -> "Regional muscle percentage compares muscle development in that limb or torso region with a typical balanced reference for your weight."
                         metricId.startsWith("bone_") || metricId == "mineral_mass_kg" -> "Bone and mineral estimates reflect skeletal frame mass supporting your posture and muscles. Weight-bearing exercise and adequate calcium and vitamin D support bone density over years."
                         metricId.startsWith("protein_") -> "Body protein supports muscle repair, enzymes, and tissue strength. Consistent protein meals and hydration keep protein percentage steady."
                         else -> "Lean muscle tissue drives everyday movement, joint stability, and resting calorie burn. Protecting or slowly building skeletal muscle supports healthy aging and weight stability."
@@ -453,7 +471,9 @@ object MetricResearchCatalog {
                     "bmr_kcal" -> listOf(if (isMale) 1500.0 else 1200.0, if (isMale) 2100.0 else 1750.0, 900.0, 2800.0) to "Resting Daily Calorie Burn"
                     "tdee_sedentary_kcal" -> listOf(if (isMale) 1800.0 else 1450.0, if (isMale) 2500.0 else 2100.0, 1100.0, 3400.0) to "Sedentary Daily Calorie Need"
                     "tdee_kcal" -> listOf(if (isMale) 2100.0 else 1700.0, if (isMale) 3000.0 else 2500.0, 1400.0, 4200.0) to "Active Daily Calorie Need"
+                    "dci_kcal" -> listOf(if (isMale) 1700.0 else 1450.0, if (isMale) 2700.0 else 2250.0, 1200.0, 3800.0) to "Recommended Daily Calories"
                     "metabolic_age_years" -> listOf(18.0, age.toDouble().coerceAtLeast(22.0), 18.0, 85.0) to "Metabolic Body Age"
+                    "health_evaluation_grade" -> listOf(3.0, 5.0, 1.0, 5.0) to "Health Evaluation"
                     else -> listOf(75.0, 100.0, 25.0, 100.0) to "Overall Body Score"
                 }.let { (nums, lbl) ->
                     Triple(nums[0], nums[1], nums[2]) to Pair(nums[3], lbl)
@@ -463,7 +483,7 @@ object MetricResearchCatalog {
                 MetricResearchEntry(
                     metricId = metricId,
                     plainTitle = title,
-                    whatItTellsYou = if (metricId == "metabolic_age_years" || metricId == "composite_score") {
+                    whatItTellsYou = if (metricId == "metabolic_age_years" || metricId == "composite_score" || metricId == "health_evaluation_grade") {
                         "This summary metric compares your lean mass, body fat, and visceral balance against typical benchmarks for your biological sex and age."
                     } else {
                         "Your daily energy numbers estimate how many calories your body burns at rest and across an ordinary day of movement. Building lean muscle raises resting calorie burn slightly over time."

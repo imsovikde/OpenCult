@@ -11,6 +11,7 @@ import org.opencult.scale.core.database.RawPacketDraft
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
+import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import java.util.Locale
 import java.util.UUID
 import javax.inject.Inject
@@ -33,18 +34,21 @@ data class WeighInCommitResult(
     val ambiguousCandidates: List<HouseholdProfileEntity>,
     val hcWrittenRecords: Int,
     val hcStatusNote: String?,
+    val shWrittenRecords: Int = 0,
+    val shStatusNote: String? = null,
 )
 
 /**
  * Shared single-commit coordinator used by both foreground auto-save in `MainViewModel` and
- * interactive weigh-in in `WeighInViewModel`, preventing duplicate Room/Health Connect writes
- * for the same hardware capture.
+ * interactive weigh-in in `WeighInViewModel`, preventing duplicate Room/Health Connect/Samsung Health
+ * writes for the same hardware capture while strictly isolating external writes to the Primary Member.
  */
 @Singleton
 class WeighInCommitCoordinator @Inject constructor(
     private val repository: OpenCultRepository,
     private val db: OpenCultDatabase,
     private val healthConnectGateway: HealthConnectGateway,
+    private val samsungHealthGateway: SamsungHealthGateway,
     private val syncEngine: SupabaseSyncEngine,
     private val activeMemberSession: ActiveMemberSession,
 ) {
@@ -139,6 +143,8 @@ class WeighInCommitCoordinator @Inject constructor(
 
         var hcWritten = 0
         var hcNote: String? = null
+        var shWritten = 0
+        var shNote: String? = null
         if (outcome is HouseholdMatchOutcome.Unique) {
             val resolvedModel = when {
                 input.report.effectiveTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro"
@@ -149,6 +155,11 @@ class WeighInCommitCoordinator @Inject constructor(
             val summary = healthConnectGateway.syncMeasurement(measurement, targetProfile, resolvedModel)
             hcWritten = summary.writtenRecords
             hcNote = summary.skippedReason
+            if (targetProfile.isPrimaryHcUser) {
+                val shOutcome = samsungHealthGateway.syncMeasurement(measurement, targetProfile, resolvedModel)
+                shWritten = shOutcome.writtenRecords
+                shNote = shOutcome.statusText
+            }
         }
         syncEngine.enqueueOutboxDrain()
 
@@ -159,6 +170,8 @@ class WeighInCommitCoordinator @Inject constructor(
             ambiguousCandidates = (outcome as? HouseholdMatchOutcome.Ambiguous)?.candidateProfiles.orEmpty(),
             hcWrittenRecords = hcWritten,
             hcStatusNote = hcNote,
+            shWrittenRecords = shWritten,
+            shStatusNote = shNote,
         )
         lastCommittedFingerprint = fingerprint
         lastCommittedResult = result
@@ -166,7 +179,20 @@ class WeighInCommitCoordinator @Inject constructor(
     }
 
     suspend fun resolveAmbiguousMember(measurementId: String, profileId: String) {
-        healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, profileId)
+        samsungHealthGateway.deleteSyncedRecordsForMeasurement(measurementId)
+        val reassigned = healthConnectGateway.reassignMeasurementAndSyncHealthConnect(measurementId, profileId)
+        if (reassigned != null) {
+            val target = repository.getProfile(profileId)
+            if (target?.isPrimaryHcUser == true) {
+                val device = reassigned.scaleDeviceId?.let { db.scaleDeviceDao().getById(it) }
+                val resolvedModel = when {
+                    reassigned.source == ScaleTier.CULT_PRO_8E.sourceWireName -> "Cult Smart Scale Pro"
+                    device?.modelTier == "cult_pro_8e" -> "Cult Smart Scale Pro (Foot Sensors)"
+                    else -> "Cult Smart Scale"
+                }
+                samsungHealthGateway.syncMeasurement(reassigned, target, resolvedModel)
+            }
+        }
         syncEngine.enqueueOutboxDrain()
     }
 }

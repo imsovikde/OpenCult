@@ -126,7 +126,7 @@ class DatabaseAndMatcherTest {
         assertThat(elapsedMs).isLessThan(250.0) // generously catches CI Robolectric I/O while ensuring single-tx speed
 
         val loaded = repo.getMeasurement(saved.id)!!
-        assertThat(repo.decodeMetricsJson(loaded.metricsJson)).hasSize(61)
+        assertThat(repo.decodeMetricsJson(loaded.metricsJson)).hasSize(75)
         assertThat(repo.getPacketsForMeasurement(saved.id)).hasSize(1)
         assertThat(db.syncOutboxDao().getReadyBatch()).hasSize(3) // profile + measurement + raw_packet
 

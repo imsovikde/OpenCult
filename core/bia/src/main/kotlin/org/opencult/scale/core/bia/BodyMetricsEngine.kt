@@ -163,6 +163,15 @@ object BodyMetricsEngine {
         else -> "--"
     }
 
+    fun healthEvaluationLabelFromCode(code: Double?): String = when (code?.roundToInt()) {
+        1 -> "Needs Care"
+        2 -> "Fair"
+        3 -> "Balanced"
+        4 -> "Strong"
+        5 -> "Excellent"
+        else -> "--"
+    }
+
     fun calculate(
         anthropometry: UserAnthropometry,
         requestedTier: ScaleTier,
@@ -967,6 +976,247 @@ object BodyMetricsEngine {
                     fatGradeLabel,
                     description = "Simple four-level body fat health summary tailored for your biological sex.",
                 ),
+                item(
+                    "M-62",
+                    "health_evaluation_grade",
+                    "Health Evaluation",
+                    when {
+                        score < 55 -> 1.0
+                        score < 68 -> 2.0
+                        score < 80 -> 3.0
+                        score < 90 -> 4.0
+                        else -> 5.0
+                    },
+                    "",
+                    MetricCategory.MUSCLE_METABOLIC,
+                    compositionProvenance,
+                    healthEvaluationLabelFromCode(
+                        when {
+                            score < 55 -> 1.0
+                            score < 68 -> 2.0
+                            score < 80 -> 3.0
+                            score < 90 -> 4.0
+                            else -> 5.0
+                        },
+                    ),
+                    0,
+                    healthEvaluationLabelFromCode(
+                        when {
+                            score < 55 -> 1.0
+                            score < 68 -> 2.0
+                            score < 80 -> 3.0
+                            score < 90 -> 4.0
+                            else -> 5.0
+                        },
+                    ),
+                    referenceRange = MetricReferenceRange(1.0, 3.0, 5.0, 5.0),
+                    description = "Plain wellness rating combining weight balance, body fat level, and visceral balance.",
+                ),
+                item(
+                    "M-63",
+                    "dci_kcal",
+                    "Recommended Daily Calories",
+                    (
+                        bmr * anthropometry.activityLevel.multiplier *
+                            when {
+                                weightControlKg < -1.5 -> 0.90
+                                weightControlKg > 1.5 -> 1.08
+                                else -> 1.0
+                            }
+                        ).roundToInt().coerceAtLeast(1000).toDouble(),
+                    "calories per day",
+                    MetricCategory.MUSCLE_METABOLIC,
+                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
+                    when {
+                        weightControlKg < -1.5 -> "Gentle Fat Loss"
+                        weightControlKg > 1.5 -> "Lean Gain"
+                        else -> "Daily Maintenance"
+                    },
+                    0,
+                    referenceRange = MetricReferenceRange(1200.0, if (isMale) 1700.0 else 1450.0, if (isMale) 2700.0 else 2250.0, 3800.0),
+                    description = "Suggested daily food calories tuned to your resting burn, movement level, and weight goal.",
+                ),
+                item(
+                    "M-64",
+                    "standard_weight_kg",
+                    "Standard Weight",
+                    (22.0 * heightM * heightM).coerceIn(35.0, 140.0),
+                    "kilograms",
+                    MetricCategory.CORE_WEIGHT,
+                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
+                    if (abs(weightKg - (22.0 * heightM * heightM)) <= (22.0 * heightM * heightM) * 0.08) "Balanced" else "Reference Point",
+                    1,
+                    referenceRange = MetricReferenceRange(18.5 * heightM * heightM, 20.0 * heightM * heightM, 24.0 * heightM * heightM, 29.9 * heightM * heightM),
+                    description = "Standard healthy body weight for your height based on an adult body mass target of twenty-two.",
+                ),
+                item(
+                    "M-65",
+                    "waist_hip_ratio",
+                    "Waist-to-Hip Ratio",
+                    (
+                        (if (isMale) 0.84 else 0.75) +
+                            (visceralFatIndex - 6.0) * 0.011 +
+                            (bmi - 22.0) * 0.004
+                        ).coerceIn(0.68, 1.15),
+                    "ratio",
+                    MetricCategory.CIRCUMFERENCE_INDICES,
+                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
+                    if (
+                        (
+                            (if (isMale) 0.84 else 0.75) +
+                                (visceralFatIndex - 6.0) * 0.011 +
+                                (bmi - 22.0) * 0.004
+                            ).coerceIn(0.68, 1.15) <= (if (isMale) 0.90 else 0.85)
+                    ) {
+                        "Healthy Balance"
+                    } else {
+                        "Above Target"
+                    },
+                    2,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(0.65, if (isMale) 0.80 else 0.72, if (isMale) 0.90 else 0.85, 1.10),
+                    description = "Estimated waist-to-hip balance reflecting abdominal and lower-body shape distribution.",
+                ),
+                item(
+                    "M-66",
+                    "left_arm_fat_pct",
+                    "Left Arm Fat Percentage",
+                    segFatPctOfMass["left_arm"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segFatPctOfMass["left_arm"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
+                    description = "Estimated share of your left arm mass made up of fat tissue.",
+                ),
+                item(
+                    "M-67",
+                    "left_arm_muscle_pct",
+                    "Left Arm Muscle Percentage",
+                    segMusclePctStd["left_arm"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segMusclePctStd["left_arm"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
+                    description = "Left arm skeletal muscle level compared with a typical balanced benchmark.",
+                ),
+                item(
+                    "M-68",
+                    "right_arm_fat_pct",
+                    "Right Arm Fat Percentage",
+                    segFatPctOfMass["right_arm"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segFatPctOfMass["right_arm"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
+                    description = "Estimated share of your right arm mass made up of fat tissue.",
+                ),
+                item(
+                    "M-69",
+                    "right_arm_muscle_pct",
+                    "Right Arm Muscle Percentage",
+                    segMusclePctStd["right_arm"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segMusclePctStd["right_arm"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
+                    description = "Right arm skeletal muscle level compared with a typical balanced benchmark.",
+                ),
+                item(
+                    "M-70",
+                    "left_leg_fat_pct",
+                    "Left Leg Fat Percentage",
+                    segFatPctOfMass["left_leg"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segFatPctOfMass["left_leg"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
+                    description = "Estimated share of your left leg mass made up of fat tissue.",
+                ),
+                item(
+                    "M-71",
+                    "left_leg_muscle_pct",
+                    "Left Leg Muscle Percentage",
+                    segMusclePctStd["left_leg"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segMusclePctStd["left_leg"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
+                    description = "Left leg skeletal muscle level compared with a typical balanced benchmark.",
+                ),
+                item(
+                    "M-72",
+                    "right_leg_fat_pct",
+                    "Right Leg Fat Percentage",
+                    segFatPctOfMass["right_leg"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segFatPctOfMass["right_leg"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
+                    description = "Estimated share of your right leg mass made up of fat tissue.",
+                ),
+                item(
+                    "M-73",
+                    "right_leg_muscle_pct",
+                    "Right Leg Muscle Percentage",
+                    segMusclePctStd["right_leg"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segMusclePctStd["right_leg"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
+                    description = "Right leg skeletal muscle level compared with a typical balanced benchmark.",
+                ),
+                item(
+                    "M-74",
+                    "trunk_fat_pct",
+                    "Trunk Fat Percentage",
+                    segFatPctOfMass["trunk"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segFatPctOfMass["trunk"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
+                    description = "Estimated share of your midsection and torso mass made up of fat tissue.",
+                ),
+                item(
+                    "M-75",
+                    "trunk_muscle_pct",
+                    "Trunk Muscle Percentage",
+                    segMusclePctStd["trunk"],
+                    "percent",
+                    MetricCategory.SEGMENTAL,
+                    if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    segMusclePctStd["trunk"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    1,
+                    isProOnly = true,
+                    referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
+                    description = "Torso skeletal muscle level compared with a typical balanced benchmark.",
+                ),
             )
         }
 
@@ -1038,8 +1288,8 @@ object BodyMetricsEngine {
     }
 
     /**
-     * Recomputes all 61 parameters when a measurement is reassigned to another member or when profile
-     * anthropometry changes, preserving stored hardware tier and raw impedance.
+     * Recomputes all 75 parameters (`M-01..M-75`) when a measurement is reassigned to another
+     * member or when profile anthropometry changes, preserving stored hardware tier and raw impedance.
      */
     fun recalculateForProfile(
         anthropometry: UserAnthropometry,
@@ -1069,6 +1319,7 @@ object BodyMetricsEngine {
         if (item.id == "who_bmi_category") return whoBmiLabelFromCode(storedValue)
         if (item.id == "body_type_code") return bodyTypeLabelFromCode(storedValue)
         if (item.id == "fat_grade") return fatGradeLabelFromCode(storedValue)
+        if (item.id == "health_evaluation_grade") return healthEvaluationLabelFromCode(storedValue)
         if (item.id in setOf("weight_delta_to_target_kg", "weight_control_kg", "fat_control_kg", "muscle_control_kg")) {
             return String.format(Locale.US, "%+.1f", storedValue)
         }

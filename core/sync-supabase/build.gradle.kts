@@ -36,6 +36,7 @@ kotlin {
 dependencies {
     api(project(":core:database"))
     api(project(":core:healthconnect"))
+    api(project(":core:samsunghealth"))
     api(platform(libs.supabase.bom))
     api(libs.supabase.auth.kt)
     api(libs.supabase.postgrest.kt)

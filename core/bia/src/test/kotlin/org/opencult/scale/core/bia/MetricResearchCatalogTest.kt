@@ -16,7 +16,7 @@ class MetricResearchCatalogTest {
             heartRateBpm = 64,
             dualFreqImpedance = DualFreqImpedance(307.4, 311.3, 26.8, 242.1, 256.2, 267.6, 275.5, 24.5, 219.1, 229.5),
         )
-        assertThat(fullReport.metrics).hasSize(61)
+        assertThat(fullReport.metrics).hasSize(75)
 
         fullReport.metrics.forEach { metric ->
             listOf(maleUser, femaleUser).forEach { user ->

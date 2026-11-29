@@ -10,6 +10,7 @@ import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.database.entity.RawBlePacketEntity
+import org.opencult.scale.core.database.entity.SamsungHealthSyncLedgerEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.database.entity.SyncOutboxEntity
 
@@ -26,6 +27,21 @@ interface HouseholdProfileDao {
 
     @Query("SELECT * FROM household_profiles WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): HouseholdProfileEntity?
+
+    @Query("SELECT * FROM household_profiles WHERE account_id = :accountId AND deleted_at_ms IS NULL AND is_primary_hc_user = 1 AND id != :keepProfileId")
+    suspend fun getOtherPrimaryProfiles(accountId: String, keepProfileId: String): List<HouseholdProfileEntity>
+
+    @Query("SELECT * FROM household_profiles WHERE account_id = :accountId AND deleted_at_ms IS NULL AND is_primary_hc_user = 1")
+    suspend fun getPrimaryProfiles(accountId: String): List<HouseholdProfileEntity>
+
+    @Query("UPDATE household_profiles SET is_primary_hc_user = 0, updated_at_ms = :nowMs WHERE account_id = :accountId AND is_primary_hc_user = 1 AND id != :keepProfileId")
+    suspend fun clearOtherPrimaryFlags(accountId: String, keepProfileId: String, nowMs: Long)
+
+    @Query("UPDATE household_profiles SET is_primary_hc_user = CASE WHEN id = :profileId THEN 1 ELSE 0 END, updated_at_ms = :nowMs WHERE account_id = :accountId AND deleted_at_ms IS NULL")
+    suspend fun setSinglePrimaryProfile(accountId: String, profileId: String, nowMs: Long)
+
+    @Query("UPDATE household_profiles SET is_primary_hc_user = 0, updated_at_ms = :nowMs WHERE account_id = :accountId AND deleted_at_ms IS NULL")
+    suspend fun clearAllPrimaryFlags(accountId: String, nowMs: Long)
 
     @Upsert
     suspend fun upsert(profile: HouseholdProfileEntity)
@@ -153,6 +169,9 @@ interface HealthConnectLedgerDao {
     @Query("SELECT * FROM health_connect_sync_ledger WHERE measurement_id = :measurementId")
     suspend fun getForMeasurement(measurementId: String): List<HealthConnectSyncLedgerEntity>
 
+    @Query("SELECT * FROM health_connect_sync_ledger")
+    suspend fun getAll(): List<HealthConnectSyncLedgerEntity>
+
     @Query("SELECT * FROM health_connect_sync_ledger ORDER BY updated_at_ms DESC LIMIT :limit")
     fun observeRecent(limit: Int = 50): Flow<List<HealthConnectSyncLedgerEntity>>
 
@@ -164,6 +183,48 @@ interface HealthConnectLedgerDao {
 
     @Upsert
     suspend fun upsertAll(entries: List<HealthConnectSyncLedgerEntity>)
+
+    @Query("DELETE FROM health_connect_sync_ledger WHERE measurement_id = :measurementId")
+    suspend fun deleteForMeasurement(measurementId: String)
+}
+
+@Dao
+interface SamsungHealthLedgerDao {
+    @Query("SELECT * FROM samsung_health_sync_ledger WHERE account_id = :accountId ORDER BY updated_at_ms DESC")
+    suspend fun getForAccount(accountId: String): List<SamsungHealthSyncLedgerEntity>
+
+    @Query("SELECT * FROM samsung_health_sync_ledger WHERE account_id = :accountId ORDER BY updated_at_ms DESC")
+    fun observeForAccount(accountId: String): Flow<List<SamsungHealthSyncLedgerEntity>>
+
+    @Query("SELECT * FROM samsung_health_sync_ledger ORDER BY updated_at_ms DESC LIMIT :limit")
+    fun observeRecent(limit: Int = 50): Flow<List<SamsungHealthSyncLedgerEntity>>
+
+    @Query("SELECT * FROM samsung_health_sync_ledger WHERE measurement_id = :measurementId")
+    suspend fun getForMeasurement(measurementId: String): List<SamsungHealthSyncLedgerEntity>
+
+    @Query("SELECT * FROM samsung_health_sync_ledger WHERE measurement_id = :measurementId ORDER BY updated_at_ms DESC")
+    fun observeForMeasurement(measurementId: String): Flow<List<SamsungHealthSyncLedgerEntity>>
+
+    @Query("SELECT * FROM samsung_health_sync_ledger WHERE client_data_id = :clientDataId LIMIT 1")
+    suspend fun getByClientDataId(clientDataId: String): SamsungHealthSyncLedgerEntity?
+
+    @Query("SELECT * FROM samsung_health_sync_ledger WHERE sync_status IN (:statuses) ORDER BY updated_at_ms ASC")
+    suspend fun getByStatuses(statuses: List<String>): List<SamsungHealthSyncLedgerEntity>
+
+    @Query("SELECT * FROM samsung_health_sync_ledger")
+    suspend fun getAll(): List<SamsungHealthSyncLedgerEntity>
+
+    @Upsert
+    suspend fun upsert(entry: SamsungHealthSyncLedgerEntity)
+
+    @Upsert
+    suspend fun upsertAll(entries: List<SamsungHealthSyncLedgerEntity>)
+
+    @Query("DELETE FROM samsung_health_sync_ledger WHERE id = :id")
+    suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM samsung_health_sync_ledger WHERE measurement_id = :measurementId")
+    suspend fun deleteForMeasurement(measurementId: String)
 }
 
 @Dao

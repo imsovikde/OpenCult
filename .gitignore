@@ -2,6 +2,9 @@
 Both/
 Both/**
 
+# Proprietary Samsung Health SDK binaries (never commit)
+core/samsunghealth/libs/*.aar
+
 # Secrets and local environment files
 .env
 .env.*

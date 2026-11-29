@@ -172,7 +172,7 @@ class ScaleFrameParserTest {
         // 4th 0xDF frame completes immediately
         val endSnap = sm.onRawPacket(CultBleConstants.CHAR_NOTIFY_SHORT, dfPacket(4))
         assertThat(endSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
-        assertThat(endSnap.completedReport?.metrics).hasSize(61)
+        assertThat(endSnap.completedReport?.metrics).hasSize(75)
         assertThat(endSnap.capturedFrames).hasSize(7)
         assertThat(endSnap.dfPacketCount).isEqualTo(4)
         assertThat(endSnap.capturedFrames[6].packetTypeHex).isEqualTo("0xDF")

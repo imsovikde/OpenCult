@@ -580,6 +580,10 @@ class SupabaseSyncEngine @Inject constructor(
                 applied++
             }
         }
+        org.opencult.scale.core.database.PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(
+            db = db,
+            enqueueOutbox = true,
+        )
 
         val remoteDevices = fetchAllPaginated<ScaleDeviceDto>(
             sb = sb,

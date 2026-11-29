@@ -185,7 +185,13 @@ class HealthConnectGatewayTest {
         val fake = FakePlatformClient()
         val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
         val now = 1_760_000_000_000L
-        val primary = repo.ensureDefaultProfileIfEmpty("acc")
+        val primary = HouseholdProfileEntity(
+            id = "p-primary", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
+            activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
+            createdAtMs = now, updatedAtMs = now,
+        )
+        repo.createOrUpdateProfile(primary)
 
         fake.nextChanges = ExternalChangesBatch(
             nextToken = "tok-3",
@@ -230,8 +236,17 @@ class HealthConnectGatewayTest {
     fun evaluates_recovery_readiness_with_sleep_stages_workouts_hrv_and_hydration() = runTest {
         val fake = FakePlatformClient()
         val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
+        val now = 1_760_000_000_000L
+        val primary = HouseholdProfileEntity(
+            id = "p-rec", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
+            activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
+            createdAtMs = now, updatedAtMs = now,
+        )
+        repo.createOrUpdateProfile(primary)
 
         val res = gw.evaluateRecoveryReadiness(
+            profile = primary,
             date = LocalDate.of(2026, 11, 28),
             measuredAtEpochMillis = 1_760_000_000_000L,
             scaleHrBpm = 56,
@@ -247,5 +262,30 @@ class HealthConnectGatewayTest {
         assertThat(res.report.missingSignals).isEmpty()
         val summary = gw.getPermissionSummary(includeRestingHr = true)
         assertThat(summary.grantedCount).isAtLeast(10)
+
+        // Secondary member and zero-primary households must execute zero external HC reads
+        val secondary = primary.copy(id = "p-sec", displayName = "Guest", isPrimaryHcUser = false)
+        repo.createOrUpdateProfile(secondary)
+        val trackingClient = object : HealthConnectPlatformClient by fake {
+            var dailyCalls = 0
+            var recoveryCalls = 0
+            var changeTokenCalls = 0
+            override suspend fun readDailyContext(date: LocalDate, includeRestingHr: Boolean) =
+                fake.readDailyContext(date, includeRestingHr).also { dailyCalls++ }
+            override suspend fun readRecoveryContext(date: LocalDate, lookbackDays: Int, includeRestingHr: Boolean) =
+                fake.readRecoveryContext(date, lookbackDays, includeRestingHr).also { recoveryCalls++ }
+            override suspend fun getWeightChangesToken() = fake.getWeightChangesToken().also { changeTokenCalls++ }
+        }
+        val gatedGw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), trackingClient, db, repo)
+        val secDaily = gatedGw.readTodayContext(secondary, LocalDate.of(2026, 11, 28))
+        val secRec = gatedGw.readTodayRecoveryContext(secondary, LocalDate.of(2026, 11, 28))
+        assertThat(secDaily.steps).isNull()
+        assertThat(secRec.sleepDurationMinutes).isNull()
+        assertThat(trackingClient.dailyCalls).isEqualTo(0)
+        assertThat(trackingClient.recoveryCalls).isEqualTo(0)
+
+        repo.clearAllPrimaryHealthProfiles("acc")
+        assertThat(gatedGw.pollAndImportExternalWeights(null, "acc")).isNull()
+        assertThat(trackingClient.changeTokenCalls).isEqualTo(0)
     }
 }

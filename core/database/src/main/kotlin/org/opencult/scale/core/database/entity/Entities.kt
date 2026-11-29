@@ -123,6 +123,32 @@ data class HealthConnectSyncLedgerEntity(
 )
 
 @Entity(
+    tableName = "samsung_health_sync_ledger",
+    indices = [
+        Index(value = ["account_id", "client_data_id"], unique = true),
+        Index(value = ["measurement_id"]),
+        Index(value = ["sync_status", "updated_at_ms"]),
+    ],
+)
+data class SamsungHealthSyncLedgerEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "account_id") val accountId: String,
+    @ColumnInfo(name = "measurement_id") val measurementId: String,
+    @ColumnInfo(name = "shd_data_type") val shdDataType: String,
+    @ColumnInfo(name = "client_data_id") val clientDataId: String,
+    @ColumnInfo(name = "shd_uid") val shdUid: String? = null,
+    @ColumnInfo(name = "scale_model_name") val scaleModelName: String,
+    @ColumnInfo(name = "provenance_mode") val provenanceMode: String,
+    @ColumnInfo(name = "synced_fields_json") val syncedFieldsJson: String,
+    @ColumnInfo(name = "sync_status") val syncStatus: String,
+    @ColumnInfo(name = "error_code") val errorCode: Int? = null,
+    @ColumnInfo(name = "last_error") val lastError: String? = null,
+    @ColumnInfo(name = "attempt_count", defaultValue = "0") val attemptCount: Int = 0,
+    @ColumnInfo(name = "synced_at_ms") val syncedAtMs: Long? = null,
+    @ColumnInfo(name = "updated_at_ms") val updatedAtMs: Long,
+)
+
+@Entity(
     tableName = "sync_outbox",
     indices = [
         Index(value = ["next_attempt_at_ms"]),

@@ -35,17 +35,29 @@ object HouseholdMatcher {
         rollingWeightByProfileId: Map<String, Double>,
     ): HouseholdMatchOutcome {
         require(activeProfiles.isNotEmpty()) { "At least one household profile is required before matching." }
-        if (activeProfiles.size == 1 && rollingWeightByProfileId[activeProfiles.first().id] == null) {
-            return HouseholdMatchOutcome.Unique(activeProfiles.first())
+        if (activeProfiles.size == 1) {
+            val only = activeProfiles.first()
+            val baseline = rollingWeightByProfileId[only.id]
+            return if (baseline == null || abs(baseline - measuredWeightKg) <= only.autoMatchWindowKg) {
+                HouseholdMatchOutcome.Unique(only)
+            } else {
+                HouseholdMatchOutcome.Ambiguous(
+                    candidateProfiles = activeProfiles,
+                    fallbackProfile = only,
+                )
+            }
         }
 
         val matching = activeProfiles.filter { profile ->
             val baseline = rollingWeightByProfileId[profile.id] ?: return@filter false
             abs(baseline - measuredWeightKg) <= profile.autoMatchWindowKg
         }
+        val unbaselinedOthersExist = activeProfiles.any { p ->
+            rollingWeightByProfileId[p.id] == null && p !in matching
+        }
 
-        return when (matching.size) {
-            1 -> HouseholdMatchOutcome.Unique(matching.first())
+        return when {
+            matching.size == 1 && !unbaselinedOthersExist -> HouseholdMatchOutcome.Unique(matching.first())
             else -> {
                 val candidates = matching.ifEmpty { activeProfiles }
                 val fallback = activeProfiles.firstOrNull { it.isPrimaryHcUser } ?: activeProfiles.first()

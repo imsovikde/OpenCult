@@ -44,6 +44,7 @@ import org.opencult.scale.core.bia.RecoverySleepStageSummary
 import org.opencult.scale.core.bia.RecoveryWorkoutSummary
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
+import org.opencult.scale.core.database.PrimaryOwnershipPolicy
 import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
@@ -593,11 +594,17 @@ class HealthConnectGateway @Inject constructor(
         profile: HouseholdProfileEntity,
         scaleModelName: String = "Cult Smart Scale",
     ): HealthConnectWriteSummary {
-        if (!profile.isPrimaryHcUser) {
-            return HealthConnectWriteSummary(0, 0, "Skipped: non-primary household member")
+        PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(db, measurement.accountId)
+        val activePrimaries = db.householdProfileDao().getActiveProfiles()
+            .filter { it.accountId == measurement.accountId && it.isPrimaryHcUser }
+        if (activePrimaries.size != 1 || !profile.isPrimaryHcUser || activePrimaries.first().id != profile.id) {
+            return HealthConnectWriteSummary(0, 0, "Blocked: only the single primary member links to external health platforms")
         }
-        if (measurement.source == "health_connect_import") {
-            return HealthConnectWriteSummary(0, 0, "Skipped: imported Health Connect reading (no echo loop)")
+        if (measurement.profileId != profile.id) {
+            return HealthConnectWriteSummary(0, 0, "Skipped: measurement belongs to another household member")
+        }
+        if (measurement.source == "health_connect_import" || measurement.source == "samsung_health_import") {
+            return HealthConnectWriteSummary(0, 0, "Skipped: imported Health Connect or Samsung Health reading (no echo loop)")
         }
         if (measurement.assignmentState != "confirmed" || measurement.deletedAtMs != null) {
             return HealthConnectWriteSummary(0, 0, "Skipped: measurement pending confirmation or deleted")
@@ -807,30 +814,50 @@ class HealthConnectGateway @Inject constructor(
         ledgerDao.upsertAll(existing.map { it.copy(syncStatus = "deleted", updatedAtMs = now) })
     }
 
+    private suspend fun verifySinglePrimary(profile: HouseholdProfileEntity?): Boolean {
+        if (profile == null || !profile.isPrimaryHcUser) return false
+        PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(db, profile.accountId)
+        val verifiedPrimary = db.householdProfileDao().getActiveProfiles()
+            .filter { it.accountId == profile.accountId && it.isPrimaryHcUser }
+            .singleOrNull()
+        return verifiedPrimary?.id == profile.id
+    }
+
     suspend fun readTodayContext(
+        profile: HouseholdProfileEntity?,
         date: LocalDate = LocalDate.now(),
         includeRestingHr: Boolean = false,
-    ): DailyHealthContext =
-        if (platformClient.getAvailability() == HealthConnectAvailability.AVAILABLE) {
+    ): DailyHealthContext {
+        if (!verifySinglePrimary(profile)) {
+            return DailyHealthContext(date, null, null, null)
+        }
+        return if (platformClient.getAvailability() == HealthConnectAvailability.AVAILABLE) {
             runCatching { platformClient.readDailyContext(date, includeRestingHr) }
                 .getOrElse { DailyHealthContext(date, null, null, null) }
         } else {
             DailyHealthContext(date, null, null, null)
         }
+    }
 
     suspend fun readTodayRecoveryContext(
+        profile: HouseholdProfileEntity?,
         date: LocalDate = LocalDate.now(),
         lookbackDays: Int = 30,
         includeRestingHr: Boolean = false,
-    ): RecoveryHealthContext =
-        if (platformClient.getAvailability() == HealthConnectAvailability.AVAILABLE) {
+    ): RecoveryHealthContext {
+        if (!verifySinglePrimary(profile)) {
+            return RecoveryHealthContext(date)
+        }
+        return if (platformClient.getAvailability() == HealthConnectAvailability.AVAILABLE) {
             runCatching { platformClient.readRecoveryContext(date, lookbackDays, includeRestingHr) }
                 .getOrElse { RecoveryHealthContext(date) }
         } else {
             RecoveryHealthContext(date)
         }
+    }
 
     suspend fun evaluateRecoveryReadiness(
+        profile: HouseholdProfileEntity?,
         date: LocalDate = LocalDate.now(),
         measuredAtEpochMillis: Long = System.currentTimeMillis(),
         scaleHrBpm: Int? = null,
@@ -840,7 +867,7 @@ class HealthConnectGateway @Inject constructor(
         includeRestingHr: Boolean = false,
         targetSleepMinutes: Int = 450,
     ): RecoveryWithContext {
-        val hc = readTodayRecoveryContext(date, includeRestingHr = includeRestingHr)
+        val hc = readTodayRecoveryContext(profile, date, includeRestingHr = includeRestingHr)
         val report = RecoveryScoreEngine.evaluate(
             RecoveryInput(
                 measuredAtEpochMillis = measuredAtEpochMillis,
@@ -872,28 +899,29 @@ class HealthConnectGateway @Inject constructor(
     /**
      * Fetches external `WeightRecord` changes (`UpsertionChange` & `DeletionChange`), persists imported
      * weights to Room as `source = "health_connect_import"`, and applies soft deletes (`INV-16`).
+     * Fail-closed: aborts BEFORE reading Health Connect if no single primary member exists (`INV-46`).
      */
     suspend fun pollAndImportExternalWeights(
         currentToken: String?,
         accountId: String,
     ): ExternalSyncApplyResult? {
-        val batch = pollExternalWeights(currentToken) ?: return null
+        PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(db, accountId)
         val profiles = db.householdProfileDao().getActiveProfiles()
-        val target = profiles.firstOrNull { it.isPrimaryHcUser } ?: profiles.firstOrNull()
+            .filter { it.accountId == accountId }
+        val target = profiles.singleOrNull { it.isPrimaryHcUser } ?: return null
+        val batch = pollExternalWeights(currentToken) ?: return null
         var imported = 0
         var deleted = 0
 
-        if (target != null) {
-            batch.importedWeights.forEach { ext ->
-                repository.upsertExternalHealthConnectWeight(
-                    accountId = accountId,
-                    targetProfile = target,
-                    externalRecordId = ext.recordId,
-                    weightKg = ext.weightKg,
-                    measuredAtMs = ext.measuredAtMs,
-                )
-                imported++
-            }
+        batch.importedWeights.forEach { ext ->
+            repository.upsertExternalHealthConnectWeight(
+                accountId = accountId,
+                targetProfile = target,
+                externalRecordId = ext.recordId,
+                weightKg = ext.weightKg,
+                measuredAtMs = ext.measuredAtMs,
+            )
+            imported++
         }
 
         batch.deletedExternalIds.forEach { extId ->

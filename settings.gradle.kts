@@ -46,6 +46,7 @@ include(
     ":core:audio",
     ":core:database",
     ":core:healthconnect",
+    ":core:samsunghealth",
     ":core:sync-supabase",
     ":feature:onboarding",
     ":feature:home",
