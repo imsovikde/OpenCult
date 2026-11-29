@@ -15,6 +15,8 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -400,5 +402,59 @@ class PrimaryIsolationCoordinatorTest {
 
         val primaries = db.householdProfileDao().getActiveProfiles().filter { it.isPrimaryHcUser }
         assertThat(primaries.map { it.id }).containsExactly("p-remote-2")
+    }
+
+    @Test
+    fun concurrent_commits_with_same_session_id_write_once_and_preserve_bf01_tier() = runTest {
+        val primary = profile("p-primary", "Alex", primary = true, sortOrder = 0)
+        repo.createOrUpdateProfile(primary)
+        activeSession.selectActiveProfile(primary.id)
+        repo.upsertScaleDevice(
+            org.opencult.scale.core.database.entity.ScaleDeviceEntity(
+                id = "CF:EA:06:10:52:42",
+                accountId = SupabaseSyncEngine.GUEST_ACCOUNT_ID,
+                bleMacOrId = "CF:EA:06:10:52:42",
+                advertisedName = "Cult Smart Scale",
+                modelTier = "cult_bf01_4e",
+                electrodeCount = 4,
+                lastSeenAtMs = 1_000L,
+                createdAtMs = 1_000L,
+                updatedAtMs = 1_000L,
+            ),
+        )
+
+        val feetOnlyReport = BodyMetricsEngine.calculate(
+            anthropometry = UserAnthropometry(BiologicalSex.MALE, 32, 177.0),
+            requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
+            weightKg = 78.15,
+            heartRateBpm = 68,
+            singleFreq50KhzOhm = 538.0,
+        )
+        val sessionId = "session-uuid-cf-001"
+        val input = WeighInCommitInput(
+            deviceName = "Cult Smart Scale",
+            deviceMac = "CF:EA:06:10:52:42",
+            detectedTier = ScaleTier.CULT_PRO_FEET_ONLY,
+            batteryPct = 92,
+            report = feetOnlyReport,
+            rawPackets = emptyList(),
+            sessionFingerprint = sessionId,
+        )
+
+        val (first, second) = coroutineScope {
+            val d1 = async { coordinator.commitWeighIn(input) }
+            val d2 = async { coordinator.commitWeighIn(input) }
+            d1.await() to d2.await()
+        }
+        coordinator.clearSessionDedup()
+        val thirdAfterClear = coordinator.commitWeighIn(input)
+
+        assertThat(first.measurementId).isEqualTo(second.measurementId)
+        assertThat(thirdAfterClear.measurementId).isEqualTo(first.measurementId)
+        assertThat(repo.getAllMeasurementsForProfile(primary.id)).hasSize(1)
+
+        val device = db.scaleDeviceDao().getById("CF:EA:06:10:52:42")!!
+        assertThat(device.modelTier).isEqualTo("cult_bf01_4e")
+        assertThat(device.electrodeCount).isEqualTo(4)
     }
 }

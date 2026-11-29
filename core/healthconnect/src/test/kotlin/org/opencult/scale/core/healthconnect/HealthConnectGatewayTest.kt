@@ -288,4 +288,71 @@ class HealthConnectGatewayTest {
         assertThat(gatedGw.pollAndImportExternalWeights(null, "acc")).isNull()
         assertThat(trackingClient.changeTokenCalls).isEqualTo(0)
     }
+
+    @Test
+    fun weight_only_off_electrode_measurement_writes_only_weight_and_height_with_zero_bia_records() = runTest {
+        val fake = FakePlatformClient()
+        val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
+        val now = 1_760_500_000_000L
+        val primary = HouseholdProfileEntity(
+            id = "p-hc-wo",
+            accountId = "acc",
+            displayName = "Souvik",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1994-01-01",
+            heightCm = 176.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        repo.createOrUpdateProfile(primary)
+
+        val weightOnlyReport = BodyMetricsEngine.calculate(
+            anthropometry = UserAnthropometry(BiologicalSex.MALE, 32, 176.0),
+            requestedTier = ScaleTier.CULT_BF01_4E,
+            weightKg = 18.70,
+            heartRateBpm = null,
+            singleFreq50KhzOhm = null,
+        )
+        assertThat(weightOnlyReport.hasMeasuredBia).isFalse()
+        val saved = repo.commitMeasurementAtomic(
+            accountId = "acc",
+            targetProfileId = primary.id,
+            assignmentState = "confirmed",
+            scaleDeviceId = null,
+            report = weightOnlyReport,
+            measuredAtMs = now,
+            imp50KhzOhm = null,
+            impHighOhm = null,
+            rawPackets = emptyList(),
+        )
+
+        val summary = gw.syncMeasurement(saved, primary, "Cult Smart Scale")
+        assertThat(summary.writtenRecords).isEqualTo(2)
+        assertThat(fake.inserted.filterIsInstance<WeightRecord>()).hasSize(1)
+        assertThat(fake.inserted.filterIsInstance<androidx.health.connect.client.records.HeightRecord>()).hasSize(1)
+        assertThat(fake.inserted.filterIsInstance<BodyFatRecord>()).isEmpty()
+        assertThat(fake.inserted.filterIsInstance<androidx.health.connect.client.records.LeanBodyMassRecord>()).isEmpty()
+        assertThat(fake.inserted.filterIsInstance<androidx.health.connect.client.records.BoneMassRecord>()).isEmpty()
+        assertThat(fake.inserted.filterIsInstance<androidx.health.connect.client.records.BodyWaterMassRecord>()).isEmpty()
+        assertThat(fake.inserted.filterIsInstance<androidx.health.connect.client.records.BasalMetabolicRateRecord>()).isEmpty()
+        assertThat(fake.inserted.filterIsInstance<androidx.health.connect.client.records.HeartRateRecord>()).isEmpty()
+
+        // Legacy fabricated ANTHROPOMETRIC_ESTIMATE rows must never pass Health Connect or UI metric decode
+        val legacySynthetic = saved.copy(
+            id = "legacy-synth-1",
+            impedance50KhzOhm = null,
+            metricsJson = """{"weight_kg":18.7,"body_fat_pct":5.0,"bmr_kcal":820}""",
+            provenanceJson = """{"weight_kg":"DIRECT_HARDWARE","body_fat_pct":"ANTHROPOMETRIC_ESTIMATE","bmr_kcal":"ANTHROPOMETRIC_ESTIMATE"}""",
+        )
+        assertThat(repo.decodeHonestMetric(legacySynthetic, "body_fat_pct")).isNull()
+        assertThat(repo.decodeHonestMetric(legacySynthetic, "bmr_kcal")).isNull()
+        assertThat(repo.decodeHonestMetric(legacySynthetic, "weight_kg")).isWithin(0.01).of(18.7)
+        val synthSummary = gw.syncMeasurement(legacySynthetic, primary, "Cult Smart Scale")
+        assertThat(synthSummary.writtenRecords).isEqualTo(2)
+        assertThat(fake.inserted.filterIsInstance<BodyFatRecord>()).isEmpty()
+    }
 }

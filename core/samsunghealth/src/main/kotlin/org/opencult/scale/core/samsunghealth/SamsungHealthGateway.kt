@@ -76,25 +76,49 @@ class SamsungHealthGateway @Inject constructor(
         activity: Activity,
         includeOptionalReads: Boolean = false,
     ): Result<Set<String>> {
-        val perms = buildSet {
-            addAll(SamsungHealthCapabilityCoordinator.coreConsentScopes)
-            if (includeOptionalReads) addAll(SamsungHealthCapabilityCoordinator.optionalConsentScopes)
+        val optional = if (includeOptionalReads) {
+            SamsungHealthCapabilityCoordinator.optionalConsentScopes
+        } else {
+            emptySet()
         }
+        val perms = SamsungHealthCapabilityCoordinator.coreConsentScopes + optional
         val res = bridge.requestPermissions(activity, perms)
         res.onSuccess { granted ->
             _consentState.value = when {
                 granted.containsAll(SamsungHealthCapabilityCoordinator.coreConsentScopes) ->
                     SamsungHealthConsentState.CONNECTED
+                granted.containsAll(SamsungHealthCapabilityCoordinator.readOnlyConsentScopes) ->
+                    SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
                 granted.isNotEmpty() -> SamsungHealthConsentState.PARTIAL_GRANT
                 else -> SamsungHealthConsentState.CONSENT_MISSING
             }
-        }.onFailure { err ->
-            val code = (err as? SamsungHealthSdkException)?.errorCode
-            if (code != null) {
-                val spec = SamsungHealthErrorTranslator.translate(code, err.message)
+            return res
+        }
+        val err = res.exceptionOrNull()
+        val code = (err as? SamsungHealthSdkException)?.errorCode
+        if (code == 2003 && bridge.isSdkBundled) {
+            val readOnlyPerms = SamsungHealthCapabilityCoordinator.readOnlyConsentScopes + optional
+            val readFallback = bridge.requestPermissions(activity, readOnlyPerms)
+            readFallback.onSuccess { readGranted ->
+                val spec = SamsungHealthErrorTranslator.translate(2003, err.message)
+                _lastErrorSpec.value = spec
+                _consentState.value = if (readGranted.isNotEmpty()) {
+                    SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
+                } else {
+                    SamsungHealthConsentState.CONSENT_MISSING
+                }
+            }.onFailure { fallbackErr ->
+                val fallbackCode = (fallbackErr as? SamsungHealthSdkException)?.errorCode ?: 2003
+                val spec = SamsungHealthErrorTranslator.translate(fallbackCode, fallbackErr.message)
                 _lastErrorSpec.value = spec
                 spec.consentStateOverride?.let { _consentState.value = it }
             }
+            return readFallback
+        }
+        if (code != null) {
+            val spec = SamsungHealthErrorTranslator.translate(code, err.message)
+            _lastErrorSpec.value = spec
+            spec.consentStateOverride?.let { _consentState.value = it }
         }
         return res
     }

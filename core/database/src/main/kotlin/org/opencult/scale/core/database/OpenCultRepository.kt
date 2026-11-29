@@ -13,6 +13,7 @@ import org.opencult.scale.core.bia.FullBodyCompositionReport
 import org.opencult.scale.core.bia.MetricProvenance
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.UserAnthropometry
+import org.opencult.scale.core.bia.isProScaleAdvertisedName
 import org.opencult.scale.core.database.entity.HealthConnectSyncLedgerEntity
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
@@ -224,6 +225,46 @@ class OpenCultRepository @Inject constructor(
                 ),
             )
         }
+    }
+
+    /**
+     * Repairs legacy `scale_devices` rows where a 4-electrode scale was mistakenly upgraded
+     * to `cult_pro_8e` despite non-Pro advertised name and zero captured `0xBE`/`0xA3` frames.
+     */
+    suspend fun repairMisclassifiedBf01Devices(accountId: String? = null): Int {
+        val now = System.currentTimeMillis()
+        var repaired = 0
+        db.withTransaction {
+            val devices = db.scaleDeviceDao().getDevices()
+                .filter { accountId == null || it.accountId == accountId }
+            for (dev in devices) {
+                if (dev.modelTier == "cult_pro_8e" &&
+                    !isProScaleAdvertisedName(dev.advertisedName) &&
+                    db.rawBlePacketDao().countPro8ePacketsForDevice(dev.id) == 0
+                ) {
+                    val fixed = dev.copy(
+                        modelTier = "cult_bf01_4e",
+                        electrodeCount = 4,
+                        updatedAtMs = now,
+                    )
+                    db.scaleDeviceDao().upsert(fixed)
+                    db.syncOutboxDao().enqueue(
+                        SyncOutboxEntity(
+                            id = UUID.randomUUID().toString(),
+                            entityType = "device",
+                            entityId = fixed.id,
+                            operation = "UPSERT",
+                            payloadJson = fixed.id,
+                            mutationId = UUID.randomUUID().toString(),
+                            createdAtMs = now,
+                            nextAttemptAtMs = now,
+                        ),
+                    )
+                    repaired++
+                }
+            }
+        }
+        return repaired
     }
 
     /**
@@ -619,6 +660,34 @@ class OpenCultRepository @Inject constructor(
         )
     }
 
+    fun hasMeasuredBia(measurement: MeasurementEntity): Boolean {
+        val prov = decodeProvenanceJson(measurement.provenanceJson)
+        val bfProv = prov["body_fat_pct"]
+        if (bfProv != null) {
+            return bfProv == MetricProvenance.DERIVED_8E_BIA || bfProv == MetricProvenance.DERIVED_4E_BIA
+        }
+        return measurement.impedance50KhzOhm != null ||
+            measurement.source == ScaleTier.CULT_PRO_8E.sourceWireName
+    }
+
+    fun decodeHonestMetric(measurement: MeasurementEntity, metricId: String): Double? {
+        if (metricId == "weight_kg") return measurement.weightKg
+        if (metricId == "heart_rate_bpm") return measurement.heartRateBpm?.toDouble()
+        val value = decodeMetricsJson(measurement.metricsJson)[metricId] ?: return null
+        if (metricId in NON_BIA_METRIC_IDS) return value
+        val prov = decodeProvenanceJson(measurement.provenanceJson)[metricId]
+        if (prov != null) {
+            return when (prov) {
+                MetricProvenance.DERIVED_8E_BIA,
+                MetricProvenance.DERIVED_4E_BIA,
+                MetricProvenance.DIRECT_HARDWARE, -> value
+                MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
+                MetricProvenance.UNAVAILABLE_ON_TIER, -> null
+            }
+        }
+        return if (hasMeasuredBia(measurement)) value else null
+    }
+
     fun decodeMetricsJson(raw: String): Map<String, Double?> =
         runCatching { json.decodeFromString<Map<String, Double?>>(raw) }.getOrElse { emptyMap() }
 
@@ -630,6 +699,18 @@ class OpenCultRepository @Inject constructor(
         }.getOrElse { emptyMap() }
 
     companion object {
+        private val NON_BIA_METRIC_IDS: Set<String> = setOf(
+            "weight_kg",
+            "bmi",
+            "who_bmi_category",
+            "standard_weight_kg",
+            "weight_control_kg",
+            "degree_of_obesity_pct",
+            "heart_rate_bpm",
+            "heart_index",
+            "ideal_weight_kg",
+        )
+
         fun externalImportUuid(externalRecordId: String): String =
             UUID.nameUUIDFromBytes("opencult:hc_ext:$externalRecordId".toByteArray(Charsets.UTF_8)).toString()
     }

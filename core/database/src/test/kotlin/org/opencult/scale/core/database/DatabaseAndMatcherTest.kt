@@ -221,4 +221,43 @@ class DatabaseAndMatcherTest {
         assertThat(db.scaleDeviceDao().getById("dev-1")?.deletedAtMs).isNotNull()
         assertThat(db.syncOutboxDao().getReadyBatch().any { it.entityType == "device" && it.operation == "DELETE" }).isTrue()
     }
+
+    @Test
+    fun repair_misclassified_bf01_devices_fixes_four_electrode_scales_and_keeps_genuine_pro() = runTest {
+        val now = 1_760_000_000_000L
+        val badBf01 = org.opencult.scale.core.database.entity.ScaleDeviceEntity(
+            id = "dev-cf",
+            accountId = "acc-1",
+            bleMacOrId = "CF:EA:06:10:52:42",
+            advertisedName = "Cult Smart Scale",
+            modelTier = "cult_pro_8e",
+            electrodeCount = 8,
+            lastSeenAtMs = now,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        val realPro = org.opencult.scale.core.database.entity.ScaleDeviceEntity(
+            id = "dev-pro",
+            accountId = "acc-1",
+            bleMacOrId = "AA:BB:CC:DD:EE:09",
+            advertisedName = "CULT_PRO_01",
+            modelTier = "cult_pro_8e",
+            electrodeCount = 8,
+            lastSeenAtMs = now,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        repo.upsertScaleDevice(badBf01)
+        repo.upsertScaleDevice(realPro)
+
+        val repaired = repo.repairMisclassifiedBf01Devices("acc-1")
+        assertThat(repaired).isEqualTo(1)
+
+        val fixedCf = db.scaleDeviceDao().getById("dev-cf")!!
+        val keptPro = db.scaleDeviceDao().getById("dev-pro")!!
+        assertThat(fixedCf.modelTier).isEqualTo("cult_bf01_4e")
+        assertThat(fixedCf.electrodeCount).isEqualTo(4)
+        assertThat(keptPro.modelTier).isEqualTo("cult_pro_8e")
+        assertThat(keptPro.electrodeCount).isEqualTo(8)
+    }
 }

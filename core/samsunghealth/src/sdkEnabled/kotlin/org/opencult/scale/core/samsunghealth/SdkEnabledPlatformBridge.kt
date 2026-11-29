@@ -80,6 +80,8 @@ class SdkEnabledPlatformBridge @Inject constructor() : SamsungHealthPlatformBrid
                 val consent = when {
                     grantedStrings.containsAll(SamsungHealthCapabilityCoordinator.coreConsentScopes) ->
                         SamsungHealthConsentState.CONNECTED
+                    grantedStrings.containsAll(SamsungHealthCapabilityCoordinator.readOnlyConsentScopes) ->
+                        SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
                     grantedStrings.isNotEmpty() -> SamsungHealthConsentState.PARTIAL_GRANT
                     else -> SamsungHealthConsentState.CONSENT_MISSING
                 }

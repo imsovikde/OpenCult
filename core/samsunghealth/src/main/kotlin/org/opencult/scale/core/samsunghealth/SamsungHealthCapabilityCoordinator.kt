@@ -46,6 +46,10 @@ object SamsungHealthCapabilityCoordinator {
         PERM_FLOORS_CLIMBED_READ,
     )
 
+    val readOnlyConsentScopes: Set<String> = coreConsentScopes
+        .filter { it.endsWith(":READ") }
+        .toCollection(linkedSetOf())
+
     fun scaleModelName(capabilityMode: ScaleCapabilityMode): String =
         if (capabilityMode == ScaleCapabilityMode.PRO) "Cult Smart Scale Pro" else "Cult Smart Scale"
 

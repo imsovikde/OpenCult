@@ -37,6 +37,7 @@ import dagger.Module
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import org.opencult.scale.core.bia.MetricProvenance
 import org.opencult.scale.core.bia.RecoveryInput
 import org.opencult.scale.core.bia.RecoveryReadinessReport
 import org.opencult.scale.core.bia.RecoveryScoreEngine
@@ -615,6 +616,10 @@ class HealthConnectGateway @Inject constructor(
 
         val granted = platformClient.getGrantedPermissions()
         val metrics = repository.decodeMetricsJson(measurement.metricsJson)
+        val provenance = repository.decodeProvenanceJson(measurement.provenanceJson)
+        val bfProvenance = provenance["body_fat_pct"]
+        val hasMeasuredBia = bfProvenance == MetricProvenance.DERIVED_8E_BIA ||
+            bfProvenance == MetricProvenance.DERIVED_4E_BIA
         val time = Instant.ofEpochMilli(measurement.measuredAtMs)
         val zoneOffset: ZoneOffset = ZoneId.systemDefault().rules.getOffset(time)
         val device = Device(
@@ -638,7 +643,7 @@ class HealthConnectGateway @Inject constructor(
                     },
                 )
             }
-            val bf = metrics["body_fat_pct"]
+            val bf = if (hasMeasuredBia) metrics["body_fat_pct"] else null
             if (bf != null && HealthPermission.getWritePermission(BodyFatRecord::class) in granted) {
                 add(
                     RecordDraft("body_fat", "BodyFatRecord", BodyFatRecord::class) { meta ->
@@ -646,7 +651,7 @@ class HealthConnectGateway @Inject constructor(
                     },
                 )
             }
-            val ffm = metrics["fat_free_mass_kg"]
+            val ffm = if (hasMeasuredBia) metrics["fat_free_mass_kg"] else null
             if (ffm != null && HealthPermission.getWritePermission(LeanBodyMassRecord::class) in granted) {
                 add(
                     RecordDraft("lean_mass", "LeanBodyMassRecord", LeanBodyMassRecord::class) { meta ->
@@ -654,7 +659,7 @@ class HealthConnectGateway @Inject constructor(
                     },
                 )
             }
-            val bone = metrics["bone_mass_kg"]
+            val bone = if (hasMeasuredBia) metrics["bone_mass_kg"] else null
             if (bone != null && HealthPermission.getWritePermission(BoneMassRecord::class) in granted) {
                 add(
                     RecordDraft("bone_mass", "BoneMassRecord", BoneMassRecord::class) { meta ->
@@ -662,7 +667,7 @@ class HealthConnectGateway @Inject constructor(
                     },
                 )
             }
-            val tbw = metrics["tbw_kg"]
+            val tbw = if (hasMeasuredBia) metrics["tbw_kg"] else null
             if (tbw != null && HealthPermission.getWritePermission(BodyWaterMassRecord::class) in granted) {
                 add(
                     RecordDraft("body_water", "BodyWaterMassRecord", BodyWaterMassRecord::class) { meta ->
@@ -670,7 +675,7 @@ class HealthConnectGateway @Inject constructor(
                     },
                 )
             }
-            val bmr = metrics["bmr_kcal"]
+            val bmr = if (hasMeasuredBia) metrics["bmr_kcal"] else null
             if (bmr != null && HealthPermission.getWritePermission(BasalMetabolicRateRecord::class) in granted) {
                 add(
                     RecordDraft("bmr", "BasalMetabolicRateRecord", BasalMetabolicRateRecord::class) { meta ->
@@ -678,7 +683,7 @@ class HealthConnectGateway @Inject constructor(
                     },
                 )
             }
-            val hr = measurement.heartRateBpm
+            val hr = measurement.heartRateBpm?.takeIf { it in 35..220 }
             if (hr != null && HealthPermission.getWritePermission(HeartRateRecord::class) in granted) {
                 add(
                     RecordDraft("heart_rate", "HeartRateRecord", HeartRateRecord::class) { meta ->

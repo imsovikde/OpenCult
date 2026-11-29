@@ -162,6 +162,14 @@ interface RawBlePacketDao {
 
     @Query("SELECT * FROM raw_ble_packets ORDER BY captured_at_ms DESC LIMIT :limit")
     fun observeLatest(limit: Int = 40): Flow<List<RawBlePacketEntity>>
+
+    @Query(
+        "SELECT COUNT(*) FROM raw_ble_packets p " +
+            "INNER JOIN measurements m ON p.measurement_id = m.id " +
+            "WHERE m.scale_device_id = :deviceId " +
+            "AND UPPER(p.packet_type_hex) IN ('0XBE', '0XA3')",
+    )
+    suspend fun countPro8ePacketsForDevice(deviceId: String): Int
 }
 
 @Dao

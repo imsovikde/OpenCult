@@ -147,4 +147,28 @@ class SamsungHealthCapabilityAndDedupTest {
         assertThat(merged.workoutsLast48h.any { it.category == "Running" }).isTrue()
         assertThat(merged.workoutsLast48h.any { it.category == "Stretching" }).isTrue()
     }
+
+    @Test
+    fun err_access_control_2003_on_write_falls_back_to_read_only_consent_scopes() = runTest {
+        val readOnlyBridge = object : SamsungHealthPlatformBridge by fakeBridge {
+            override val isSdkBundled: Boolean = true
+            override suspend fun requestPermissions(
+                activity: android.app.Activity,
+                permissions: Set<String>,
+            ): Result<Set<String>> {
+                if (permissions.any { it.endsWith(":WRITE") }) {
+                    return Result.failure(SamsungHealthSdkException(2003, "ERR_ACCESS_CONTROL"))
+                }
+                return Result.success(permissions)
+            }
+        }
+        val restrictedGateway = SamsungHealthGateway(ctx, db, repo, readOnlyBridge)
+        val activity = org.robolectric.Robolectric.buildActivity(android.app.Activity::class.java).create().get()
+
+        val result = restrictedGateway.requestPermissions(activity)
+        assertThat(result.isSuccess).isTrue()
+        assertThat(result.getOrNull()).containsExactlyElementsIn(SamsungHealthCapabilityCoordinator.readOnlyConsentScopes)
+        assertThat(restrictedGateway.consentState.value).isEqualTo(SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED)
+        assertThat(restrictedGateway.lastErrorSpec.value?.code).isEqualTo(2003)
+    }
 }

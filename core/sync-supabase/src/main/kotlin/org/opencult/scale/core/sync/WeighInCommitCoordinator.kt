@@ -4,6 +4,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.opencult.scale.core.bia.FullBodyCompositionReport
 import org.opencult.scale.core.bia.ScaleTier
+import org.opencult.scale.core.bia.isProScaleAdvertisedName
 import org.opencult.scale.core.database.HouseholdMatchOutcome
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
@@ -53,6 +54,8 @@ class WeighInCommitCoordinator @Inject constructor(
     private val activeMemberSession: ActiveMemberSession,
 ) {
     private val commitMutex = Mutex()
+    private val committedSessionIds = LinkedHashSet<String>()
+    private val committedResultsBySession = LinkedHashMap<String, WeighInCommitResult>()
     private var lastCommittedFingerprint: String? = null
     private var lastCommittedResult: WeighInCommitResult? = null
 
@@ -65,7 +68,11 @@ class WeighInCommitCoordinator @Inject constructor(
         input: WeighInCommitInput,
         overrideProfileId: String? = null,
     ): WeighInCommitResult = commitMutex.withLock {
-        val fingerprint = input.sessionFingerprint.ifBlank {
+        val explicitSessionId = input.sessionFingerprint.trim()
+        if (overrideProfileId == null && explicitSessionId.isNotBlank()) {
+            committedResultsBySession[explicitSessionId]?.let { return@withLock it }
+        }
+        val fingerprint = explicitSessionId.ifBlank {
             String.format(
                 Locale.US,
                 "%s|%.2f|%d|%d",
@@ -82,19 +89,39 @@ class WeighInCommitCoordinator @Inject constructor(
 
         val accountId = syncEngine.currentAccountIdOrGuest()
         val now = System.currentTimeMillis()
+        val hasPro8eFrames = input.rawPackets.any { pkt ->
+            pkt.packetTypeHex.equals("0xBE", ignoreCase = true) ||
+                pkt.packetTypeHex.equals("0xA3", ignoreCase = true)
+        }
+        val provedPro8e = input.report.effectiveTier.isEightElectrodeHardware() ||
+            input.detectedTier.isEightElectrodeHardware() ||
+            hasPro8eFrames ||
+            isProScaleAdvertisedName(input.deviceName)
+
+        var persistedModelTier = if (provedPro8e) "cult_pro_8e" else "cult_bf01_4e"
         val deviceEntityId = input.deviceMac
             .takeIf { it.isNotBlank() && !it.startsWith("SIM-") }
             ?.let { mac ->
                 val existing = db.scaleDeviceDao().findByMac(accountId, mac)
                 val id = existing?.id ?: UUID.randomUUID().toString()
+                val nextModelTier = when {
+                    provedPro8e -> "cult_pro_8e"
+                    existing != null -> existing.modelTier
+                    else -> "cult_bf01_4e"
+                }
+                val nextElectrodeCount = when {
+                    nextModelTier == "cult_pro_8e" -> 8
+                    else -> 4
+                }
+                persistedModelTier = nextModelTier
                 repository.upsertScaleDevice(
                     ScaleDeviceEntity(
                         id = id,
                         accountId = accountId,
                         bleMacOrId = mac,
-                        advertisedName = input.deviceName.ifBlank { "Cult Smart Scale" },
-                        modelTier = if (input.detectedTier == ScaleTier.CULT_BF01_4E) "cult_bf01_4e" else "cult_pro_8e",
-                        electrodeCount = if (input.detectedTier == ScaleTier.CULT_BF01_4E) 4 else 8,
+                        advertisedName = input.deviceName.ifBlank { existing?.advertisedName ?: "Cult Smart Scale" },
+                        modelTier = nextModelTier,
+                        electrodeCount = nextElectrodeCount,
                         lastBatteryPct = input.batteryPct,
                         lastSeenAtMs = now,
                         createdAtMs = existing?.createdAtMs ?: now,
@@ -147,9 +174,8 @@ class WeighInCommitCoordinator @Inject constructor(
         var shNote: String? = null
         if (outcome is HouseholdMatchOutcome.Unique) {
             val resolvedModel = when {
-                input.report.effectiveTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro"
-                input.report.effectiveTier == ScaleTier.CULT_PRO_FEET_ONLY ||
-                    input.detectedTier == ScaleTier.CULT_PRO_8E -> "Cult Smart Scale Pro (Foot Sensors)"
+                input.report.effectiveTier.isEightElectrodeHardware() -> "Cult Smart Scale Pro"
+                persistedModelTier == "cult_pro_8e" -> "Cult Smart Scale Pro (Foot Sensors)"
                 else -> "Cult Smart Scale"
             }
             val summary = healthConnectGateway.syncMeasurement(measurement, targetProfile, resolvedModel)
@@ -175,7 +201,21 @@ class WeighInCommitCoordinator @Inject constructor(
         )
         lastCommittedFingerprint = fingerprint
         lastCommittedResult = result
+        if (overrideProfileId == null && explicitSessionId.isNotBlank()) {
+            if (committedSessionIds.add(explicitSessionId)) {
+                while (committedSessionIds.size > MAX_SESSION_DEDUP_RING) {
+                    val oldest = committedSessionIds.first()
+                    committedSessionIds.remove(oldest)
+                    committedResultsBySession.remove(oldest)
+                }
+            }
+            committedResultsBySession[explicitSessionId] = result
+        }
         return@withLock result
+    }
+
+    companion object {
+        private const val MAX_SESSION_DEDUP_RING = 64
     }
 
     suspend fun resolveAmbiguousMember(measurementId: String, profileId: String) {
