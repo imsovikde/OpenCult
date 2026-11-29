@@ -38,6 +38,9 @@ sealed interface ParsedScaleFrame {
         val isHistory: Boolean,
         val historyIsoTimestamp: String?,
         val coalescedDuplicateDropped: Boolean,
+        val isMeasuringHeartRate: Boolean = false,
+        val isHeartRateCompleteFrame: Boolean = false,
+        val isWeightOnlyOffElectrode: Boolean = false,
         override val checksumValid: Boolean,
         override val packetTypeHex: String = "0xCF",
     ) : ParsedScaleFrame
@@ -93,7 +96,7 @@ sealed interface ParsedScaleFrame {
                 weightKg.compareTo(other.weightKg) == 0 &&
                 ((heartRateBpm == null && other.heartRateBpm == null) ||
                     (heartRateBpm != null && other.heartRateBpm != null &&
-                        heartRateBpm.toInt() == other.heartRateBpm.toInt())) &&
+                        heartRateBpm == other.heartRateBpm)) &&
                 ((singleFreq50KhzOhm == null && other.singleFreq50KhzOhm == null) ||
                     (singleFreq50KhzOhm != null && other.singleFreq50KhzOhm != null &&
                         java.lang.Double.compare(singleFreq50KhzOhm, other.singleFreq50KhzOhm) == 0)) &&
@@ -261,9 +264,26 @@ object ScaleFrameParser {
             (bytes[offset + 2].toInt() and 0xFF)
 
     /**
-     * Parses `0xCF` weight/status/history frames across both `CS-BF01` (`bytes[1]` HR 35..220,
-     * `bytes[5..6]` LE impedance 150..1200 ohm), legacy `OneByone` (`((b2<<8)+b1)*0.1`), and Pro 8E,
-     * enforcing INV-21 (SHAME-005) coalesced 20-byte duplicate disambiguation.
+     * Decodes BH11 / CultSmartScale `0xCF` bytes `[5..7]` 24-bit encoded whole-body 50 kHz impedance,
+     * reverse-engineered from `libbh1BodyComposition.so` (`Bh11DecodeImpedance`).
+     */
+    fun decodeBh11Impedance24Bit(b5: Int, b6: Int, b7: Int): Int? {
+        val u5 = b5 and 0xFF
+        val u6 = b6 and 0xFF
+        val u7 = b7 and 0xFF
+        val raw24 = (u7 shl 16) or (u6 shl 8) or u5
+        if (raw24 == 0 || raw24 == 0x00FFFFFF) return null
+        val upper = ((u6 and 0x0F) shl 8) or u7
+        val lower = (u5 shl 2) + ((u6 ushr 4) and 0x0F)
+        val diff = upper - lower
+        val ohm = diff / 2
+        return ohm.takeIf { it in 150..1200 }
+    }
+
+    /**
+     * Parses `0xCF` weight/status/history frames across `CF:EA:06:10:52:42` (`libbh1BodyComposition.so`
+     * 24-bit `bytes[5..7]` + Phase 2 HR `0x80`/`0xC0` in `bytes[1..2]`), legacy `OneByone`/`CS-BF01`,
+     * and Pro 8E, enforcing INV-21 (SHAME-005) coalesced 18/20-byte duplicate disambiguation.
      */
     fun parse0xCf(
         bytes: ByteArray,
@@ -275,7 +295,7 @@ object ScaleFrameParser {
         }
         val liveXor = xorRange(bytes, 0, 10)
         val liveChecksumOk = liveXor == (bytes[10].toInt() and 0xFF)
-        val isCoalescedDuplicate = bytes.size >= 18 &&
+        val isCoalescedDuplicate = (bytes.size == 20 || bytes.size >= 18) &&
             liveChecksumOk &&
             (bytes[11].toInt() and 0xFF) == 0xCF
 
@@ -286,14 +306,44 @@ object ScaleFrameParser {
 
         val b1 = bytes[1].toInt() and 0xFF
         val b2 = bytes[2].toInt() and 0xFF
-        val impField56 = ((bytes[6].toInt() and 0xFF) shl 8) or (bytes[5].toInt() and 0xFF)
-        val oneByoneImpedanceRaw = ((b2 shl 8) or b1)
+        val b5 = bytes[5].toInt() and 0xFF
+        val b6 = bytes[6].toInt() and 0xFF
+        val b7 = bytes[7].toInt() and 0xFF
+        val raw24 = (b7 shl 16) or (b6 shl 8) or b5
+        val word12 = (b2 shl 8) or b1
+        val impField56 = (b6 shl 8) or b5
+        val oneByoneImpedanceRaw = word12
         val isCsBf01Explicit = deviceName.contains("CS-BF", ignoreCase = true) ||
             deviceName.contains("BF01", ignoreCase = true)
         val isSettling = statusByte == 0x01
 
+        val isLiveStatusZeroLoad = !isHistory && !isSettling && statusByte == 0x00 && weightKg >= 2.0
+        val isMeasuringHeartRate = isLiveStatusZeroLoad && (b2 and 0xC0) == 0x80 && word12 > 12000
+        val isHeartRateCompleteFrame = isLiveStatusZeroLoad && (b2 and 0xC0) == 0xC0 && word12 > 12000
+        val isWeightOnlyOffElectrode = isLiveStatusZeroLoad && b2 == 0x00 && raw24 == 0
+
+        val bh11Ohm = if (!isSettling && expectedTier != ScaleTier.CULT_PRO_8E) {
+            decodeBh11Impedance24Bit(b5, b6, b7)?.toDouble()
+        } else {
+            null
+        }
+        val phase2PlaintextDeciOhm = if (isMeasuringHeartRate && raw24 != 0) {
+            ((((b2 and 0x3F) shl 8) or b1) / 10.0).takeIf { it in 150.0..1200.0 }
+        } else {
+            null
+        }
+        val legacyFallbackAllowed = bh11Ohm == null &&
+            !isMeasuringHeartRate &&
+            raw24 != 0 &&
+            raw24 != 0x00FFFFFF &&
+            ((b2 and 0x80) == 0 || (isCsBf01Explicit && b7 == 0 && impField56 in 150..1200))
+
         val singleFreqImp: Double? = when {
-            isSettling -> null
+            isSettling || isWeightOnlyOffElectrode -> null
+            expectedTier == ScaleTier.CULT_PRO_8E -> null
+            bh11Ohm != null -> bh11Ohm
+            phase2PlaintextDeciOhm != null -> phase2PlaintextDeciOhm
+            !legacyFallbackAllowed -> null
             expectedTier == ScaleTier.CULT_BF01_4E -> when {
                 impField56 in 150..1200 -> impField56.toDouble()
                 impField56 in 1500..12000 && (isCsBf01Explicit || oneByoneImpedanceRaw !in 1500..12000) ->
@@ -314,12 +364,15 @@ object ScaleFrameParser {
             b1 == 0x80 &&
             (statusByte == 0x05 || statusByte == 0x08)
         val heartRate = when {
-            isSettling || isProHandleFlagByte -> null
+            isHistory || isSettling || isProHandleFlagByte || isMeasuringHeartRate || isWeightOnlyOffElectrode -> null
+            isHeartRateCompleteFrame -> b1.takeIf { it in 35..220 }
             expectedTier == ScaleTier.CULT_BF01_4E &&
-                statusByte in setOf(0x00, 0x36) &&
+                statusByte in setOf(0x00, 0x36, 0x04) &&
+                (b2 and 0x80) == 0 &&
                 b1 in 35..220 &&
-                (isCsBf01Explicit || impField56 in 150..1200 || impField56 == 0) -> b1
+                (isCsBf01Explicit || bh11Ohm != null || impField56 in 150..1200) -> b1
             expectedTier != ScaleTier.CULT_BF01_4E &&
+                (b2 and 0x80) == 0 &&
                 b1 in 35..220 &&
                 statusByte in setOf(0x00, 0x05, 0x08) -> b1
             else -> null
@@ -344,12 +397,17 @@ object ScaleFrameParser {
             isSettledWeightOnly = statusByte == 0x00,
             isHandleReading = statusByte == 0x08,
             isHandleComplete = statusByte == 0x05,
-            isBf01Locked = statusByte == 0x36 || (expectedTier == ScaleTier.CULT_BF01_4E && statusByte == 0x00 && weightKg > 2.0),
+            isBf01Locked = statusByte == 0x36 ||
+                isHeartRateCompleteFrame ||
+                (expectedTier == ScaleTier.CULT_BF01_4E && statusByte == 0x00 && weightKg > 2.0),
             heartRateBpm = heartRate,
             singleFreq50KhzOhm = singleFreqImp,
             isHistory = isHistory,
             historyIsoTimestamp = historyTimestamp,
             coalescedDuplicateDropped = isCoalescedDuplicate,
+            isMeasuringHeartRate = isMeasuringHeartRate,
+            isHeartRateCompleteFrame = isHeartRateCompleteFrame,
+            isWeightOnlyOffElectrode = isWeightOnlyOffElectrode,
             checksumValid = checksumValid,
         )
     }

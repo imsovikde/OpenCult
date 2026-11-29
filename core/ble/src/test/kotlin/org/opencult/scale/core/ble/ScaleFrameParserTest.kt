@@ -50,7 +50,7 @@ class ScaleFrameParserTest {
         // Occult noise frame on CS-BF01 with out-of-range random [5..7]: suppressed cleanly
         val noisy = byteArrayOf(
             0xCF.toByte(), 0x42, 0x10, 0x4C, 0x1D,
-            0x32, 0x33, 0xDF.toByte(), 0x00, 0x00, 0x00,
+            0xFF.toByte(), 0x80.toByte(), 0x01, 0x00, 0x00, 0x00,
         ).also { arr ->
             var x = 0
             for (i in 0 until 10) x = x xor (arr[i].toInt() and 0xFF)
@@ -238,51 +238,163 @@ class ScaleFrameParserTest {
 
         // Single outlier impedance -> timeout falls back to feet-only with null impedance
         val smNoisy = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        smNoisy.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:11").also { smNoisy.markConnected() }
-        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 510, status = 0x00))
-        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 690, status = 0x00))
-        val lockedNoisy = smNoisy.confirmFeetOnlyAfterTimeout()
+        smNoisy.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:11").also { smNoisy.markConnected(10_000L) }
+        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x01), timestampMs = 10_200L)
+        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 510, status = 0x00), timestampMs = 10_400L)
+        smNoisy.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 690, status = 0x00), timestampMs = 10_600L)
+        val lockedNoisy = smNoisy.confirmEarlySave()
         assertThat(lockedNoisy.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(lockedNoisy.completedReport?.z50KhzOhm).isNull()
+        assertThat(lockedNoisy.completedReport?.hasMeasuredBia).isFalse()
 
-        // Consistent impedance requires 3 steady HR frames (HR_LOCK_FRAMES=3) before early completion,
-        // preventing premature pulse cutoff on the very first HR packet.
+        // Consistent impedance holds during Phase 2 HR until HR_LOCK_FRAMES=3 steady frames finish
         val smClean = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        smClean.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:12").also { smClean.markConnected() }
-        smClean.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00))
-        smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x00))
-        val holdingPhase2 = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 504, status = 0x36))
-        assertThat(holdingPhase2.phase).isEqualTo(WeighInPhase.FEET_ONLY_LOCKED)
+        smClean.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:12").also { smClean.markConnected(20_000L) }
+        smClean.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.0, imp = 0, status = 0x01), timestampMs = 20_200L)
+        smClean.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00), timestampMs = 20_400L)
+        smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x00), timestampMs = 20_600L)
+        val holdingPhase2 = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 504, status = 0x36), timestampMs = 20_800L)
+        assertThat(holdingPhase2.phase).isEqualTo(WeighInPhase.MEASURING_HEART_RATE)
         assertThat(holdingPhase2.completedReport).isNull()
 
-        val finalSnap = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x36))
+        val finalSnap = smClean.onRawPacket("fff4", makeCf(hr = 68, wKg = 74.2, imp = 502, status = 0x36), timestampMs = 21_000L)
         assertThat(finalSnap.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(finalSnap.completedReport?.effectiveTier).isEqualTo(ScaleTier.CULT_BF01_4E)
         assertThat(finalSnap.completedReport?.z50KhzOhm).isWithin(0.1).of(503.0)
         assertThat(finalSnap.completedReport?.heartRateBpm).isEqualTo(68)
+        assertThat(finalSnap.completedReport?.hasMeasuredBia).isTrue()
 
-        // 1 HR frame + 1 clean single-frequency impedance sample preserves both on post-lock disconnect/timeout
+        // 1 HR frame + 1 clean single-frequency impedance sample preserves both on early save/timeout
         val smOneHr = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        smOneHr.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:13").also { smOneHr.markConnected() }
-        smOneHr.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00))
-        smOneHr.onRawPacket("fff4", makeCf(hr = 71, wKg = 74.2, imp = 505, status = 0x36))
-        val disconnectOneHr = smOneHr.confirmFeetOnlyAfterTimeout()
+        smOneHr.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:13").also { smOneHr.markConnected(30_000L) }
+        smOneHr.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.0, imp = 0, status = 0x01), timestampMs = 30_200L)
+        smOneHr.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.2, imp = 0, status = 0x00), timestampMs = 30_400L)
+        smOneHr.onRawPacket("fff4", makeCf(hr = 71, wKg = 74.2, imp = 505, status = 0x36), timestampMs = 30_600L)
+        val disconnectOneHr = smOneHr.confirmEarlySave()
         assertThat(disconnectOneHr.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(disconnectOneHr.completedReport?.effectiveTier).isEqualTo(ScaleTier.CULT_BF01_4E)
         assertThat(disconnectOneHr.completedReport?.heartRateBpm).isEqualTo(71)
         assertThat(disconnectOneHr.completedReport?.z50KhzOhm).isWithin(0.1).of(505.0)
 
-        // 2 HR frames + dual consistent impedance settles cleanly on disconnect without premature cutoff before 3rd
+        // 2 HR frames + dual consistent impedance holds until 3rd frame or manual early save
         val smTwoHr = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        smTwoHr.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:14").also { smTwoHr.markConnected() }
-        smTwoHr.onRawPacket("fff4", makeCf(hr = 72, wKg = 74.2, imp = 506, status = 0x00))
-        val holdingTwoHr = smTwoHr.onRawPacket("fff4", makeCf(hr = 72, wKg = 74.2, imp = 508, status = 0x36))
-        assertThat(holdingTwoHr.phase).isEqualTo(WeighInPhase.FEET_ONLY_LOCKED)
+        smTwoHr.markConnecting("CS-BF01", "AA:BB:CC:DD:EE:14").also { smTwoHr.markConnected(40_000L) }
+        smTwoHr.onRawPacket("fff4", makeCf(hr = 0, wKg = 74.0, imp = 0, status = 0x01), timestampMs = 40_200L)
+        smTwoHr.onRawPacket("fff4", makeCf(hr = 72, wKg = 74.2, imp = 506, status = 0x00), timestampMs = 40_400L)
+        val holdingTwoHr = smTwoHr.onRawPacket("fff4", makeCf(hr = 72, wKg = 74.2, imp = 508, status = 0x36), timestampMs = 40_600L)
+        assertThat(holdingTwoHr.phase).isEqualTo(WeighInPhase.MEASURING_HEART_RATE)
         assertThat(holdingTwoHr.completedReport).isNull()
-        val disconnectTwoHr = smTwoHr.confirmFeetOnlyAfterTimeout()
+        val disconnectTwoHr = smTwoHr.confirmEarlySave()
         assertThat(disconnectTwoHr.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
         assertThat(disconnectTwoHr.completedReport?.heartRateBpm).isEqualTo(72)
         assertThat(disconnectTwoHr.completedReport?.z50KhzOhm).isWithin(0.1).of(507.0)
+    }
+
+    @Test
+    fun parses_all_real_cf_ea_06_bh11_24bit_and_phase2_hr_hardware_fixtures() {
+        // Real CF:EA:06:10:52:42 off-electrode standing on plastic (18.70 kg)
+        val offElectrode = ScaleFrameParser.parse("cf00004e07000000000086".hexToByteArray(), ScaleTier.CULT_BF01_4E)
+            as ParsedScaleFrame.WeightFrame
+        assertThat(offElectrode.checksumValid).isTrue()
+        assertThat(offElectrode.weightKg).isWithin(0.01).of(18.70)
+        assertThat(offElectrode.singleFreq50KhzOhm).isNull()
+        assertThat(offElectrode.heartRateBpm).isNull()
+        assertThat(offElectrode.isWeightOnlyOffElectrode).isTrue()
+        assertThat(offElectrode.isMeasuringHeartRate).isFalse()
+
+        // History frames (>= 18 bytes) decode BH11 24-bit impedance and mark isHistory = true
+        val hist1 = ScaleFrameParser.parse("cf00c04b1460672c00007b07ea0b1d071537".hexToByteArray(), ScaleTier.CULT_BF01_4E)
+            as ParsedScaleFrame.WeightFrame
+        assertThat(hist1.isHistory).isTrue()
+        assertThat(hist1.weightKg).isWithin(0.01).of(51.95)
+        assertThat(hist1.singleFreq50KhzOhm).isWithin(0.1).of(723.0)
+
+        val hist2 = ScaleFrameParser.parse("cf00c04b141d161b00004007ea0b1d071618".hexToByteArray(), ScaleTier.CULT_BF01_4E)
+            as ParsedScaleFrame.WeightFrame
+        assertThat(hist2.isHistory).isTrue()
+        assertThat(hist2.singleFreq50KhzOhm).isWithin(0.1).of(723.0)
+
+        val hist3 = ScaleFrameParser.parse("cf00c0a01e0404440000f507ea0b1d0f111f".hexToByteArray(), ScaleTier.CULT_BF01_4E)
+            as ParsedScaleFrame.WeightFrame
+        assertThat(hist3.isHistory).isTrue()
+        assertThat(hist3.weightKg).isWithin(0.01).of(78.40)
+        assertThat(hist3.singleFreq50KhzOhm).isWithin(0.1).of(538.0)
+
+        // Live Phase 2 HR in-progress barefoot captures at 78.15 kg: must NEVER report fake 44 bpm on 0x2c95
+        val barefootCases = listOf(
+            "cff094871eb4b70b00003a" to 536.0,
+            "cf2c95871e1d14b1000057" to 542.0,
+            "cffa94871e02043a000004" to 537.0,
+            "cf0495871e2b24e200002a" to 538.0,
+            "cf1895871eaca6f2000023" to 540.0,
+        )
+        barefootCases.forEach { (hex, expectedOhm) ->
+            val parsed = ScaleFrameParser.parse(hex.hexToByteArray(), ScaleTier.CULT_BF01_4E)
+                as ParsedScaleFrame.WeightFrame
+            assertThat(parsed.checksumValid).isTrue()
+            assertThat(parsed.isHistory).isFalse()
+            assertThat(parsed.weightKg).isWithin(0.01).of(78.15)
+            assertThat(parsed.singleFreq50KhzOhm).isWithin(0.1).of(expectedOhm)
+            assertThat(parsed.isMeasuringHeartRate).isTrue()
+            assertThat(parsed.isHeartRateCompleteFrame).isFalse()
+            assertThat(parsed.heartRateBpm).isNull()
+        }
+
+        // Phase 2 Heart Rate completed (b2 & 0xC0 == 0xC0): b1 = genuine 68 bpm (0x44), BH11 impedance = 538 ohm
+        val hrCompleteRaw = "cf44c0871e2b24e2000000".hexToByteArray().also { arr ->
+            var x = 0
+            for (i in 0 until 10) x = x xor (arr[i].toInt() and 0xFF)
+            arr[10] = x.toByte()
+        }
+        val hrDone = ScaleFrameParser.parse(hrCompleteRaw, ScaleTier.CULT_BF01_4E) as ParsedScaleFrame.WeightFrame
+        assertThat(hrDone.isHeartRateCompleteFrame).isTrue()
+        assertThat(hrDone.isMeasuringHeartRate).isFalse()
+        assertThat(hrDone.heartRateBpm).isEqualTo(68)
+        assertThat(hrDone.singleFreq50KhzOhm).isWithin(0.1).of(538.0)
+    }
+
+    @Test
+    fun ignores_history_and_connect_replay_frames_until_live_settling_then_finishes_on_hr_or_early_save() {
+        val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        sm.markConnecting("CultSmartScale", "CF:EA:06:10:52:42")
+        sm.markConnected(timestampMs = 1_000L)
+
+        // History frame must never contaminate live weight/impedance
+        val afterHist = sm.onRawPacket("fff4", "cf00c04b1460672c00007b07ea0b1d071537".hexToByteArray(), timestampMs = 1_100L)
+        assertThat(afterHist.liveWeightKg).isNull()
+
+        // Connect-time cached replay (status == 0x00 within <2s before settling) is rejected
+        val afterReplay = sm.onRawPacket("fff4", "cf1895871eaca6f2000023".hexToByteArray(), timestampMs = 1_200L)
+        assertThat(afterReplay.liveWeightKg).isNull()
+        assertThat(afterReplay.phase).isEqualTo(WeighInPhase.STEP_ON)
+
+        // Live settling (status == 0x01 at byte 9) activates live session
+        val settling = sm.onRawPacket("fff4", "cf0000401f000000000100".hexToByteArray().also { arr ->
+            var x = 0
+            for (i in 0 until 10) x = x xor (arr[i].toInt() and 0xFF)
+            arr[10] = x.toByte()
+        }, timestampMs = 1_400L)
+        assertThat(settling.phase).isEqualTo(WeighInPhase.WEIGHING_SETTLING)
+
+        // Barefoot 0x94/0x95 frames advance cleanly to MEASURING_HEART_RATE with real contact & null fake HR
+        sm.onRawPacket("fff4", "cff094871eb4b70b00003a".hexToByteArray(), timestampMs = 1_800L)
+        val phase2 = sm.onRawPacket("fff4", "cf2c95871e1d14b1000057".hexToByteArray(), timestampMs = 2_200L)
+        assertThat(phase2.phase).isEqualTo(WeighInPhase.MEASURING_HEART_RATE)
+        assertThat(phase2.hasElectrodeContact).isTrue()
+        assertThat(phase2.heartRateBpm).isNull()
+        assertThat(phase2.completedReport).isNull()
+
+        // Phase 2 HR complete (0xC0) finalizes immediately with real 68 bpm and measured BIA
+        val hrCompleteRaw = "cf44c0871e2b24e2000000".hexToByteArray().also { arr ->
+            var x = 0
+            for (i in 0 until 10) x = x xor (arr[i].toInt() and 0xFF)
+            arr[10] = x.toByte()
+        }
+        val locked = sm.onRawPacket("fff4", hrCompleteRaw, timestampMs = 14_000L)
+        assertThat(locked.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(locked.completedReport?.hasMeasuredBia).isTrue()
+        assertThat(locked.completedReport?.heartRateBpm).isEqualTo(68)
+        assertThat(locked.completedReport?.z50KhzOhm).isIn(com.google.common.collect.Range.closed(535.0, 542.0))
     }
 
     @Test

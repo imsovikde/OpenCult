@@ -29,6 +29,9 @@ enum class ScaleTier(val sourceWireName: String) {
     CULT_PRO_FEET_ONLY("ble_4e_feet"),
     CULT_BF01_4E("ble_4e_feet"),
     MANUAL_OR_IMPORT("manual"),
+    ;
+
+    fun isEightElectrodeHardware(): Boolean = this == CULT_PRO_8E
 }
 
 @Serializable
@@ -125,6 +128,15 @@ data class BodyMetricItem(
     val description: String = "",
 )
 
+fun isProScaleAdvertisedName(name: String?): Boolean {
+    val upper = name?.uppercase() ?: return false
+    return upper.contains("PRO") ||
+        upper.contains("BODYPOD") ||
+        upper.contains("CF586") ||
+        upper.contains("8E") ||
+        upper.contains("RUNSTAR R6")
+}
+
 fun resolveScaleCapabilityMode(
     pairedModelTiers: List<String>,
     preferredTierPref: String? = null,
@@ -176,21 +188,23 @@ data class FullBodyCompositionReport(
     val whoBmiCategory: String,
     val idealWeightKg: Double,
     val weightDeltaToTargetKg: Double,
+    val standardWeightKg: Double = 0.0,
+    val hasMeasuredBia: Boolean = false,
     val z50KhzOhm: Double?,
     val zHighKhzOhm: Double?,
     val coleR0Ohm: Double?,
     val coleRinfOhm: Double?,
-    val bodyFatPct: Double,
-    val fatMassKg: Double,
-    val fmiKgPerM2: Double,
-    val fatFreeMassKg: Double,
-    val ffmiKgPerM2: Double,
-    val subcutaneousFatPct: Double,
-    val visceralFatIndex: Double,
+    val bodyFatPct: Double?,
+    val fatMassKg: Double?,
+    val fmiKgPerM2: Double?,
+    val fatFreeMassKg: Double?,
+    val ffmiKgPerM2: Double?,
+    val subcutaneousFatPct: Double?,
+    val visceralFatIndex: Double?,
     val obesityDegreePct: Double,
-    val tbwPct: Double,
-    val tbwKg: Double,
-    val tbwLiters: Double,
+    val tbwPct: Double?,
+    val tbwKg: Double?,
+    val tbwLiters: Double?,
     val ecwLiters: Double?,
     val ecwPct: Double?,
     val icwLiters: Double?,
@@ -199,15 +213,15 @@ data class FullBodyCompositionReport(
     val icwKg: Double?,
     val ecwTbwRatio: Double?,
     val bcmKg: Double?,
-    val skeletalMuscleMassKg: Double,
-    val smiKgPerM2: Double,
-    val boneMassKg: Double,
-    val proteinKg: Double,
-    val bmrKcal: Int,
-    val tdeeSedentaryKcal: Int,
-    val tdeeKcal: Int,
-    val metabolicAgeYears: Int,
-    val compositeScore: Int,
+    val skeletalMuscleMassKg: Double?,
+    val smiKgPerM2: Double?,
+    val boneMassKg: Double?,
+    val proteinKg: Double?,
+    val bmrKcal: Int?,
+    val tdeeSedentaryKcal: Int?,
+    val tdeeKcal: Int?,
+    val metabolicAgeYears: Int?,
+    val compositeScore: Int?,
     val segmentalMuscle: SegmentalMass?,
     val segmentalFat: SegmentalMass?,
     val segmentalMusclePctStd: Map<String, Double> = emptyMap(),
@@ -217,10 +231,13 @@ data class FullBodyCompositionReport(
     val lowerSymmetryPct: Double?,
     val appendicularLeanMassKg: Double?,
     val asmiKgPerM2: Double?,
-    val weightControlKg: Double,
-    val fatControlKg: Double,
-    val muscleControlKg: Double,
-    val physiqueType: String,
-    val fatGrade: String,
+    val weightControlKg: Double?,
+    val fatControlKg: Double?,
+    val muscleControlKg: Double?,
+    val physiqueType: String?,
+    val fatGrade: String?,
+    val dciKcal: Int? = null,
+    val waistHipRatio: Double? = null,
+    val healthEvaluation: String? = null,
     val metrics: List<BodyMetricItem>,
 )

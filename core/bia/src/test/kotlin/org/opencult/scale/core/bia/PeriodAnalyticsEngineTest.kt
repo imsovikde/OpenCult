@@ -109,4 +109,25 @@ class PeriodAnalyticsEngineTest {
         assertThat(lifetimeCmp?.periodBLabel).isEqualTo("Opening 30 Days")
         assertThat(lifetimeCmp?.averageDelta).isWithin(0.01).of(-4.8)
     }
+
+    @Test
+    fun non_bia_null_and_nonfinite_points_are_excluded_without_zero_synthesis() {
+        val mixed = PeriodAnalyticsEngine.fromNullableValues(
+            listOf(
+                Triple("w1", ms(2026, 11, 2), 22.0),
+                Triple("w2_off_electrode", ms(2026, 11, 3), null),
+                Triple("w3_nan", ms(2026, 11, 4), Double.NaN),
+                Triple("w4", ms(2026, 11, 5), 21.0),
+            ),
+        )
+        assertThat(mixed.map { it.measurementId }).containsExactly("w1", "w4").inOrder()
+        val buckets = PeriodAnalyticsEngine.aggregateBuckets(
+            samples = mixed + TimestampedMetricSample("w5_inf", ms(2026, 11, 6), Double.POSITIVE_INFINITY),
+            granularity = TimeGranularity.WEEKLY,
+            zoneId = utc,
+        )
+        assertThat(buckets).hasSize(1)
+        assertThat(buckets.single().readingCount).isEqualTo(2)
+        assertThat(buckets.single().average).isWithin(0.01).of(21.5)
+    }
 }

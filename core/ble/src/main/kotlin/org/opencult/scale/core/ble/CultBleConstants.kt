@@ -45,12 +45,16 @@ object CultBleConstants {
 
     const val HANDSHAKE_SETTLE_DELAY_MS = 3000L
     const val IDLE_AFTER_LOCK_TIMEOUT_MS = 6_000L
+    const val WEIGHT_ONLY_GRACE_MS = 4_000L
     const val MAX_POST_LOCK_SESSION_MS = 45_000L
+    const val POST_COMMIT_MAC_COOLDOWN_MS = 25_000L
+    const val CONNECT_REPLAY_GUARD_MS = 2_000L
+    const val STATIC_PRELOCK_MIN_FRAMES = 4
     const val DF_GRACE_DEADLINE_MS = 1200L
     const val CCCD_INIT_FALLBACK_DELAY_MS = 350L
     const val BLE_SCAN_WINDOW_MS = 30_000L
     const val BLE_MAX_SCANS_PER_WINDOW = 5
-    const val CS_BF01_IMPEDANCE_TOLERANCE_OHM = 3.0
+    const val CS_BF01_IMPEDANCE_TOLERANCE_OHM = 15.0
     const val CS_BF01_MIN_CONSISTENT_IMPEDANCE_FRAMES = 2
     const val EXPECTED_8E_DF_FRAMES = 4
     const val WEIGHT_LOCK_FRAMES = 3
@@ -75,14 +79,8 @@ object CultBleConstants {
         else -> "Cult Smart Scale"
     }
 
-    fun isProDeviceName(name: String?): Boolean {
-        val upper = name?.uppercase() ?: return false
-        return upper.contains("PRO") ||
-            upper.contains("BODYPOD") ||
-            upper.contains("CF586") ||
-            upper.contains("8E") ||
-            upper.contains("RUNSTAR R6")
-    }
+    fun isProDeviceName(name: String?): Boolean =
+        org.opencult.scale.core.bia.isProScaleAdvertisedName(name)
 
     fun isStandardKnownDeviceName(name: String?): Boolean {
         val upper = name?.uppercase() ?: return false

@@ -67,17 +67,17 @@ class BodyMetricsEngineTest {
         assertThat(report.coleRinfOhm!!).isLessThan(bodyPod10ChannelImpedance.wholeBodyHighOhm)
         assertThat(report.ecwKg).isNotNull()
         assertThat(report.icwKg).isNotNull()
-        assertThat(report.ecwKg!! + report.icwKg!!).isWithin(0.001).of(report.tbwKg)
+        assertThat(report.ecwKg!! + report.icwKg!!).isWithin(0.001).of(report.tbwKg!!)
         assertThat(report.ecwTbwRatio!!).isIn(com.google.common.collect.Range.closed(0.34, 0.45))
 
         // 4-compartment mass closure: Fat + TBW + Protein + Mineral == Weight
         val mineralKg = report.metrics.first { it.id == "mineral_mass_kg" }.value!!
-        assertThat(report.fatMassKg + report.tbwKg + report.proteinKg + mineralKg)
+        assertThat(report.fatMassKg!! + report.tbwKg + report.proteinKg!! + mineralKg)
             .isWithin(0.05)
             .of(report.weightKg)
 
         // Segmental 5-part mass conservation (M-46..M-55)
-        assertThat(report.segmentalMuscle!!.sumKg).isWithin(0.001).of(report.skeletalMuscleMassKg)
+        assertThat(report.segmentalMuscle!!.sumKg).isWithin(0.001).of(report.skeletalMuscleMassKg!!)
         assertThat(report.segmentalFat!!.sumKg).isWithin(0.001).of(report.fatMassKg)
         // Asymmetry sensitivity check: highRightLegOhm (219.1) != highLeftLegOhm (229.5) -> RL > LL muscle
         assertThat(report.segmentalMuscle.rightLegKg).isGreaterThan(report.segmentalMuscle.leftLegKg)
@@ -130,26 +130,38 @@ class BodyMetricsEngineTest {
         assertThat(report.segmentalMuscle).isNull()
         assertThat(report.metrics.first { it.prdCode == "M-12" }.provenance).isEqualTo(MetricProvenance.DERIVED_4E_BIA)
         assertThat(report.metrics.first { it.prdCode == "M-46" }.provenance).isEqualTo(MetricProvenance.UNAVAILABLE_ON_TIER)
-        assertThat(report.bmrKcal).isGreaterThan(1000)
+        assertThat(report.bmrKcal!!).isGreaterThan(1000)
     }
 
     @Test
-    fun extreme_light_and_heavy_subjects_stay_bounded_and_non_nan() {
-        val light = BodyMetricsEngine.calculate(
+    fun extreme_light_and_heavy_subjects_stay_bounded_and_weight_only_never_fabricates_bia() {
+        val lightWeightOnly = BodyMetricsEngine.calculate(
             anthropometry = UserAnthropometry(BiologicalSex.FEMALE, ageYears = 19, heightCm = 150.0),
-            requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
+            requestedTier = ScaleTier.CULT_BF01_4E,
             weightKg = 42.0,
         )
-        val heavy = BodyMetricsEngine.calculate(
+        val heavyMeasured = BodyMetricsEngine.calculate(
             anthropometry = UserAnthropometry(BiologicalSex.MALE, ageYears = 55, heightCm = 192.0),
             requestedTier = ScaleTier.CULT_BF01_4E,
             weightKg = 148.0,
             singleFreq50KhzOhm = 390.0,
         )
 
-        assertThat(light.bodyFatPct).isIn(com.google.common.collect.Range.closed(5.0, 58.0))
-        assertThat(heavy.bodyFatPct).isIn(com.google.common.collect.Range.closed(5.0, 58.0))
-        assertThat(heavy.metrics.all { it.formattedValue != "NaN" }).isTrue()
+        assertThat(lightWeightOnly.hasMeasuredBia).isFalse()
+        assertThat(lightWeightOnly.weightKg).isWithin(0.01).of(42.0)
+        assertThat(lightWeightOnly.bmi).isGreaterThan(15.0)
+        assertThat(lightWeightOnly.bodyFatPct).isNull()
+        assertThat(lightWeightOnly.skeletalMuscleMassKg).isNull()
+        assertThat(lightWeightOnly.tbwKg).isNull()
+        assertThat(lightWeightOnly.boneMassKg).isNull()
+        assertThat(lightWeightOnly.proteinKg).isNull()
+        assertThat(lightWeightOnly.bmrKcal).isNull()
+        assertThat(lightWeightOnly.metrics.first { it.id == "body_fat_pct" }.statusLabel)
+            .isEqualTo("Electrodes Not Touched")
+
+        assertThat(heavyMeasured.hasMeasuredBia).isTrue()
+        assertThat(heavyMeasured.bodyFatPct).isIn(com.google.common.collect.Range.closed(5.0, 58.0))
+        assertThat(heavyMeasured.metrics.all { it.formattedValue != "NaN" }).isTrue()
     }
 
     @Test
@@ -171,7 +183,7 @@ class BodyMetricsEngineTest {
             dualFreqImpedance = null,
         )
 
-        assertThat(femaleReport.bodyFatPct).isGreaterThan(maleReport.bodyFatPct)
+        assertThat(femaleReport.bodyFatPct!!).isGreaterThan(maleReport.bodyFatPct!!)
         assertThat(femaleReport.idealWeightKg).isLessThan(maleReport.idealWeightKg)
     }
 

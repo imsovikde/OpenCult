@@ -130,6 +130,7 @@ class CultBleController @Inject constructor(
     private var stateMachine: ScaleSessionStateMachine? = null
     private var activeAnthropometry: UserAnthropometry? = null
     private var settleTimeoutJob: Job? = null
+    private var activeSettleTimerPhase: WeighInPhase? = null
     private var maxPostLockJob: Job? = null
     private var dfGraceJob: Job? = null
     private var deferredScanJob: Job? = null
@@ -142,6 +143,7 @@ class CultBleController @Inject constructor(
     private val scanStartTimestampsMs = ArrayDeque<Long>()
     private val pendingHandshakes = HashMap<String, PendingHandshake>()
     private val retriedServiceCacheAddresses = HashSet<String>()
+    private val postCommitCooldownUntilMs = HashMap<String, Long>()
     private val runstarOutgoingSeq = AtomicInteger(0)
 
     private val _state = MutableStateFlow(BleHardwareUiState())
@@ -228,6 +230,9 @@ class CultBleController @Inject constructor(
                 )
             }
             return
+        }
+        synchronized(postCommitCooldownUntilMs) {
+            postCommitCooldownUntilMs.clear()
         }
         passiveReconnectTargetMacs = emptyMap()
         discoveredMap.clear()
@@ -417,6 +422,7 @@ class CultBleController @Inject constructor(
         runCatching { mgr.stopScan() }
         dfGraceJob?.cancel()
         settleTimeoutJob?.cancel()
+        activeSettleTimerPhase = null
         maxPostLockJob?.cancel()
         activeAnthropometry = anthropometry
         val resolvedRawName = safePeripheralName(peripheral)
@@ -447,16 +453,56 @@ class CultBleController @Inject constructor(
         }
     }
 
-    fun confirmFeetOnlyReading() {
+    internal fun recordPostCommitCooldown(
+        mac: String,
+        nowMs: Long = System.currentTimeMillis(),
+        durationMs: Long = CultBleConstants.POST_COMMIT_MAC_COOLDOWN_MS,
+    ) {
+        if (mac.isBlank() || mac.startsWith("SIM-")) return
+        synchronized(postCommitCooldownUntilMs) {
+            postCommitCooldownUntilMs[mac.uppercase()] = nowMs + durationMs
+        }
+    }
+
+    fun isMacInPostCommitCooldown(
+        mac: String,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (mac.isBlank()) return false
+        val key = mac.uppercase()
+        synchronized(postCommitCooldownUntilMs) {
+            val until = postCommitCooldownUntilMs[key] ?: return false
+            if (nowMs >= until) {
+                postCommitCooldownUntilMs.remove(key)
+                return false
+            }
+            return true
+        }
+    }
+
+    internal fun isPassiveTargetCoolingDown(
+        discoveredAddress: String,
+        matchedTarget: SavedScaleTarget?,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Boolean = isMacInPostCommitCooldown(discoveredAddress, nowMs) ||
+        (matchedTarget != null && isMacInPostCommitCooldown(matchedTarget.address, nowMs))
+
+    fun confirmEarlySave() {
         onBleThread {
             val sm = stateMachine ?: return@onBleThread
             settleTimeoutJob?.cancel()
+            activeSettleTimerPhase = null
             maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
-            val snap = sm.confirmFeetOnlyAfterTimeout()
+            val snap = sm.confirmEarlySave()
+            if (snap.completedReport != null) {
+                recordPostCommitCooldown(snap.deviceMac)
+            }
             _state.update { it.copy(session = snap) }
         }
     }
+
+    fun confirmFeetOnlyReading() = confirmEarlySave()
 
     /**
      * Replays an exact captured BLE packet sequence deterministically (usable ONLY from the
@@ -503,8 +549,14 @@ class CultBleController @Inject constructor(
     fun clearCompletedSessionForIdle() {
         onBleThread {
             settleTimeoutJob?.cancel()
+            activeSettleTimerPhase = null
             maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
+            val finishedMac = stateMachine?.current()?.deviceMac?.takeIf { it.isNotBlank() }
+                ?: activePeripheral?.address
+            if (!finishedMac.isNullOrBlank()) {
+                recordPostCommitCooldown(finishedMac)
+            }
             activePeripheral?.let { p ->
                 clearHandshake(p.address)
                 runCatching { centralManager?.cancelConnection(p) }
@@ -520,6 +572,7 @@ class CultBleController @Inject constructor(
     fun disconnectAndReset() {
         onBleThread {
             settleTimeoutJob?.cancel()
+            activeSettleTimerPhase = null
             maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
             deferredScanJob?.cancel()
@@ -631,7 +684,10 @@ class CultBleController @Inject constructor(
             val devicesSnapshot = discoveredMap.values.toList()
             _state.update { it.copy(discoveredDevices = devicesSnapshot) }
 
-            if (matchedTarget != null && _state.value.isPassiveAutoConnecting) {
+            if (matchedTarget != null &&
+                _state.value.isPassiveAutoConnecting &&
+                !isPassiveTargetCoolingDown(peripheral.address, matchedTarget)
+            ) {
                 passiveReconnectTargetMacs = emptyMap()
                 val provider = passiveAnthropometryProvider ?: return
                 scope.launch {
@@ -664,6 +720,7 @@ class CultBleController @Inject constructor(
             clearHandshake(peripheral.address)
             activePeripheral = null
             settleTimeoutJob?.cancel()
+            activeSettleTimerPhase = null
             maxPostLockJob?.cancel()
             dfGraceJob?.cancel()
             val sm = stateMachine
@@ -673,12 +730,16 @@ class CultBleController @Inject constructor(
                     val finalized = if (sm.has8EImpedanceReadyAndAwaitingDf()) {
                         sm.complete8EOnGraceDeadline()
                     } else {
-                        sm.confirmFeetOnlyAfterTimeout()
+                        sm.confirmEarlySave()
+                    }
+                    if (finalized.completedReport != null) {
+                        recordPostCommitCooldown(finalized.deviceMac.ifBlank { peripheral.address })
                     }
                     _state.update { it.copy(session = finalized) }
                     return
                 }
                 if (cur.completedReport != null) {
+                    recordPostCommitCooldown(cur.deviceMac.ifBlank { peripheral.address })
                     return
                 }
             }
@@ -968,7 +1029,9 @@ class CultBleController @Inject constructor(
             if (updated.completedReport != null) {
                 dfGraceJob?.cancel()
                 settleTimeoutJob?.cancel()
+                activeSettleTimerPhase = null
                 maxPostLockJob?.cancel()
+                recordPostCommitCooldown(updated.deviceMac.ifBlank { peripheral.address })
                 return
             }
 
@@ -977,27 +1040,71 @@ class CultBleController @Inject constructor(
                     dfGraceJob = scope.launch {
                         delay(CultBleConstants.DF_GRACE_DEADLINE_MS)
                         maxPostLockJob?.cancel()
-                        _state.update { it.copy(session = sm.complete8EOnGraceDeadline()) }
+                        val completed = sm.complete8EOnGraceDeadline()
+                        if (completed.completedReport != null) {
+                            recordPostCommitCooldown(completed.deviceMac.ifBlank { peripheral.address })
+                        }
+                        _state.update { it.copy(session = completed) }
                     }
                 }
-            } else if (updated.phase == WeighInPhase.FEET_ONLY_LOCKED || updated.phase == WeighInPhase.HOLD_HANDLES_BIA) {
+            } else if (updated.phase == WeighInPhase.MEASURING_HEART_RATE) {
+                // Phase 2 HR holds up to MAX_POST_LOCK_SESSION_MS (45s) without 6s premature cutoff.
                 settleTimeoutJob?.cancel()
+                activeSettleTimerPhase = null
+                if (maxPostLockJob?.isActive != true) {
+                    maxPostLockJob = scope.launch {
+                        delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
+                        val curPhase = stateMachine?.current()?.phase
+                        if (curPhase == WeighInPhase.MEASURING_HEART_RATE ||
+                            curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION ||
+                            curPhase == WeighInPhase.HOLD_HANDLES_BIA ||
+                            curPhase == WeighInPhase.WEIGHT_ONLY_LOCKED
+                        ) {
+                            confirmEarlySave()
+                        }
+                    }
+                }
+            } else if (updated.phase == WeighInPhase.WEIGHT_ONLY_LOCKED) {
+                if (activeSettleTimerPhase != WeighInPhase.WEIGHT_ONLY_LOCKED || settleTimeoutJob?.isActive != true) {
+                    settleTimeoutJob?.cancel()
+                    activeSettleTimerPhase = WeighInPhase.WEIGHT_ONLY_LOCKED
+                    settleTimeoutJob = scope.launch {
+                        delay(CultBleConstants.WEIGHT_ONLY_GRACE_MS)
+                        if (stateMachine?.current()?.phase == WeighInPhase.WEIGHT_ONLY_LOCKED) {
+                            confirmEarlySave()
+                        }
+                    }
+                }
+                if (maxPostLockJob?.isActive != true) {
+                    maxPostLockJob = scope.launch {
+                        delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
+                        if (stateMachine?.current()?.phase == WeighInPhase.WEIGHT_ONLY_LOCKED) {
+                            confirmEarlySave()
+                        }
+                    }
+                }
+            } else if (updated.phase == WeighInPhase.MEASURING_BODY_COMPOSITION || updated.phase == WeighInPhase.HOLD_HANDLES_BIA) {
+                settleTimeoutJob?.cancel()
+                activeSettleTimerPhase = updated.phase
                 settleTimeoutJob = scope.launch {
                     delay(CultBleConstants.IDLE_AFTER_LOCK_TIMEOUT_MS)
                     val curPhase = stateMachine?.current()?.phase
-                    if (curPhase == WeighInPhase.FEET_ONLY_LOCKED || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
-                        confirmFeetOnlyReading()
+                    if (curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
+                        confirmEarlySave()
                     }
                 }
                 if (maxPostLockJob?.isActive != true) {
                     maxPostLockJob = scope.launch {
                         delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
                         val curPhase = stateMachine?.current()?.phase
-                        if (curPhase == WeighInPhase.FEET_ONLY_LOCKED || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
-                            confirmFeetOnlyReading()
+                        if (curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
+                            confirmEarlySave()
                         }
                     }
                 }
+            } else if (activeSettleTimerPhase != null) {
+                settleTimeoutJob?.cancel()
+                activeSettleTimerPhase = null
             }
         }
 

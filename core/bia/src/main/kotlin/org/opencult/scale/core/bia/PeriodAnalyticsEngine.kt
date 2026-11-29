@@ -57,12 +57,20 @@ data class PeriodComparisonResult(
 
 object PeriodAnalyticsEngine {
 
+    fun filterValidSamples(samples: List<TimestampedMetricSample>): List<TimestampedMetricSample> =
+        samples.filter { it.value.isFinite() }
+
+    fun fromNullableValues(entries: List<Triple<String, Long, Double?>>): List<TimestampedMetricSample> =
+        entries.mapNotNull { (id, ms, value) ->
+            value?.takeIf { it.isFinite() }?.let { TimestampedMetricSample(id, ms, it) }
+        }
+
     fun aggregateBuckets(
         samples: List<TimestampedMetricSample>,
         granularity: TimeGranularity,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<PeriodBucketSummary> {
-        val sorted = samples.sortedBy { it.measuredAtMs }
+        val sorted = filterValidSamples(samples).sortedBy { it.measuredAtMs }
         if (sorted.isEmpty()) return emptyList()
 
         return when (granularity) {
@@ -141,7 +149,7 @@ object PeriodAnalyticsEngine {
         samples: List<TimestampedMetricSample>,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): PeriodBucketSummary? {
-        val sorted = samples.sortedBy { it.measuredAtMs }
+        val sorted = filterValidSamples(samples).sortedBy { it.measuredAtMs }
         if (sorted.isEmpty()) return null
         val firstDate = Instant.ofEpochMilli(sorted.first().measuredAtMs).atZone(zoneId).toLocalDate()
         val mShort = firstDate.month.getDisplayName(TextStyle.SHORT, Locale.US)
@@ -195,7 +203,7 @@ object PeriodAnalyticsEngine {
         unit: String,
         zoneId: ZoneId = ZoneId.systemDefault(),
     ): PeriodComparisonResult? {
-        val sorted = samples.sortedBy { it.measuredAtMs }
+        val sorted = filterValidSamples(samples).sortedBy { it.measuredAtMs }
         if (sorted.size < 2) return null
 
         if (granularity != TimeGranularity.LIFETIME) {

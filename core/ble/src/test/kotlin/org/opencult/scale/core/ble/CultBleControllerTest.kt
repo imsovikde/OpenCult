@@ -221,4 +221,33 @@ class CultBleControllerTest {
         )
         assertThat(unrelated).isNull()
     }
+
+    @Test
+    fun post_commit_cooldown_blocks_passive_reconnection_for_25s_window_and_expires() {
+        val baseContext: Context = ApplicationProvider.getApplicationContext()
+        val controller = CultBleController(baseContext)
+        val target = SavedScaleTarget(
+            address = "CF:EA:06:10:52:42",
+            advertisedName = "Cult Smart Scale",
+            tier = ScaleTier.CULT_BF01_4E,
+        )
+
+        val t0 = 100_000L
+        controller.recordPostCommitCooldown("cf:ea:06:10:52:42", nowMs = t0)
+
+        assertThat(controller.isMacInPostCommitCooldown("CF:EA:06:10:52:42", nowMs = t0 + 10_000L)).isTrue()
+        assertThat(
+            controller.isPassiveTargetCoolingDown(
+                discoveredAddress = "6E:99:12:34:56:78",
+                matchedTarget = target,
+                nowMs = t0 + 24_999L,
+            ),
+        ).isTrue()
+        assertThat(
+            controller.isMacInPostCommitCooldown(
+                mac = "CF:EA:06:10:52:42",
+                nowMs = t0 + CultBleConstants.POST_COMMIT_MAC_COOLDOWN_MS,
+            ),
+        ).isFalse()
+    }
 }

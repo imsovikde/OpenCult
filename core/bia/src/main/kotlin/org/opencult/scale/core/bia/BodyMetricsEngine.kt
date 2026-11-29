@@ -208,7 +208,8 @@ object BodyMetricsEngine {
 
         val z50 = when (tier) {
             ScaleTier.CULT_PRO_8E -> dualFreqImpedance!!.wholeBody50KhzEquivalentOhm
-            ScaleTier.CULT_BF01_4E -> singleFreq50KhzOhm?.takeIf { it in 150.0..1200.0 }
+            ScaleTier.CULT_BF01_4E, ScaleTier.CULT_PRO_FEET_ONLY ->
+                singleFreq50KhzOhm?.takeIf { it in 150.0..1200.0 }
             else -> null
         }
         val zHigh = if (tier == ScaleTier.CULT_PRO_8E && dualFreqImpedance != null) {
@@ -236,54 +237,29 @@ object BodyMetricsEngine {
             coleRinf = null
         }
 
-        val hasBia = z50 != null && (tier == ScaleTier.CULT_PRO_8E || tier == ScaleTier.CULT_BF01_4E)
+        val standardWeightKg = (22.0 * heightM * heightM).coerceIn(35.0, 140.0)
+        val hasBia = z50 != null && tier != ScaleTier.MANUAL_OR_IMPORT
         val compositionProvenance = when {
             tier == ScaleTier.CULT_PRO_8E -> MetricProvenance.DERIVED_8E_BIA
-            hasBia && tier == ScaleTier.CULT_BF01_4E -> MetricProvenance.DERIVED_4E_BIA
-            else -> MetricProvenance.ANTHROPOMETRIC_ESTIMATE
+            hasBia -> MetricProvenance.DERIVED_4E_BIA
+            else -> MetricProvenance.UNAVAILABLE_ON_TIER
         }
+        val noBiaStatus = "Electrodes Not Touched"
+        val isMale = anthropometry.sex == BiologicalSex.MALE
+        val idealBf = if (isMale) 15.0 else 23.0
 
-        val rawFfm = if (hasBia) {
-            val h2OverZ = (anthropometry.heightCm * anthropometry.heightCm) / z50
-            val baseFfm = if (anthropometry.sex == BiologicalSex.MALE) {
-                -10.68 + 0.65 * h2OverZ + 0.26 * weightKg + 0.02 * z50
-            } else {
-                -9.53 + 0.69 * h2OverZ + 0.17 * weightKg + 0.02 * z50
-            }
-            val athleteOffset = if (anthropometry.athleteMode) 1.8 else 0.0
-            (baseFfm + athleteOffset).coerceIn(weightKg * 0.42, weightKg * 0.94)
-        } else {
-            val deurenbergFatPct = (1.20 * bmi + 0.23 * anthropometry.ageYears - 10.8 * sexCode - 5.4)
-                .coerceIn(5.0, 58.0)
-            weightKg * (1.0 - deurenbergFatPct / 100.0)
-        }
-
-        val fatMassKg = (weightKg - rawFfm).coerceIn(weightKg * 0.05, weightKg * 0.58)
-        val fatFreeMassKg = (weightKg - fatMassKg).coerceAtLeast(1.0)
-        val bodyFatPct = ((fatMassKg / weightKg) * 100.0).coerceIn(5.0, 58.0)
-        val fmi = fatMassKg / (heightM * heightM)
-        val ffmi = fatFreeMassKg / (heightM * heightM)
-
-        val visceralFatIndex = ((bodyFatPct * 0.32) + (bmi * 0.18) + (if (anthropometry.sex == BiologicalSex.MALE) 1.2 else 0.4) - 4.5)
-            .coerceIn(1.0, 30.0)
-        val visceralFatMassKg = (fatMassKg * (0.06 + visceralFatIndex * 0.008).coerceIn(0.05, 0.28))
-        val subcutaneousFatPct = (bodyFatPct * 0.86).coerceIn(3.5, bodyFatPct)
-        val subcutaneousFatMassKg = (fatMassKg - visceralFatMassKg).coerceAtLeast(0.1)
-
-        // Hydration & Cole dual-frequency ECW/ICW model (8E-exclusive for ECW/ICW/BCM)
-        val tbwKg = if (hasBia) {
-            (fatFreeMassKg * 0.732).coerceIn(weightKg * 0.28, weightKg * 0.72)
-        } else {
-            val watson = if (anthropometry.sex == BiologicalSex.MALE) {
-                2.447 - 0.09156 * anthropometry.ageYears + 0.1074 * anthropometry.heightCm + 0.3362 * weightKg
-            } else {
-                -2.097 + 0.1069 * anthropometry.heightCm + 0.2466 * weightKg
-            }
-            watson.coerceIn(weightKg * 0.28, weightKg * 0.72)
-        }
-        val tbwLiters = tbwKg / WATER_DENSITY_36C
-        val tbwPct = (tbwKg / weightKg) * 100.0
-
+        val fatMassKg: Double?
+        val fatFreeMassKg: Double?
+        val bodyFatPct: Double?
+        val fmi: Double?
+        val ffmi: Double?
+        val visceralFatIndex: Double?
+        val visceralFatMassKg: Double?
+        val subcutaneousFatPct: Double?
+        val subcutaneousFatMassKg: Double?
+        val tbwKg: Double?
+        val tbwLiters: Double?
+        val tbwPct: Double?
         val ecwTbwRatio: Double?
         val ecwKg: Double?
         val icwKg: Double?
@@ -292,74 +268,22 @@ object BodyMetricsEngine {
         val icwLiters: Double?
         val icwPct: Double?
         val bcmKg: Double?
-        if (tier == ScaleTier.CULT_PRO_8E && dualFreqImpedance != null && coleR0 != null && coleR0 > 0.0) {
-            // De Lorenzo (1997) Eq. B2 on two-band inverted Cole R0 with clinical ECW/TBW bounds
-            val kEcw = if (anthropometry.sex == BiologicalSex.MALE) K_ECW_M else K_ECW_F
-            val ecwDeLorenzo = kEcw * ((anthropometry.heightCm * anthropometry.heightCm * sqrt(weightKg)) / coleR0).pow(2.0 / 3.0)
-            val ratio = (ecwDeLorenzo / tbwKg.coerceAtLeast(1.0)).coerceIn(0.34, 0.45)
-            ecwTbwRatio = ratio
-            ecwKg = tbwKg * ratio
-            icwKg = tbwKg - ecwKg
-            ecwLiters = ecwKg / WATER_DENSITY_36C
-            icwLiters = icwKg / WATER_DENSITY_36C
-            ecwPct = (ecwKg / weightKg) * 100.0
-            icwPct = (icwKg / weightKg) * 100.0
-            bcmKg = (icwKg / 0.70).coerceAtMost(fatFreeMassKg * 0.72)
-        } else {
-            ecwTbwRatio = null
-            ecwKg = null
-            icwKg = null
-            ecwLiters = null
-            ecwPct = null
-            icwLiters = null
-            icwPct = null
-            bcmKg = null
-        }
-
-        // Janssen SMM (2000) when BIA impedance exists, otherwise Lean Soft Tissue fraction
-        val skeletalMuscleMassKg = if (hasBia) {
-            val janssen = ((anthropometry.heightCm * anthropometry.heightCm) / z50 * 0.401) +
-                (sexCode * 3.825) + (anthropometry.ageYears * -0.071) + 5.102
-            janssen.coerceIn(weightKg * 0.18, fatFreeMassKg * 0.68)
-        } else {
-            (fatFreeMassKg * if (anthropometry.sex == BiologicalSex.MALE) 0.56 else 0.50)
-                .coerceIn(weightKg * 0.18, fatFreeMassKg * 0.68)
-        }
-        val smmPct = (skeletalMuscleMassKg / weightKg) * 100.0
-        val boneMassKg = (fatFreeMassKg * (if (anthropometry.sex == BiologicalSex.MALE) 0.053 else 0.049)).coerceIn(1.0, 5.8)
-        val boneMineralPct = (boneMassKg / weightKg) * 100.0
-        val mineralMassKg = (boneMassKg * 1.18).coerceIn(1.2, 6.8)
-        val muscleMassKg = (fatFreeMassKg - boneMassKg).coerceAtLeast(skeletalMuscleMassKg)
-        val totalMuscleRatePct = (muscleMassKg / weightKg) * 100.0
-        val smi = skeletalMuscleMassKg / (heightM * heightM)
-        // 4-compartment mass conservation: Weight = Fat + TBW + Protein + Mineral (ash)
-        val proteinMassKg = (fatFreeMassKg - tbwKg - mineralMassKg).coerceAtLeast(weightKg * 0.08)
-        val proteinPct = (proteinMassKg / weightKg) * 100.0
-        val muscleToFatRatio = skeletalMuscleMassKg / fatMassKg.coerceAtLeast(0.5)
-
-        val bmr = if (hasBia) {
-            (370.0 + 21.6 * fatFreeMassKg).roundToInt()
-        } else {
-            (10.0 * weightKg + 6.25 * anthropometry.heightCm - 5.0 * anthropometry.ageYears + if (sexCode > 0.5) 5.0 else -161.0)
-                .roundToInt()
-                .coerceAtLeast(800)
-        }
-        val tdeeSedentary = (bmr * 1.2).roundToInt()
-        val stepBonus = anthropometry.dailyStepsAvg?.let { ((it - 5000).coerceIn(0, 12000) * 0.04).roundToInt() } ?: 0
-        val tdee = (bmr * anthropometry.activityLevel.multiplier).roundToInt() + stepBonus
-
-        val idealBf = if (anthropometry.sex == BiologicalSex.MALE) 15.0 else 23.0
-        val metabolicAge = (anthropometry.ageYears + ((bodyFatPct - idealBf) * 0.45).roundToInt())
-            .coerceIn(18, 90)
-
-        val score = (
-            100.0 -
-                abs(bodyFatPct - idealBf) * 1.4 -
-                abs(bmi - 22.0) * 1.6 -
-                (visceralFatIndex - 8.0).coerceAtLeast(0.0) * 1.5
-            ).roundToInt().coerceIn(25, 99)
-
-        // 8E Segmental 5-part mass conservation: sum of 5 limbs + trunk equals SMM & Fat Mass
+        val skeletalMuscleMassKg: Double?
+        val smmPct: Double?
+        val boneMassKg: Double?
+        val boneMineralPct: Double?
+        val mineralMassKg: Double?
+        val muscleMassKg: Double?
+        val totalMuscleRatePct: Double?
+        val smi: Double?
+        val proteinMassKg: Double?
+        val proteinPct: Double?
+        val muscleToFatRatio: Double?
+        val bmr: Int?
+        val tdeeSedentary: Int?
+        val tdee: Int?
+        val metabolicAge: Int?
+        val score: Int?
         val segMuscle: SegmentalMass?
         val segFat: SegmentalMass?
         val segMusclePctStd: Map<String, Double>
@@ -369,70 +293,274 @@ object BodyMetricsEngine {
         val lowerSym: Double?
         val almKg: Double?
         val asmi: Double?
+        val weightControlKgVal: Double?
+        val fatControlKgVal: Double?
+        val muscleControlKgVal: Double?
+        val bodyTypeCode: Int?
+        val physiqueTypeLabel: String?
+        val fatGradeCode: Int?
+        val fatGradeLabel: String?
+        val healthEvaluationCode: Int?
+        val healthEvaluationLabel: String?
+        val dciKcalVal: Int?
+        val waistHipRatioVal: Double?
 
         val refArmM = weightKg * 0.036
         val refTrunkM = weightKg * 0.20
         val refLegM = weightKg * 0.088
 
-        if (tier == ScaleTier.CULT_PRO_8E && dualFreqImpedance != null) {
-            val hCm = anthropometry.heightCm
-            val cRa = ((0.38 * hCm).pow(2)) / dualFreqImpedance.highRightArmOhm
-            val cLa = ((0.38 * hCm).pow(2)) / dualFreqImpedance.highLeftArmOhm
-            val cTr = ((0.34 * hCm).pow(2)) / dualFreqImpedance.highTrunkOhm
-            val cRl = ((0.52 * hCm).pow(2)) / dualFreqImpedance.highRightLegOhm
-            val cLl = ((0.52 * hCm).pow(2)) / dualFreqImpedance.highLeftLegOhm
+        if (hasBia) {
+            val z50Val = z50
+            val h2OverZ = (anthropometry.heightCm * anthropometry.heightCm) / z50Val
+            val baseFfm = if (isMale) {
+                -10.68 + 0.65 * h2OverZ + 0.26 * weightKg + 0.02 * z50Val
+            } else {
+                -9.53 + 0.69 * h2OverZ + 0.17 * weightKg + 0.02 * z50Val
+            }
+            val athleteOffset = if (anthropometry.athleteMode) 1.8 else 0.0
+            val rawFfm = (baseFfm + athleteOffset).coerceIn(weightKg * 0.42, weightKg * 0.94)
 
-            val wRa = 0.08 * cRa / ((cRa + cLa) / 2.0)
-            val wLa = 0.08 * cLa / ((cRa + cLa) / 2.0)
-            val wTr = 0.45 * (cTr / ((cRa + cLa + cTr + cRl + cLl) / 5.0)).coerceIn(0.85, 1.15)
-            val wRl = 0.195 * cRl / ((cRl + cLl) / 2.0)
-            val wLl = 0.195 * cLl / ((cRl + cLl) / 2.0)
-            val sumW = wRa + wLa + wTr + wRl + wLl
+            val fm = (weightKg - rawFfm).coerceIn(weightKg * 0.05, weightKg * 0.58)
+            val ffm = (weightKg - fm).coerceAtLeast(1.0)
+            val bf = ((fm / weightKg) * 100.0).coerceIn(5.0, 58.0)
+            fatMassKg = fm
+            fatFreeMassKg = ffm
+            bodyFatPct = bf
+            fmi = fm / (heightM * heightM)
+            ffmi = ffm / (heightM * heightM)
 
-            val mLa = skeletalMuscleMassKg * (wLa / sumW)
-            val mRa = skeletalMuscleMassKg * (wRa / sumW)
-            val mTr = skeletalMuscleMassKg * (wTr / sumW)
-            val mLl = skeletalMuscleMassKg * (wLl / sumW)
-            val mRl = skeletalMuscleMassKg - mLa - mRa - mTr - mLl
-            segMuscle = SegmentalMass(leftArmKg = mLa, rightArmKg = mRa, trunkKg = mTr, leftLegKg = mLl, rightLegKg = mRl)
+            val vf = ((bf * 0.32) + (bmi * 0.18) + (if (isMale) 1.2 else 0.4) - 4.5).coerceIn(1.0, 30.0)
+            val vfKg = fm * (0.06 + vf * 0.008).coerceIn(0.05, 0.28)
+            visceralFatIndex = vf
+            visceralFatMassKg = vfKg
+            subcutaneousFatPct = (bf * 0.86).coerceIn(3.5, bf)
+            subcutaneousFatMassKg = (fm - vfKg).coerceAtLeast(0.1)
 
-            val fLaRaw = 0.075 * (2.0 - (cLa / ((cRa + cLa) / 2.0))).coerceIn(0.5, 1.5)
-            val fRaRaw = 0.075 * (2.0 - (cRa / ((cRa + cLa) / 2.0))).coerceIn(0.5, 1.5)
-            val fTrRaw = 0.53
-            val fLlRaw = 0.16 * (2.0 - (cLl / ((cRl + cLl) / 2.0))).coerceIn(0.5, 1.5)
-            val fRlRaw = 0.16 * (2.0 - (cRl / ((cRl + cLl) / 2.0))).coerceIn(0.5, 1.5)
-            val sumF = fLaRaw + fRaRaw + fTrRaw + fLlRaw + fRlRaw
+            val tbw = (ffm * 0.732).coerceIn(weightKg * 0.28, weightKg * 0.72)
+            tbwKg = tbw
+            tbwLiters = tbw / WATER_DENSITY_36C
+            tbwPct = (tbw / weightKg) * 100.0
 
-            val fLa = fatMassKg * (fLaRaw / sumF)
-            val fRa = fatMassKg * (fRaRaw / sumF)
-            val fTr = fatMassKg * (fTrRaw / sumF)
-            val fLl = fatMassKg * (fLlRaw / sumF)
-            val fRl = fatMassKg - fLa - fRa - fTr - fLl
-            segFat = SegmentalMass(leftArmKg = fLa, rightArmKg = fRa, trunkKg = fTr, leftLegKg = fLl, rightLegKg = fRl)
+            if (tier == ScaleTier.CULT_PRO_8E && dualFreqImpedance != null && coleR0 != null && coleR0 > 0.0) {
+                val kEcw = if (isMale) K_ECW_M else K_ECW_F
+                val ecwDeLorenzo = kEcw * ((anthropometry.heightCm * anthropometry.heightCm * sqrt(weightKg)) / coleR0).pow(2.0 / 3.0)
+                val ratio = (ecwDeLorenzo / tbw.coerceAtLeast(1.0)).coerceIn(0.34, 0.45)
+                val ecwMass = tbw * ratio
+                val icwMass = tbw - ecwMass
+                ecwTbwRatio = ratio
+                ecwKg = ecwMass
+                icwKg = icwMass
+                ecwLiters = ecwMass / WATER_DENSITY_36C
+                icwLiters = icwMass / WATER_DENSITY_36C
+                ecwPct = (ecwMass / weightKg) * 100.0
+                icwPct = (icwMass / weightKg) * 100.0
+                bcmKg = (icwMass / 0.70).coerceAtMost(ffm * 0.72)
+            } else {
+                ecwTbwRatio = null
+                ecwKg = null
+                icwKg = null
+                ecwLiters = null
+                ecwPct = null
+                icwLiters = null
+                icwPct = null
+                bcmKg = null
+            }
 
-            segMusclePctStd = mapOf(
-                "left_arm" to (mLa / refArmM * 100.0),
-                "right_arm" to (mRa / refArmM * 100.0),
-                "trunk" to (mTr / refTrunkM * 100.0),
-                "left_leg" to (mLl / refLegM * 100.0),
-                "right_leg" to (mRl / refLegM * 100.0),
-            )
-            segFatPctOfMass = mapOf(
-                "left_arm" to (fLa / (weightKg * 0.055) * 100.0),
-                "right_arm" to (fRa / (weightKg * 0.055) * 100.0),
-                "trunk" to (fTr / (weightKg * 0.45) * 100.0),
-                "left_leg" to (fLl / (weightKg * 0.18) * 100.0),
-                "right_leg" to (fRl / (weightKg * 0.18) * 100.0),
-            )
+            val janssen = ((anthropometry.heightCm * anthropometry.heightCm) / z50Val * 0.401) +
+                (sexCode * 3.825) + (anthropometry.ageYears * -0.071) + 5.102
+            val smm = janssen.coerceIn(weightKg * 0.18, ffm * 0.68)
+            val bone = (ffm * (if (isMale) 0.053 else 0.049)).coerceIn(1.0, 5.8)
+            val mineral = (bone * 1.18).coerceIn(1.2, 6.8)
+            val muscle = (ffm - bone).coerceAtLeast(smm)
+            val protein = (ffm - tbw - mineral).coerceAtLeast(weightKg * 0.08)
 
-            upperSym = (minOf(mLa, mRa) / maxOf(mLa, mRa).coerceAtLeast(0.01)) * 100.0
-            lowerSym = (minOf(mLl, mRl) / maxOf(mLl, mRl).coerceAtLeast(0.01)) * 100.0
-            val armDiffPct = abs(mLa - mRa) / ((mLa + mRa) / 2.0).coerceAtLeast(0.01) * 100.0
-            val legDiffPct = abs(mLl - mRl) / ((mLl + mRl) / 2.0).coerceAtLeast(0.01) * 100.0
-            bilateralSym = ((armDiffPct + legDiffPct) / 2.0)
-            almKg = (mLa + mRa + mLl + mRl) * 1.18
-            asmi = almKg / (heightM * heightM)
+            skeletalMuscleMassKg = smm
+            smmPct = (smm / weightKg) * 100.0
+            boneMassKg = bone
+            boneMineralPct = (bone / weightKg) * 100.0
+            mineralMassKg = mineral
+            muscleMassKg = muscle
+            totalMuscleRatePct = (muscle / weightKg) * 100.0
+            smi = smm / (heightM * heightM)
+            proteinMassKg = protein
+            proteinPct = (protein / weightKg) * 100.0
+            muscleToFatRatio = smm / fm.coerceAtLeast(0.5)
+
+            val bmrVal = (370.0 + 21.6 * ffm).roundToInt()
+            bmr = bmrVal
+            tdeeSedentary = (bmrVal * 1.2).roundToInt()
+            val stepBonus = anthropometry.dailyStepsAvg?.let { ((it - 5000).coerceIn(0, 12000) * 0.04).roundToInt() } ?: 0
+            tdee = (bmrVal * anthropometry.activityLevel.multiplier).roundToInt() + stepBonus
+            metabolicAge = (anthropometry.ageYears + ((bf - idealBf) * 0.45).roundToInt()).coerceIn(18, 90)
+            val compScore = (
+                100.0 -
+                    abs(bf - idealBf) * 1.4 -
+                    abs(bmi - 22.0) * 1.6 -
+                    (vf - 8.0).coerceAtLeast(0.0) * 1.5
+                ).roundToInt().coerceIn(25, 99)
+            score = compScore
+
+            val targetWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
+            val wControl = targetWeight - weightKg
+            weightControlKgVal = wControl
+            fatControlKgVal = (weightKg * (idealBf / 100.0)) - fm
+            val targetLeanMassKg = (targetWeight * (1.0 - idealBf / 100.0)).coerceAtLeast(weightKg * 0.45)
+            val targetSmmKg = targetLeanMassKg * if (isMale) 0.56 else 0.50
+            muscleControlKgVal = (targetSmmKg - smm).coerceAtLeast(0.0)
+
+            val bfLow = if (isMale) 12.0 else 20.0
+            val bfHigh = if (isMale) 22.0 else 30.0
+            val bfAxis = when {
+                bf < bfLow -> 0
+                bf <= bfHigh -> 1
+                else -> 2
+            }
+            val smmRef = weightKg * if (isMale) 0.40 else 0.34
+            val smmAxis = when {
+                smm < smmRef * 0.90 -> 0
+                smm <= smmRef * 1.08 -> 1
+                else -> 2
+            }
+            val bCode = bfAxis * 3 + smmAxis + 1
+            bodyTypeCode = bCode
+            physiqueTypeLabel = bodyTypeLabelFromCode(bCode.toDouble())
+            val fgCode = when {
+                bf < bfLow -> 1
+                bf <= bfHigh -> 2
+                bf <= bfHigh + 6.0 -> 3
+                else -> 4
+            }
+            fatGradeCode = fgCode
+            fatGradeLabel = fatGradeLabelFromCode(fgCode.toDouble())
+            val evalCode = when {
+                compScore < 55 -> 1
+                compScore < 68 -> 2
+                compScore < 80 -> 3
+                compScore < 90 -> 4
+                else -> 5
+            }
+            healthEvaluationCode = evalCode
+            healthEvaluationLabel = healthEvaluationLabelFromCode(evalCode.toDouble())
+            dciKcalVal = (
+                bmrVal * anthropometry.activityLevel.multiplier *
+                    when {
+                        wControl < -1.5 -> 0.90
+                        wControl > 1.5 -> 1.08
+                        else -> 1.0
+                    }
+                ).roundToInt().coerceAtLeast(1000)
+            waistHipRatioVal = (
+                (if (isMale) 0.84 else 0.75) +
+                    (vf - 6.0) * 0.011 +
+                    (bmi - 22.0) * 0.004
+                ).coerceIn(0.68, 1.15)
+
+            if (tier == ScaleTier.CULT_PRO_8E && dualFreqImpedance != null) {
+                val hCm = anthropometry.heightCm
+                val cRa = ((0.38 * hCm).pow(2)) / dualFreqImpedance.highRightArmOhm
+                val cLa = ((0.38 * hCm).pow(2)) / dualFreqImpedance.highLeftArmOhm
+                val cTr = ((0.34 * hCm).pow(2)) / dualFreqImpedance.highTrunkOhm
+                val cRl = ((0.52 * hCm).pow(2)) / dualFreqImpedance.highRightLegOhm
+                val cLl = ((0.52 * hCm).pow(2)) / dualFreqImpedance.highLeftLegOhm
+
+                val wRa = 0.08 * cRa / ((cRa + cLa) / 2.0)
+                val wLa = 0.08 * cLa / ((cRa + cLa) / 2.0)
+                val wTr = 0.45 * (cTr / ((cRa + cLa + cTr + cRl + cLl) / 5.0)).coerceIn(0.85, 1.15)
+                val wRl = 0.195 * cRl / ((cRl + cLl) / 2.0)
+                val wLl = 0.195 * cLl / ((cRl + cLl) / 2.0)
+                val sumW = wRa + wLa + wTr + wRl + wLl
+
+                val mLa = smm * (wLa / sumW)
+                val mRa = smm * (wRa / sumW)
+                val mTr = smm * (wTr / sumW)
+                val mLl = smm * (wLl / sumW)
+                val mRl = smm - mLa - mRa - mTr - mLl
+                segMuscle = SegmentalMass(leftArmKg = mLa, rightArmKg = mRa, trunkKg = mTr, leftLegKg = mLl, rightLegKg = mRl)
+
+                val fLaRaw = 0.075 * (2.0 - (cLa / ((cRa + cLa) / 2.0))).coerceIn(0.5, 1.5)
+                val fRaRaw = 0.075 * (2.0 - (cRa / ((cRa + cLa) / 2.0))).coerceIn(0.5, 1.5)
+                val fTrRaw = 0.53
+                val fLlRaw = 0.16 * (2.0 - (cLl / ((cRl + cLl) / 2.0))).coerceIn(0.5, 1.5)
+                val fRlRaw = 0.16 * (2.0 - (cRl / ((cRl + cLl) / 2.0))).coerceIn(0.5, 1.5)
+                val sumF = fLaRaw + fRaRaw + fTrRaw + fLlRaw + fRlRaw
+
+                val fLa = fm * (fLaRaw / sumF)
+                val fRa = fm * (fRaRaw / sumF)
+                val fTr = fm * (fTrRaw / sumF)
+                val fLl = fm * (fLlRaw / sumF)
+                val fRl = fm - fLa - fRa - fTr - fLl
+                segFat = SegmentalMass(leftArmKg = fLa, rightArmKg = fRa, trunkKg = fTr, leftLegKg = fLl, rightLegKg = fRl)
+
+                segMusclePctStd = mapOf(
+                    "left_arm" to (mLa / refArmM * 100.0),
+                    "right_arm" to (mRa / refArmM * 100.0),
+                    "trunk" to (mTr / refTrunkM * 100.0),
+                    "left_leg" to (mLl / refLegM * 100.0),
+                    "right_leg" to (mRl / refLegM * 100.0),
+                )
+                segFatPctOfMass = mapOf(
+                    "left_arm" to (fLa / (weightKg * 0.055) * 100.0),
+                    "right_arm" to (fRa / (weightKg * 0.055) * 100.0),
+                    "trunk" to (fTr / (weightKg * 0.45) * 100.0),
+                    "left_leg" to (fLl / (weightKg * 0.18) * 100.0),
+                    "right_leg" to (fRl / (weightKg * 0.18) * 100.0),
+                )
+
+                upperSym = (minOf(mLa, mRa) / maxOf(mLa, mRa).coerceAtLeast(0.01)) * 100.0
+                lowerSym = (minOf(mLl, mRl) / maxOf(mLl, mRl).coerceAtLeast(0.01)) * 100.0
+                val armDiffPct = abs(mLa - mRa) / ((mLa + mRa) / 2.0).coerceAtLeast(0.01) * 100.0
+                val legDiffPct = abs(mLl - mRl) / ((mLl + mRl) / 2.0).coerceAtLeast(0.01) * 100.0
+                bilateralSym = ((armDiffPct + legDiffPct) / 2.0)
+                almKg = (mLa + mRa + mLl + mRl) * 1.18
+                asmi = almKg / (heightM * heightM)
+            } else {
+                segMuscle = null
+                segFat = null
+                segMusclePctStd = emptyMap()
+                segFatPctOfMass = emptyMap()
+                bilateralSym = null
+                upperSym = null
+                lowerSym = null
+                almKg = null
+                asmi = null
+            }
         } else {
+            fatMassKg = null
+            fatFreeMassKg = null
+            bodyFatPct = null
+            fmi = null
+            ffmi = null
+            visceralFatIndex = null
+            visceralFatMassKg = null
+            subcutaneousFatPct = null
+            subcutaneousFatMassKg = null
+            tbwKg = null
+            tbwLiters = null
+            tbwPct = null
+            ecwTbwRatio = null
+            ecwKg = null
+            icwKg = null
+            ecwLiters = null
+            ecwPct = null
+            icwLiters = null
+            icwPct = null
+            bcmKg = null
+            skeletalMuscleMassKg = null
+            smmPct = null
+            boneMassKg = null
+            boneMineralPct = null
+            mineralMassKg = null
+            muscleMassKg = null
+            totalMuscleRatePct = null
+            smi = null
+            proteinMassKg = null
+            proteinPct = null
+            muscleToFatRatio = null
+            bmr = null
+            tdeeSedentary = null
+            tdee = null
+            metabolicAge = null
+            score = null
             segMuscle = null
             segFat = null
             segMusclePctStd = emptyMap()
@@ -442,6 +570,17 @@ object BodyMetricsEngine {
             lowerSym = null
             almKg = null
             asmi = null
+            weightControlKgVal = null
+            fatControlKgVal = null
+            muscleControlKgVal = null
+            bodyTypeCode = null
+            physiqueTypeLabel = null
+            fatGradeCode = null
+            fatGradeLabel = null
+            healthEvaluationCode = null
+            healthEvaluationLabel = null
+            dciKcalVal = null
+            waistHipRatioVal = null
         }
 
         fun item(
@@ -483,7 +622,6 @@ object BodyMetricsEngine {
             )
         }
 
-        val isMale = anthropometry.sex == BiologicalSex.MALE
         val targetGoalWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
         val bfLowPct = if (isMale) 10.0 else 18.0
         val bfHighPct = if (isMale) 20.0 else 28.0
@@ -491,6 +629,7 @@ object BodyMetricsEngine {
         val tbwHighPct = if (isMale) 65.0 else 60.0
         val smmLowPct = if (isMale) 38.0 else 32.0
         val smmHighPct = if (isMale) 48.0 else 42.0
+        val handlesOrNoBiaStatus = if (hasBia) "Handles Needed" else noBiaStatus
 
         val metricList = listOf(
             // Core Weight & Balance
@@ -567,7 +706,7 @@ object BodyMetricsEngine {
             item(
                 "M-08", "impedance_50khz_ohm", "Whole-Body Tissue Signal", z50, "ohms", MetricCategory.FLUID_BALANCE,
                 if (z50 != null) MetricProvenance.DIRECT_HARDWARE else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (z50 != null) "Measured" else "Weight Only", 1,
+                if (z50 != null) "Measured" else noBiaStatus, 1,
                 standardConsumerVisible = false,
                 referenceRange = MetricReferenceRange(250.0, 380.0, 620.0, 900.0),
                 description = "Gentle electrical signal across body water used to estimate lean tissue.",
@@ -575,7 +714,7 @@ object BodyMetricsEngine {
             item(
                 "M-09", "impedance_high_ohm", "High-Frequency Tissue Signal", zHigh, "ohms", MetricCategory.FLUID_BALANCE,
                 if (zHigh != null) MetricProvenance.DIRECT_HARDWARE else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (zHigh != null) "Handle Scan" else "Handles Needed", 1,
+                if (zHigh != null) "Handle Scan" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 standardConsumerVisible = false,
                 description = "High-frequency electrical signal passing through fluid inside and outside your cells.",
@@ -583,7 +722,7 @@ object BodyMetricsEngine {
             item(
                 "M-10", "cole_r0_ohm", "Outer Fluid Signal", coleR0, "ohms", MetricCategory.FLUID_BALANCE,
                 if (coleR0 != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (coleR0 != null) "Fluid Path" else "Handles Needed", 1,
+                if (coleR0 != null) "Fluid Path" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 standardConsumerVisible = false,
                 description = "Low-frequency signal estimate reflecting fluid circulating outside your cells.",
@@ -591,7 +730,7 @@ object BodyMetricsEngine {
             item(
                 "M-11", "cole_rinf_ohm", "Inner Cell Signal", coleRinf, "ohms", MetricCategory.FLUID_BALANCE,
                 if (coleRinf != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (coleRinf != null) "Cell Path" else "Handles Needed", 1,
+                if (coleRinf != null) "Cell Path" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 standardConsumerVisible = false,
                 description = "High-frequency signal estimate reflecting total cellular water pathways.",
@@ -601,59 +740,75 @@ object BodyMetricsEngine {
             item(
                 "M-12", "body_fat_pct", "Body Fat Percentage", bodyFatPct, "percent", MetricCategory.ADIPOSITY,
                 compositionProvenance,
-                when {
-                    bodyFatPct < bfLowPct -> "Low"
-                    bodyFatPct <= bfHighPct -> "Healthy"
-                    else -> "Above Target"
-                },
+                bodyFatPct?.let {
+                    when {
+                        it < bfLowPct -> "Low"
+                        it <= bfHighPct -> "Healthy"
+                        else -> "Above Target"
+                    }
+                } ?: noBiaStatus,
                 1,
                 referenceRange = MetricReferenceRange(5.0, bfLowPct, bfHighPct, 45.0),
                 description = "Share of total body weight made up of essential and stored fat tissue.",
             ),
             item(
                 "M-13", "fat_mass_kg", "Body Fat Weight", fatMassKg, "kilograms", MetricCategory.ADIPOSITY,
-                compositionProvenance, if (bodyFatPct <= bfHighPct) "Balanced" else "Above Target", 2,
+                compositionProvenance,
+                bodyFatPct?.let { if (it <= bfHighPct) "Balanced" else "Above Target" } ?: noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(3.0, weightKg * (bfLowPct / 100.0), weightKg * (bfHighPct / 100.0), weightKg * 0.48),
                 description = "Total weight of fat tissue carried across your body.",
             ),
             item(
                 "M-14", "fmi_kg_m2", "Body Fat Height Ratio", fmi, "kilograms per square meter", MetricCategory.ADIPOSITY,
-                compositionProvenance, if (fmi <= (if (isMale) 6.0 else 9.0)) "Healthy" else "Elevated", 1,
+                compositionProvenance,
+                fmi?.let { if (it <= (if (isMale) 6.0 else 9.0)) "Healthy" else "Elevated" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(1.5, if (isMale) 2.0 else 3.5, if (isMale) 6.0 else 9.0, 18.0),
                 description = "Body fat weight divided by height squared, independent of muscle volume.",
             ),
             item(
                 "M-15", "fat_free_mass_kg", "Lean Body Weight", fatFreeMassKg, "kilograms", MetricCategory.ADIPOSITY,
-                compositionProvenance, "Lean Total", 2,
+                compositionProvenance,
+                if (fatFreeMassKg != null) "Lean Total" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(targetGoalWeight * 0.55, targetGoalWeight * 0.72, targetGoalWeight * 0.88, targetGoalWeight * 1.15),
                 description = "Combined weight of skeletal muscle, organs, water, protein, and bone.",
             ),
             item(
                 "M-16", "ffmi_kg_m2", "Lean Mass Height Ratio", ffmi, "kilograms per square meter", MetricCategory.ADIPOSITY,
-                compositionProvenance, if (ffmi >= (if (isMale) 18.0 else 15.0)) "Strong" else "Baseline", 1,
+                compositionProvenance,
+                ffmi?.let { if (it >= (if (isMale) 18.0 else 15.0)) "Strong" else "Baseline" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(12.0, if (isMale) 17.5 else 14.5, if (isMale) 22.0 else 18.5, 27.0),
                 description = "Height-adjusted lean body mass tracking muscular development over time.",
             ),
             item(
                 "M-17", "subcutaneous_fat_pct", "Under-Skin Fat Percentage", subcutaneousFatPct, "percent", MetricCategory.ADIPOSITY,
-                compositionProvenance, if (subcutaneousFatPct <= bfHighPct * 0.88) "Healthy" else "Elevated", 1,
+                compositionProvenance,
+                subcutaneousFatPct?.let { if (it <= bfHighPct * 0.88) "Healthy" else "Elevated" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(4.0, bfLowPct * 0.85, bfHighPct * 0.88, 38.0),
                 description = "Fat stored directly beneath the skin surface.",
             ),
             item(
                 "M-18", "subcutaneous_fat_mass_kg", "Under-Skin Fat Weight", subcutaneousFatMassKg, "kilograms", MetricCategory.ADIPOSITY,
-                compositionProvenance, "Body Store", 2,
+                compositionProvenance,
+                if (subcutaneousFatMassKg != null) "Body Store" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(2.5, weightKg * 0.08, weightKg * 0.22, weightKg * 0.42),
                 description = "Weight of fat tissue located beneath your skin.",
             ),
             item(
                 "M-19", "visceral_fat_index", "Visceral Fat Level", visceralFatIndex, "level", MetricCategory.ADIPOSITY,
                 compositionProvenance,
-                when {
-                    visceralFatIndex <= 9.0 -> "Healthy"
-                    visceralFatIndex <= 14.0 -> "Watch"
-                    else -> "High"
-                },
+                visceralFatIndex?.let {
+                    when {
+                        it <= 9.0 -> "Healthy"
+                        it <= 14.0 -> "Watch"
+                        else -> "High"
+                    }
+                } ?: noBiaStatus,
                 0,
                 referenceRange = MetricReferenceRange(1.0, 1.0, 9.0, 24.0),
                 description = "Estimated fat surrounding deep abdominal organs; levels 1 to 9 stay in the healthy zone.",
@@ -668,26 +823,32 @@ object BodyMetricsEngine {
             // Hydration & Body Fluids
             item(
                 "M-21", "tbw_pct", "Total Body Water Percentage", tbwPct, "percent", MetricCategory.FLUID_BALANCE,
-                compositionProvenance, if (tbwPct in tbwLowPct..tbwHighPct) "Hydrated" else "Watch Hydration", 1,
+                compositionProvenance,
+                tbwPct?.let { if (it in tbwLowPct..tbwHighPct) "Hydrated" else "Watch Hydration" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(35.0, tbwLowPct, tbwHighPct, 75.0),
                 description = "Share of body weight held in blood, muscle fluid, and cellular hydration.",
             ),
             item(
                 "M-22", "tbw_kg", "Total Body Water Weight", tbwKg, "kilograms", MetricCategory.FLUID_BALANCE,
-                compositionProvenance, "Water Weight", 2,
+                compositionProvenance,
+                if (tbwKg != null) "Water Weight" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(weightKg * 0.35, weightKg * (tbwLowPct / 100.0), weightKg * (tbwHighPct / 100.0), weightKg * 0.72),
                 description = "Total weight of water present across tissues and bloodstream.",
             ),
             item(
                 "M-23", "tbw_liters", "Total Body Water Volume", tbwLiters, "liters", MetricCategory.FLUID_BALANCE,
-                compositionProvenance, "Total Fluid", 1,
+                compositionProvenance,
+                if (tbwLiters != null) "Total Fluid" else noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(weightKg * 0.35, weightKg * (tbwLowPct / 100.0), weightKg * (tbwHighPct / 100.0), weightKg * 0.72),
                 description = "Total body hydration volume expressed in liters at normal body temperature.",
             ),
             item(
                 "M-24", "ecw_liters", "Water Outside Cells", ecwLiters, "liters", MetricCategory.FLUID_BALANCE,
                 if (ecwLiters != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (ecwLiters != null) "Outer Fluid" else "Handles Needed", 1,
+                if (ecwLiters != null) "Outer Fluid" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 referenceRange = MetricReferenceRange(8.0, 12.0, 22.0, 32.0),
                 description = "Fluid circulating outside cell walls, including bloodstream plasma and tissue fluid.",
@@ -695,7 +856,7 @@ object BodyMetricsEngine {
             item(
                 "M-25", "ecw_pct", "Water Outside Cells Percentage", ecwPct, "percent", MetricCategory.FLUID_BALANCE,
                 if (ecwPct != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (ecwPct != null) "Outer Share" else "Handles Needed", 1,
+                if (ecwPct != null) "Outer Share" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 referenceRange = MetricReferenceRange(12.0, 18.0, 25.0, 32.0),
                 description = "Percentage of total body weight stored outside individual cells.",
@@ -703,7 +864,7 @@ object BodyMetricsEngine {
             item(
                 "M-26", "icw_liters", "Water Inside Cells", icwLiters, "liters", MetricCategory.FLUID_BALANCE,
                 if (icwLiters != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (icwLiters != null) "Inner Cell Fluid" else "Handles Needed", 1,
+                if (icwLiters != null) "Inner Cell Fluid" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 referenceRange = MetricReferenceRange(14.0, 22.0, 36.0, 48.0),
                 description = "Fluid stored inside healthy muscle and organ cells.",
@@ -711,7 +872,7 @@ object BodyMetricsEngine {
             item(
                 "M-27", "icw_pct", "Water Inside Cells Percentage", icwPct, "percent", MetricCategory.FLUID_BALANCE,
                 if (icwPct != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (icwPct != null) "Inner Share" else "Handles Needed", 1,
+                if (icwPct != null) "Inner Share" else handlesOrNoBiaStatus, 1,
                 isProOnly = true,
                 referenceRange = MetricReferenceRange(22.0, 30.0, 42.0, 50.0),
                 description = "Percentage of total body weight held inside cells.",
@@ -719,7 +880,7 @@ object BodyMetricsEngine {
             item(
                 "M-28", "ecw_tbw_ratio", "Cellular Water Balance", ecwTbwRatio, "ratio", MetricCategory.FLUID_BALANCE,
                 if (ecwTbwRatio != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (ecwTbwRatio != null) (if (ecwTbwRatio in 0.36..0.40) "Balanced" else "Keep Watching") else "Handles Needed", 3,
+                if (ecwTbwRatio != null) (if (ecwTbwRatio in 0.36..0.40) "Balanced" else "Keep Watching") else handlesOrNoBiaStatus, 3,
                 isProOnly = true,
                 referenceRange = MetricReferenceRange(0.32, 0.36, 0.40, 0.46),
                 description = "Balance between fluid outside cells and total body water; steady values sit between 0.36 and 0.40.",
@@ -728,44 +889,56 @@ object BodyMetricsEngine {
             // Muscle & Daily Energy
             item(
                 "M-29", "skeletal_muscle_mass_kg", "Skeletal Muscle Weight", skeletalMuscleMassKg, "kilograms", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, "Voluntary Muscle", 2,
+                compositionProvenance,
+                if (skeletalMuscleMassKg != null) "Voluntary Muscle" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(weightKg * 0.22, weightKg * (smmLowPct / 100.0), weightKg * (smmHighPct / 100.0), weightKg * 0.60),
                 description = "Voluntary muscle attaching to bones that drives movement, posture, and strength.",
             ),
             item(
                 "M-30", "skeletal_muscle_pct", "Skeletal Muscle Percentage", smmPct, "percent", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (smmPct >= smmLowPct) "Healthy" else "Low Reserve", 1,
+                compositionProvenance,
+                smmPct?.let { if (it >= smmLowPct) "Healthy" else "Low Reserve" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(20.0, smmLowPct, smmHighPct, 60.0),
                 description = "Percentage of your total weight contributed by skeletal muscle.",
             ),
             item(
                 "M-31", "smi_kg_m2", "Muscle Height Balance", smi, "kilograms per square meter", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (smi >= (if (isMale) 7.0 else 5.7)) "Strong" else "Below Target", 2,
+                compositionProvenance,
+                smi?.let { if (it >= (if (isMale) 7.0 else 5.7)) "Strong" else "Below Target" } ?: noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(4.0, if (isMale) 7.0 else 5.7, if (isMale) 11.0 else 9.0, 14.0),
                 description = "Height-scaled skeletal muscle level used to follow long-term strength.",
             ),
             item(
                 "M-32", "muscle_mass_kg", "Total Muscle Weight", muscleMassKg, "kilograms", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, "Muscle Total", 2,
+                compositionProvenance,
+                if (muscleMassKg != null) "Muscle Total" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(weightKg * 0.40, weightKg * 0.62, weightKg * 0.80, weightKg * 0.90),
                 description = "Combined skeletal, smooth, and heart muscle weight across your body.",
             ),
             item(
                 "M-33", "muscle_rate_pct", "Total Muscle Percentage", totalMuscleRatePct, "percent", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (totalMuscleRatePct >= 62.0) "Healthy" else "Baseline", 1,
+                compositionProvenance,
+                totalMuscleRatePct?.let { if (it >= 62.0) "Healthy" else "Baseline" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(45.0, 62.0, 82.0, 92.0),
                 description = "Percentage of body weight represented by total lean muscle mass.",
             ),
             item(
                 "M-34", "muscle_to_fat_ratio", "Muscle to Fat Balance", muscleToFatRatio, "ratio", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (muscleToFatRatio >= 1.6) "Athletic" else "Balanced", 2,
+                compositionProvenance,
+                muscleToFatRatio?.let { if (it >= 1.6) "Athletic" else "Balanced" } ?: noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(0.5, 1.4, 3.0, 5.0),
                 description = "Kilograms of skeletal muscle carried for every kilogram of body fat.",
             ),
             item(
                 "M-35", "bcm_kg", "Active Cell Weight", bcmKg, "kilograms", MetricCategory.MUSCLE_METABOLIC,
                 if (bcmKg != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (bcmKg != null) "Active Tissue" else "Handles Needed", 2,
+                if (bcmKg != null) "Active Tissue" else handlesOrNoBiaStatus, 2,
                 isProOnly = true,
                 referenceRange = MetricReferenceRange(weightKg * 0.25, weightKg * 0.35, weightKg * 0.52, weightKg * 0.65),
                 description = "Metabolically active cell mass inside muscles and major internal organs.",
@@ -774,80 +947,98 @@ object BodyMetricsEngine {
             // Bone, Protein & Minerals
             item(
                 "M-36", "bone_mass_kg", "Bone Weight", boneMassKg, "kilograms", MetricCategory.SKELETAL_PROTEIN,
-                compositionProvenance, if (boneMassKg >= (if (isMale) 2.5 else 2.0)) "Healthy" else "Low", 2,
+                compositionProvenance,
+                boneMassKg?.let { if (it >= (if (isMale) 2.5 else 2.0)) "Healthy" else "Low" } ?: noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(1.2, if (isMale) 2.5 else 1.9, if (isMale) 4.0 else 3.2, 5.5),
                 description = "Estimated dry mineral weight of your skeleton.",
             ),
             item(
                 "M-37", "bone_mineral_pct", "Bone Weight Percentage", boneMineralPct, "percent", MetricCategory.SKELETAL_PROTEIN,
-                compositionProvenance, "Skeletal Share", 2,
+                compositionProvenance,
+                if (boneMineralPct != null) "Skeletal Share" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(2.0, 3.2, 5.0, 7.0),
                 description = "Share of total body weight accounted for by bone mineral.",
             ),
             item(
                 "M-38", "protein_mass_kg", "Body Protein Weight", proteinMassKg, "kilograms", MetricCategory.SKELETAL_PROTEIN,
-                compositionProvenance, "Muscle Building", 2,
+                compositionProvenance,
+                if (proteinMassKg != null) "Muscle Building" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(weightKg * 0.08, weightKg * 0.14, weightKg * 0.21, weightKg * 0.28),
                 description = "Structural protein weight building muscle fibers, enzymes, and tissues.",
             ),
             item(
                 "M-39", "protein_pct", "Body Protein Percentage", proteinPct, "percent", MetricCategory.SKELETAL_PROTEIN,
-                compositionProvenance, if (proteinPct in 14.0..22.0) "Healthy" else "Keep Watching", 1,
+                compositionProvenance,
+                proteinPct?.let { if (it in 14.0..22.0) "Healthy" else "Keep Watching" } ?: noBiaStatus,
+                1,
                 referenceRange = MetricReferenceRange(8.0, 14.0, 22.0, 28.0),
                 description = "Protein share of total body weight; steady hydration supports healthy protein percentage.",
             ),
             item(
                 "M-40", "mineral_mass_kg", "Body Mineral Weight", mineralMassKg, "kilograms", MetricCategory.SKELETAL_PROTEIN,
-                compositionProvenance, "Essential Minerals", 2,
+                compositionProvenance,
+                if (mineralMassKg != null) "Essential Minerals" else noBiaStatus,
+                2,
                 referenceRange = MetricReferenceRange(1.5, 2.8, 4.8, 6.5),
                 description = "Total bone and soft-tissue mineral content.",
             ),
 
             // Energy & Composite Score
             item(
-                "M-41", "bmr_kcal", "Resting Daily Calorie Burn", bmr.toDouble(), "calories per day", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (hasBia) "Lean Tissue Burn" else "Estimated Burn", 0,
+                "M-41", "bmr_kcal", "Resting Daily Calorie Burn", bmr?.toDouble(), "calories per day", MetricCategory.MUSCLE_METABOLIC,
+                compositionProvenance, if (bmr != null) "Lean Tissue Burn" else noBiaStatus, 0,
                 referenceRange = MetricReferenceRange(900.0, if (isMale) 1500.0 else 1200.0, if (isMale) 2100.0 else 1750.0, 2800.0),
                 description = "Daily calories burned at complete rest to sustain heartbeat, breathing, and organs.",
             ),
             item(
-                "M-42", "tdee_sedentary_kcal", "Sedentary Daily Calorie Need", tdeeSedentary.toDouble(), "calories per day", MetricCategory.MUSCLE_METABOLIC,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE, "Rest Day", 0,
+                "M-42", "tdee_sedentary_kcal", "Sedentary Daily Calorie Need", tdeeSedentary?.toDouble(), "calories per day", MetricCategory.MUSCLE_METABOLIC,
+                if (tdeeSedentary != null) MetricProvenance.ANTHROPOMETRIC_ESTIMATE else MetricProvenance.UNAVAILABLE_ON_TIER,
+                if (tdeeSedentary != null) "Rest Day" else noBiaStatus,
+                0,
                 referenceRange = MetricReferenceRange(1100.0, 1600.0, 2400.0, 3400.0),
                 description = "Estimated daily calorie need with light indoor movement.",
             ),
             item(
-                "M-43", "tdee_kcal", "Active Daily Calorie Need", tdee.toDouble(), "calories per day", MetricCategory.MUSCLE_METABOLIC,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE, anthropometry.activityLevel.label, 0,
+                "M-43", "tdee_kcal", "Active Daily Calorie Need", tdee?.toDouble(), "calories per day", MetricCategory.MUSCLE_METABOLIC,
+                if (tdee != null) MetricProvenance.ANTHROPOMETRIC_ESTIMATE else MetricProvenance.UNAVAILABLE_ON_TIER,
+                if (tdee != null) anthropometry.activityLevel.label else noBiaStatus,
+                0,
                 referenceRange = MetricReferenceRange(1400.0, 1900.0, 2900.0, 4200.0),
                 description = "Total daily energy need factoring in your activity level and daily steps.",
             ),
             item(
-                "M-44", "metabolic_age_years", "Metabolic Body Age", metabolicAge.toDouble(), "years", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (metabolicAge <= anthropometry.ageYears) "Healthy Pace" else "Above Calendar Age", 0,
+                "M-44", "metabolic_age_years", "Metabolic Body Age", metabolicAge?.toDouble(), "years", MetricCategory.MUSCLE_METABOLIC,
+                compositionProvenance,
+                metabolicAge?.let { if (it <= anthropometry.ageYears) "Healthy Pace" else "Above Calendar Age" } ?: noBiaStatus,
+                0,
                 referenceRange = MetricReferenceRange(18.0, 18.0, anthropometry.ageYears.toDouble().coerceAtLeast(22.0), 85.0),
                 description = "Estimated biological age comparing your body fat and lean tissue with typical age peers.",
             ),
             item(
-                "M-45", "composite_score", "Overall Body Score", score.toDouble(), "out of 100", MetricCategory.MUSCLE_METABOLIC,
-                compositionProvenance, if (score >= 80) "Strong" else "Baseline", 0,
+                "M-45", "composite_score", "Overall Body Score", score?.toDouble(), "out of 100", MetricCategory.MUSCLE_METABOLIC,
+                compositionProvenance,
+                score?.let { if (it >= 80) "Strong" else "Baseline" } ?: noBiaStatus,
+                0,
                 referenceRange = MetricReferenceRange(25.0, 75.0, 100.0, 100.0),
                 description = "Combined wellness score summarizing weight balance, body fat, and visceral fat.",
             ),
 
             // Segmental Muscle (Cult Smart Scale Pro Handles)
-            item("M-46", "left_arm_muscle_kg", "Left Arm Muscle", segMuscle?.leftArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["left_arm"]?.let { "${it.round1()} percent of typical" } ?: "Handles Needed", 2, isProOnly = true, referenceRange = MetricReferenceRange(0.5, refArmM * 0.85, refArmM * 1.20, refArmM * 1.7), description = "Estimated lean muscle weight in your left arm."),
-            item("M-47", "right_arm_muscle_kg", "Right Arm Muscle", segMuscle?.rightArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["right_arm"]?.let { "${it.round1()} percent of typical" } ?: "Handles Needed", 2, isProOnly = true, referenceRange = MetricReferenceRange(0.5, refArmM * 0.85, refArmM * 1.20, refArmM * 1.7), description = "Estimated lean muscle weight in your right arm."),
-            item("M-48", "trunk_muscle_kg", "Trunk Muscle", segMuscle?.trunkKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["trunk"]?.let { "${it.round1()} percent of typical" } ?: "Handles Needed", 2, isProOnly = true, referenceRange = MetricReferenceRange(5.0, refTrunkM * 0.85, refTrunkM * 1.20, refTrunkM * 1.7), description = "Estimated lean muscle weight across your chest, abdomen, and back."),
-            item("M-49", "left_leg_muscle_kg", "Left Leg Muscle", segMuscle?.leftLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["left_leg"]?.let { "${it.round1()} percent of typical" } ?: "Handles Needed", 2, isProOnly = true, referenceRange = MetricReferenceRange(2.0, refLegM * 0.85, refLegM * 1.20, refLegM * 1.7), description = "Estimated lean muscle weight in your left leg."),
-            item("M-50", "right_leg_muscle_kg", "Right Leg Muscle", segMuscle?.rightLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["right_leg"]?.let { "${it.round1()} percent of typical" } ?: "Handles Needed", 2, isProOnly = true, referenceRange = MetricReferenceRange(2.0, refLegM * 0.85, refLegM * 1.20, refLegM * 1.7), description = "Estimated lean muscle weight in your right leg."),
+            item("M-46", "left_arm_muscle_kg", "Left Arm Muscle", segMuscle?.leftArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["left_arm"]?.let { "${it.round1()} percent of typical" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, referenceRange = MetricReferenceRange(0.5, refArmM * 0.85, refArmM * 1.20, refArmM * 1.7), description = "Estimated lean muscle weight in your left arm."),
+            item("M-47", "right_arm_muscle_kg", "Right Arm Muscle", segMuscle?.rightArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["right_arm"]?.let { "${it.round1()} percent of typical" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, referenceRange = MetricReferenceRange(0.5, refArmM * 0.85, refArmM * 1.20, refArmM * 1.7), description = "Estimated lean muscle weight in your right arm."),
+            item("M-48", "trunk_muscle_kg", "Trunk Muscle", segMuscle?.trunkKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["trunk"]?.let { "${it.round1()} percent of typical" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, referenceRange = MetricReferenceRange(5.0, refTrunkM * 0.85, refTrunkM * 1.20, refTrunkM * 1.7), description = "Estimated lean muscle weight across your chest, abdomen, and back."),
+            item("M-49", "left_leg_muscle_kg", "Left Leg Muscle", segMuscle?.leftLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["left_leg"]?.let { "${it.round1()} percent of typical" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, referenceRange = MetricReferenceRange(2.0, refLegM * 0.85, refLegM * 1.20, refLegM * 1.7), description = "Estimated lean muscle weight in your left leg."),
+            item("M-50", "right_leg_muscle_kg", "Right Leg Muscle", segMuscle?.rightLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segMusclePctStd["right_leg"]?.let { "${it.round1()} percent of typical" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, referenceRange = MetricReferenceRange(2.0, refLegM * 0.85, refLegM * 1.20, refLegM * 1.7), description = "Estimated lean muscle weight in your right leg."),
 
             // Segmental Fat (Cult Smart Scale Pro Handles)
-            item("M-51", "left_arm_fat_kg", "Left Arm Fat", segFat?.leftArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.leftArmKg.round2()} kilograms (${segFatPctOfMass["left_arm"]?.round1() ?: "no"} percent)" } ?: "Handles Needed", 2, isProOnly = true, description = "Estimated fat weight stored in your left arm."),
-            item("M-52", "right_arm_fat_kg", "Right Arm Fat", segFat?.rightArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.rightArmKg.round2()} kilograms (${segFatPctOfMass["right_arm"]?.round1() ?: "no"} percent)" } ?: "Handles Needed", 2, isProOnly = true, description = "Estimated fat weight stored in your right arm."),
-            item("M-53", "trunk_fat_kg", "Trunk Fat", segFat?.trunkKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.trunkKg.round2()} kilograms (${segFatPctOfMass["trunk"]?.round1() ?: "no"} percent)" } ?: "Handles Needed", 2, isProOnly = true, description = "Estimated fat weight stored around your midsection and torso."),
-            item("M-54", "left_leg_fat_kg", "Left Leg Fat", segFat?.leftLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.leftLegKg.round2()} kilograms (${segFatPctOfMass["left_leg"]?.round1() ?: "no"} percent)" } ?: "Handles Needed", 2, isProOnly = true, description = "Estimated fat weight stored in your left leg."),
-            item("M-55", "right_leg_fat_kg", "Right Leg Fat", segFat?.rightLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.rightLegKg.round2()} kilograms (${segFatPctOfMass["right_leg"]?.round1() ?: "no"} percent)" } ?: "Handles Needed", 2, isProOnly = true, description = "Estimated fat weight stored in your right leg."),
+            item("M-51", "left_arm_fat_kg", "Left Arm Fat", segFat?.leftArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.leftArmKg.round2()} kilograms (${segFatPctOfMass["left_arm"]?.round1() ?: "no"} percent)" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, description = "Estimated fat weight stored in your left arm."),
+            item("M-52", "right_arm_fat_kg", "Right Arm Fat", segFat?.rightArmKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.rightArmKg.round2()} kilograms (${segFatPctOfMass["right_arm"]?.round1() ?: "no"} percent)" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, description = "Estimated fat weight stored in your right arm."),
+            item("M-53", "trunk_fat_kg", "Trunk Fat", segFat?.trunkKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.trunkKg.round2()} kilograms (${segFatPctOfMass["trunk"]?.round1() ?: "no"} percent)" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, description = "Estimated fat weight stored around your midsection and torso."),
+            item("M-54", "left_leg_fat_kg", "Left Leg Fat", segFat?.leftLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.leftLegKg.round2()} kilograms (${segFatPctOfMass["left_leg"]?.round1() ?: "no"} percent)" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, description = "Estimated fat weight stored in your left leg."),
+            item("M-55", "right_leg_fat_kg", "Right Leg Fat", segFat?.rightLegKg, "kilograms", MetricCategory.SEGMENTAL, if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER, segFat?.let { "${it.rightLegKg.round2()} kilograms (${segFatPctOfMass["right_leg"]?.round1() ?: "no"} percent)" } ?: handlesOrNoBiaStatus, 2, isProOnly = true, description = "Estimated fat weight stored in your right leg."),
 
             // Bilateral Symmetry
             item(
@@ -861,7 +1052,7 @@ object BodyMetricsEngine {
                 if (bilateralSym != null) {
                     "Arms ${upperSym?.round1() ?: "0"} percent, Legs ${lowerSym?.round1() ?: "0"} percent"
                 } else {
-                    "Handles Needed"
+                    handlesOrNoBiaStatus
                 },
                 1,
                 isProOnly = true,
@@ -869,52 +1060,24 @@ object BodyMetricsEngine {
                 description = "Average left-versus-right muscle balance across upper and lower limbs.",
             ),
         ).let { baseMetrics ->
-            val targetWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
-            val weightControlKg = targetWeight - weightKg
-            val idealFatMassKg = weightKg * (idealBf / 100.0)
-            val fatControlKg = idealFatMassKg - fatMassKg
-            val targetLeanMassKg = (targetWeight * (1.0 - idealBf / 100.0)).coerceAtLeast(weightKg * 0.45)
-            val targetSmmKg = targetLeanMassKg * if (isMale) 0.56 else 0.50
-            val muscleControlKg = (targetSmmKg - skeletalMuscleMassKg).coerceAtLeast(0.0)
-            val bfLow = if (isMale) 12.0 else 20.0
-            val bfHigh = if (isMale) 22.0 else 30.0
-            val bfAxis = when {
-                bodyFatPct < bfLow -> 0
-                bodyFatPct <= bfHigh -> 1
-                else -> 2
-            }
-            val smmRef = weightKg * if (isMale) 0.40 else 0.34
-            val smmAxis = when {
-                skeletalMuscleMassKg < smmRef * 0.90 -> 0
-                skeletalMuscleMassKg <= smmRef * 1.08 -> 1
-                else -> 2
-            }
-            val bodyTypeCode = bfAxis * 3 + smmAxis + 1
-            val bodyTypeLabel = bodyTypeLabelFromCode(bodyTypeCode.toDouble())
-            val fatGradeCode = when {
-                bodyFatPct < bfLow -> 1
-                bodyFatPct <= bfHigh -> 2
-                bodyFatPct <= bfHigh + 6.0 -> 3
-                else -> 4
-            }
-            val fatGradeLabel = fatGradeLabelFromCode(fatGradeCode.toDouble())
-
             baseMetrics + listOf(
                 item(
                     "M-57",
                     "weight_control_kg",
                     "Recommended Weight Change",
-                    weightControlKg,
+                    weightControlKgVal,
                     "kilograms",
                     MetricCategory.CORE_WEIGHT,
-                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                    when {
-                        weightControlKg > 1.5 -> "Gain Goal"
-                        weightControlKg < -1.5 -> "Lose Goal"
-                        else -> "On Target"
-                    },
+                    if (weightControlKgVal != null) MetricProvenance.ANTHROPOMETRIC_ESTIMATE else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    weightControlKgVal?.let {
+                        when {
+                            it > 1.5 -> "Gain Goal"
+                            it < -1.5 -> "Lose Goal"
+                            else -> "On Target"
+                        }
+                    } ?: noBiaStatus,
                     1,
-                    String.format(Locale.US, "%+.1f", weightControlKg),
+                    weightControlKgVal?.let { String.format(Locale.US, "%+.1f", it) },
                     referenceRange = MetricReferenceRange(-20.0, -1.5, 1.5, 20.0),
                     description = "Recommended weight adjustment toward your healthy reference or saved goal weight.",
                 ),
@@ -922,17 +1085,19 @@ object BodyMetricsEngine {
                     "M-58",
                     "fat_control_kg",
                     "Recommended Fat Change",
-                    fatControlKg,
+                    fatControlKgVal,
                     "kilograms",
                     MetricCategory.ADIPOSITY,
                     compositionProvenance,
-                    when {
-                        fatControlKg < -1.5 -> "Reduce Fat"
-                        fatControlKg > 1.5 -> "Essential Reserve"
-                        else -> "Healthy Fat"
-                    },
+                    fatControlKgVal?.let {
+                        when {
+                            it < -1.5 -> "Reduce Fat"
+                            it > 1.5 -> "Essential Reserve"
+                            else -> "Healthy Fat"
+                        }
+                    } ?: noBiaStatus,
                     1,
-                    String.format(Locale.US, "%+.1f", fatControlKg),
+                    fatControlKgVal?.let { String.format(Locale.US, "%+.1f", it) },
                     referenceRange = MetricReferenceRange(-20.0, -1.5, 1.5, 15.0),
                     description = "Estimated body fat adjustment needed to reach a balanced body fat level.",
                 ),
@@ -940,13 +1105,13 @@ object BodyMetricsEngine {
                     "M-59",
                     "muscle_control_kg",
                     "Recommended Muscle Gain",
-                    muscleControlKg,
+                    muscleControlKgVal,
                     "kilograms",
                     MetricCategory.MUSCLE_METABOLIC,
                     compositionProvenance,
-                    if (muscleControlKg >= 1.0) "Build Goal" else "Sufficient",
+                    muscleControlKgVal?.let { if (it >= 1.0) "Build Goal" else "Sufficient" } ?: noBiaStatus,
                     1,
-                    String.format(Locale.US, "%+.1f", muscleControlKg),
+                    muscleControlKgVal?.let { String.format(Locale.US, "%+.1f", it) },
                     referenceRange = MetricReferenceRange(0.0, 0.0, 1.0, 12.0),
                     description = "Suggested skeletal muscle gain target to reach your ideal lean body balance.",
                 ),
@@ -954,24 +1119,24 @@ object BodyMetricsEngine {
                     "M-60",
                     "body_type_code",
                     "Overall Physique Type",
-                    bodyTypeCode.toDouble(),
+                    bodyTypeCode?.toDouble(),
                     "",
                     MetricCategory.MUSCLE_METABOLIC,
                     compositionProvenance,
-                    bodyTypeLabel,
+                    physiqueTypeLabel ?: noBiaStatus,
                     0,
-                    bodyTypeLabel,
+                    physiqueTypeLabel,
                     description = "Overall build category combining body fat level with skeletal muscle amount.",
                 ),
                 item(
                     "M-61",
                     "fat_grade",
                     "Body Fat Grade",
-                    fatGradeCode.toDouble(),
+                    fatGradeCode?.toDouble(),
                     "",
                     MetricCategory.ADIPOSITY,
                     compositionProvenance,
-                    fatGradeLabel,
+                    fatGradeLabel ?: noBiaStatus,
                     0,
                     fatGradeLabel,
                     description = "Simple four-level body fat health summary tailored for your biological sex.",
@@ -980,35 +1145,13 @@ object BodyMetricsEngine {
                     "M-62",
                     "health_evaluation_grade",
                     "Health Evaluation",
-                    when {
-                        score < 55 -> 1.0
-                        score < 68 -> 2.0
-                        score < 80 -> 3.0
-                        score < 90 -> 4.0
-                        else -> 5.0
-                    },
+                    healthEvaluationCode?.toDouble(),
                     "",
                     MetricCategory.MUSCLE_METABOLIC,
                     compositionProvenance,
-                    healthEvaluationLabelFromCode(
-                        when {
-                            score < 55 -> 1.0
-                            score < 68 -> 2.0
-                            score < 80 -> 3.0
-                            score < 90 -> 4.0
-                            else -> 5.0
-                        },
-                    ),
+                    healthEvaluationLabel ?: noBiaStatus,
                     0,
-                    healthEvaluationLabelFromCode(
-                        when {
-                            score < 55 -> 1.0
-                            score < 68 -> 2.0
-                            score < 80 -> 3.0
-                            score < 90 -> 4.0
-                            else -> 5.0
-                        },
-                    ),
+                    healthEvaluationLabel,
                     referenceRange = MetricReferenceRange(1.0, 3.0, 5.0, 5.0),
                     description = "Plain wellness rating combining weight balance, body fat level, and visceral balance.",
                 ),
@@ -1016,22 +1159,17 @@ object BodyMetricsEngine {
                     "M-63",
                     "dci_kcal",
                     "Recommended Daily Calories",
-                    (
-                        bmr * anthropometry.activityLevel.multiplier *
-                            when {
-                                weightControlKg < -1.5 -> 0.90
-                                weightControlKg > 1.5 -> 1.08
-                                else -> 1.0
-                            }
-                        ).roundToInt().coerceAtLeast(1000).toDouble(),
+                    dciKcalVal?.toDouble(),
                     "calories per day",
                     MetricCategory.MUSCLE_METABOLIC,
-                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                    when {
-                        weightControlKg < -1.5 -> "Gentle Fat Loss"
-                        weightControlKg > 1.5 -> "Lean Gain"
-                        else -> "Daily Maintenance"
-                    },
+                    if (dciKcalVal != null) MetricProvenance.ANTHROPOMETRIC_ESTIMATE else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    weightControlKgVal?.let {
+                        when {
+                            it < -1.5 -> "Gentle Fat Loss"
+                            it > 1.5 -> "Lean Gain"
+                            else -> "Daily Maintenance"
+                        }
+                    } ?: noBiaStatus,
                     0,
                     referenceRange = MetricReferenceRange(1200.0, if (isMale) 1700.0 else 1450.0, if (isMale) 2700.0 else 2250.0, 3800.0),
                     description = "Suggested daily food calories tuned to your resting burn, movement level, and weight goal.",
@@ -1040,11 +1178,11 @@ object BodyMetricsEngine {
                     "M-64",
                     "standard_weight_kg",
                     "Standard Weight",
-                    (22.0 * heightM * heightM).coerceIn(35.0, 140.0),
+                    standardWeightKg,
                     "kilograms",
                     MetricCategory.CORE_WEIGHT,
                     MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                    if (abs(weightKg - (22.0 * heightM * heightM)) <= (22.0 * heightM * heightM) * 0.08) "Balanced" else "Reference Point",
+                    if (abs(weightKg - standardWeightKg) <= standardWeightKg * 0.08) "Balanced" else "Reference Point",
                     1,
                     referenceRange = MetricReferenceRange(18.5 * heightM * heightM, 20.0 * heightM * heightM, 24.0 * heightM * heightM, 29.9 * heightM * heightM),
                     description = "Standard healthy body weight for your height based on an adult body mass target of twenty-two.",
@@ -1053,25 +1191,13 @@ object BodyMetricsEngine {
                     "M-65",
                     "waist_hip_ratio",
                     "Waist-to-Hip Ratio",
-                    (
-                        (if (isMale) 0.84 else 0.75) +
-                            (visceralFatIndex - 6.0) * 0.011 +
-                            (bmi - 22.0) * 0.004
-                        ).coerceIn(0.68, 1.15),
+                    waistHipRatioVal,
                     "ratio",
                     MetricCategory.CIRCUMFERENCE_INDICES,
-                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                    if (
-                        (
-                            (if (isMale) 0.84 else 0.75) +
-                                (visceralFatIndex - 6.0) * 0.011 +
-                                (bmi - 22.0) * 0.004
-                            ).coerceIn(0.68, 1.15) <= (if (isMale) 0.90 else 0.85)
-                    ) {
-                        "Healthy Balance"
-                    } else {
-                        "Above Target"
-                    },
+                    if (waistHipRatioVal != null) MetricProvenance.ANTHROPOMETRIC_ESTIMATE else MetricProvenance.UNAVAILABLE_ON_TIER,
+                    waistHipRatioVal?.let {
+                        if (it <= (if (isMale) 0.90 else 0.85)) "Healthy Balance" else "Above Target"
+                    } ?: handlesOrNoBiaStatus,
                     2,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(0.65, if (isMale) 0.80 else 0.72, if (isMale) 0.90 else 0.85, 1.10),
@@ -1085,7 +1211,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segFatPctOfMass["left_arm"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    segFatPctOfMass["left_arm"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
@@ -1099,7 +1225,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segMusclePctStd["left_arm"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    segMusclePctStd["left_arm"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
@@ -1113,7 +1239,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segFatPctOfMass["right_arm"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    segFatPctOfMass["right_arm"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
@@ -1127,7 +1253,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segMusclePctStd["right_arm"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    segMusclePctStd["right_arm"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
@@ -1141,7 +1267,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segFatPctOfMass["left_leg"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    segFatPctOfMass["left_leg"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
@@ -1155,7 +1281,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segMusclePctStd["left_leg"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    segMusclePctStd["left_leg"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
@@ -1169,7 +1295,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segFatPctOfMass["right_leg"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    segFatPctOfMass["right_leg"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
@@ -1183,7 +1309,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segMusclePctStd["right_leg"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    segMusclePctStd["right_leg"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
@@ -1197,7 +1323,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segFat != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segFatPctOfMass["trunk"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: "Handles Needed",
+                    segFatPctOfMass["trunk"]?.let { if (it <= bfHighPct * 1.1) "Balanced" else "Elevated" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(5.0, bfLowPct * 0.85, bfHighPct * 1.10, 45.0),
@@ -1211,7 +1337,7 @@ object BodyMetricsEngine {
                     "percent",
                     MetricCategory.SEGMENTAL,
                     if (segMuscle != null) MetricProvenance.DERIVED_8E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                    segMusclePctStd["trunk"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: "Handles Needed",
+                    segMusclePctStd["trunk"]?.let { if (it in 85.0..120.0) "Balanced" else "Training Zone" } ?: handlesOrNoBiaStatus,
                     1,
                     isProOnly = true,
                     referenceRange = MetricReferenceRange(60.0, 85.0, 120.0, 150.0),
@@ -1219,13 +1345,6 @@ object BodyMetricsEngine {
                 ),
             )
         }
-
-        val targetWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
-        val weightControlKgVal = targetWeight - weightKg
-        val fatControlKgVal = (weightKg * (idealBf / 100.0)) - fatMassKg
-        val muscleControlKgVal = metricList.first { it.id == "muscle_control_kg" }.value ?: 0.0
-        val physiqueTypeLabel = metricList.first { it.id == "body_type_code" }.formattedValue
-        val fatGradeLabel = metricList.first { it.id == "fat_grade" }.formattedValue
 
         return FullBodyCompositionReport(
             effectiveTier = tier,
@@ -1237,6 +1356,8 @@ object BodyMetricsEngine {
             whoBmiCategory = bmiCategoryLabel,
             idealWeightKg = idealWeightKg,
             weightDeltaToTargetKg = weightDeltaToTarget,
+            standardWeightKg = standardWeightKg,
+            hasMeasuredBia = hasBia,
             z50KhzOhm = z50,
             zHighKhzOhm = zHigh,
             coleR0Ohm = coleR0,
@@ -1283,6 +1404,9 @@ object BodyMetricsEngine {
             muscleControlKg = muscleControlKgVal,
             physiqueType = physiqueTypeLabel,
             fatGrade = fatGradeLabel,
+            dciKcal = dciKcalVal,
+            waistHipRatio = waistHipRatioVal,
+            healthEvaluation = healthEvaluationLabel,
             metrics = metricList,
         )
     }

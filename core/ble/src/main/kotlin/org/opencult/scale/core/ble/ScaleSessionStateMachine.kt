@@ -5,6 +5,7 @@ import org.opencult.scale.core.bia.DualFreqImpedance
 import org.opencult.scale.core.bia.FullBodyCompositionReport
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.UserAnthropometry
+import java.util.UUID
 import kotlin.math.abs
 
 enum class WeighInPhase {
@@ -13,8 +14,10 @@ enum class WeighInPhase {
     CONNECTING,
     STEP_ON,
     WEIGHING_SETTLING,
+    MEASURING_BODY_COMPOSITION,
     HOLD_HANDLES_BIA,
-    FEET_ONLY_LOCKED,
+    MEASURING_HEART_RATE,
+    WEIGHT_ONLY_LOCKED,
     LOCKED_COMPLETE,
     ERROR,
 }
@@ -34,6 +37,8 @@ data class ScaleSessionSnapshot(
     val capturedFrames: List<RawCapturedFrame> = emptyList(),
     val completedReport: FullBodyCompositionReport? = null,
     val errorMessage: String? = null,
+    val sessionId: String = UUID.randomUUID().toString(),
+    val hasElectrodeContact: Boolean = false,
 )
 
 /**
@@ -59,6 +64,10 @@ class ScaleSessionStateMachine(
     private var seqCounter = 0
     private var pendingRunstarPart1: ByteArray? = null
     private val chipseaAssembler = ChipseaFrameAssembler()
+    private var connectedAtMs: Long? = null
+    private var hasObservedLiveMotionOrSettling = false
+    private var lastStaticPreLockedWeightKg: Double? = null
+    private var staticPreLockedStreak = 0
 
     fun current(): ScaleSessionSnapshot = snapshot
 
@@ -72,7 +81,11 @@ class ScaleSessionStateMachine(
         return snapshot
     }
 
-    fun markConnected(): ScaleSessionSnapshot {
+    fun markConnected(timestampMs: Long = System.currentTimeMillis()): ScaleSessionSnapshot {
+        connectedAtMs = timestampMs
+        hasObservedLiveMotionOrSettling = false
+        lastStaticPreLockedWeightKg = null
+        staticPreLockedStreak = 0
         snapshot = snapshot.copy(phase = WeighInPhase.STEP_ON)
         return snapshot
     }
@@ -87,6 +100,9 @@ class ScaleSessionStateMachine(
         bytes: ByteArray,
         timestampMs: Long = System.currentTimeMillis(),
     ): ScaleSessionSnapshot {
+        if (connectedAtMs == null) {
+            connectedAtMs = timestampMs
+        }
         val opcode = if (bytes.isNotEmpty()) bytes[0].toInt() and 0xFF else 0
         val parsed: ParsedScaleFrame = if (opcode == 0xCA) {
             chipseaAssembler.feed(bytes) ?: ParsedScaleFrame.UnknownFrame("0xCA", bytes.toHexLower(), true)
@@ -116,15 +132,25 @@ class ScaleSessionStateMachine(
         }
 
         when (parsed) {
-            is ParsedScaleFrame.WeightFrame -> handleWeightFrame(parsed)
-            is ParsedScaleFrame.DualFreqImpedancePacket -> handleDualFreqImpedance(parsed)
+            is ParsedScaleFrame.WeightFrame -> handleWeightFrame(parsed, timestampMs)
+            is ParsedScaleFrame.DualFreqImpedancePacket -> {
+                hasObservedLiveMotionOrSettling = true
+                handleDualFreqImpedance(parsed)
+            }
             is ParsedScaleFrame.ProprietaryEncryptedFrame -> {
+                hasObservedLiveMotionOrSettling = true
                 snapshot = snapshot.copy(dfPacketCount = snapshot.dfPacketCount + 1)
                 maybeComplete8ESession(forceAfterGrace = false)
             }
             is ParsedScaleFrame.RunstarDeviceInfoFrame -> Unit
-            is ParsedScaleFrame.RunstarFinalFrame -> handleRunstarFinalFrame(parsed)
-            is ParsedScaleFrame.ChipseaMeasurementFrame -> handleChipseaFrame(parsed)
+            is ParsedScaleFrame.RunstarFinalFrame -> {
+                hasObservedLiveMotionOrSettling = true
+                handleRunstarFinalFrame(parsed)
+            }
+            is ParsedScaleFrame.ChipseaMeasurementFrame -> {
+                if (!parsed.locked) hasObservedLiveMotionOrSettling = true
+                handleChipseaFrame(parsed)
+            }
             is ParsedScaleFrame.UnknownFrame -> Unit
         }
         return snapshot
@@ -142,7 +168,7 @@ class ScaleSessionStateMachine(
         return snapshot
     }
 
-    fun confirmFeetOnlyAfterTimeout(): ScaleSessionSnapshot {
+    fun confirmEarlySave(): ScaleSessionSnapshot {
         val w = snapshot.liveWeightKg ?: return snapshot
         if (snapshot.completedReport != null) return snapshot
         if (snapshot.lowFreqPacket != null && snapshot.highFreqPacket != null) {
@@ -157,8 +183,37 @@ class ScaleSessionStateMachine(
         return snapshot
     }
 
-    private fun handleWeightFrame(frame: ParsedScaleFrame.WeightFrame) {
-        if (!frame.checksumValid || frame.weightKg < 2.0) return
+    fun confirmFeetOnlyAfterTimeout(): ScaleSessionSnapshot = confirmEarlySave()
+
+    private fun handleWeightFrame(
+        frame: ParsedScaleFrame.WeightFrame,
+        timestampMs: Long,
+    ) {
+        if (!frame.checksumValid || frame.isHistory || frame.weightKg < 2.0) return
+        if (snapshot.completedReport != null) return
+
+        if (frame.isSettling || frame.isHandleReading || frame.isHandleComplete || frame.packetTypeHex != "0xCF") {
+            hasObservedLiveMotionOrSettling = true
+            staticPreLockedStreak = 0
+        } else if (!hasObservedLiveMotionOrSettling) {
+            val elapsedMs = timestampMs - (connectedAtMs ?: timestampMs)
+            if (elapsedMs < CultBleConstants.CONNECT_REPLAY_GUARD_MS) {
+                lastStaticPreLockedWeightKg = null
+                staticPreLockedStreak = 0
+                return
+            }
+            val prevStatic = lastStaticPreLockedWeightKg
+            staticPreLockedStreak = if (prevStatic != null && abs(prevStatic - frame.weightKg) <= 0.05) {
+                staticPreLockedStreak + 1
+            } else {
+                1
+            }
+            lastStaticPreLockedWeightKg = frame.weightKg
+            if (staticPreLockedStreak < CultBleConstants.STATIC_PRELOCK_MIN_FRAMES) {
+                return
+            }
+            hasObservedLiveMotionOrSettling = true
+        }
 
         val imp = frame.singleFreq50KhzOhm
         if (imp != null && !frame.isSettling) {
@@ -181,49 +236,107 @@ class ScaleSessionStateMachine(
         }
         lastWeightKg = frame.weightKg
 
-        val updatedHr = frame.heartRateBpm ?: snapshot.heartRateBpm
-        if (!frame.isSettling && frame.heartRateBpm != null) {
+        if (!frame.isSettling && !frame.isMeasuringHeartRate && !frame.isWeightOnlyOffElectrode && frame.heartRateBpm != null) {
             sameHrStreak = if (lastHrBpm == frame.heartRateBpm) sameHrStreak + 1 else 1
             lastHrBpm = frame.heartRateBpm
         }
-        snapshot = snapshot.copy(
-            liveWeightKg = frame.weightKg,
-            stableFrameCount = sameWeightStreak,
-            heartRateBpm = updatedHr,
-        )
 
         val hasDualFreqInProgress = snapshot.lowFreqPacket != null || snapshot.highFreqPacket != null
         if (requestedTier == ScaleTier.CULT_BF01_4E && !hasDualFreqInProgress) {
-            // Phase 1 locks weight after WEIGHT_LOCK_FRAMES; Phase 2 waits for body composition
-            // impedance and HR_LOCK_FRAMES pulse convergence (matching occult session.go) rather
-            // than stopping prematurely right on weight lock or a single transient HR frame.
-            val weightSettled = sameWeightStreak >= CultBleConstants.WEIGHT_LOCK_FRAMES && !frame.isSettling
-            val bodyPhaseActive = weightSettled || frame.isBf01Locked || snapshot.phase == WeighInPhase.FEET_ONLY_LOCKED
-            val hrSettled = updatedHr != null && sameHrStreak >= CultBleConstants.HR_LOCK_FRAMES
-            val impSettled = latestSingleFreqImp != null
-            if (bodyPhaseActive && hrSettled && impSettled) {
-                finalizeBf01OrFeetOnly(frame.weightKg, updatedHr)
-            } else if (bodyPhaseActive) {
-                snapshot = snapshot.copy(phase = WeighInPhase.FEET_ONLY_LOCKED)
-            } else {
-                snapshot = snapshot.copy(phase = WeighInPhase.WEIGHING_SETTLING)
+            val contactDetected = snapshot.hasElectrodeContact || imp != null || latestSingleFreqImp != null
+            when {
+                frame.isSettling -> {
+                    snapshot = snapshot.copy(
+                        phase = WeighInPhase.WEIGHING_SETTLING,
+                        liveWeightKg = frame.weightKg,
+                        stableFrameCount = sameWeightStreak,
+                    )
+                }
+                frame.isMeasuringHeartRate -> {
+                    snapshot = snapshot.copy(
+                        phase = WeighInPhase.MEASURING_HEART_RATE,
+                        liveWeightKg = frame.weightKg,
+                        stableFrameCount = sameWeightStreak,
+                        heartRateBpm = null,
+                        hasElectrodeContact = contactDetected,
+                    )
+                }
+                frame.isHeartRateCompleteFrame -> {
+                    snapshot = snapshot.copy(
+                        liveWeightKg = frame.weightKg,
+                        stableFrameCount = sameWeightStreak,
+                        heartRateBpm = frame.heartRateBpm,
+                        hasElectrodeContact = contactDetected,
+                    )
+                    finalizeBf01OrFeetOnly(frame.weightKg, frame.heartRateBpm)
+                }
+                frame.isWeightOnlyOffElectrode -> {
+                    snapshot = snapshot.copy(
+                        phase = WeighInPhase.WEIGHT_ONLY_LOCKED,
+                        liveWeightKg = frame.weightKg,
+                        stableFrameCount = sameWeightStreak,
+                        heartRateBpm = null,
+                        hasElectrodeContact = false,
+                    )
+                }
+                else -> {
+                    val updatedHr = frame.heartRateBpm ?: snapshot.heartRateBpm
+                    val weightSettled = sameWeightStreak >= CultBleConstants.WEIGHT_LOCK_FRAMES
+                    val bodyPhaseActive = weightSettled ||
+                        frame.isBf01Locked ||
+                        snapshot.phase == WeighInPhase.MEASURING_BODY_COMPOSITION ||
+                        snapshot.phase == WeighInPhase.MEASURING_HEART_RATE
+                    val hrSettled = updatedHr != null && sameHrStreak >= CultBleConstants.HR_LOCK_FRAMES
+                    val impSettled = latestSingleFreqImp != null
+                    snapshot = snapshot.copy(
+                        liveWeightKg = frame.weightKg,
+                        stableFrameCount = sameWeightStreak,
+                        heartRateBpm = updatedHr,
+                        hasElectrodeContact = contactDetected,
+                    )
+                    when {
+                        bodyPhaseActive && hrSettled && impSettled ->
+                            finalizeBf01OrFeetOnly(frame.weightKg, updatedHr)
+                        bodyPhaseActive && (frame.statusByte == 0x36 || frame.heartRateBpm != null || snapshot.phase == WeighInPhase.MEASURING_HEART_RATE) ->
+                            snapshot = snapshot.copy(phase = WeighInPhase.MEASURING_HEART_RATE)
+                        bodyPhaseActive && contactDetected ->
+                            snapshot = snapshot.copy(phase = WeighInPhase.MEASURING_BODY_COMPOSITION)
+                        bodyPhaseActive ->
+                            snapshot = snapshot.copy(phase = WeighInPhase.WEIGHT_ONLY_LOCKED)
+                        else ->
+                            snapshot = snapshot.copy(phase = WeighInPhase.WEIGHING_SETTLING)
+                    }
+                }
             }
             return
         }
 
+        val updatedHr = frame.heartRateBpm ?: snapshot.heartRateBpm
+        snapshot = snapshot.copy(
+            liveWeightKg = frame.weightKg,
+            stableFrameCount = sameWeightStreak,
+            heartRateBpm = updatedHr,
+            hasElectrodeContact = snapshot.hasElectrodeContact || imp != null || frame.isHandleReading || frame.isHandleComplete,
+        )
         when {
             frame.isSettling -> {
                 snapshot = snapshot.copy(phase = WeighInPhase.WEIGHING_SETTLING)
             }
             frame.isHandleReading || frame.isHandleComplete -> {
-                snapshot = snapshot.copy(phase = WeighInPhase.HOLD_HANDLES_BIA)
+                snapshot = snapshot.copy(phase = WeighInPhase.HOLD_HANDLES_BIA, hasElectrodeContact = true)
                 maybeComplete8ESession(forceAfterGrace = false)
             }
             frame.isSettledWeightOnly -> {
-                if (requestedTier == ScaleTier.CULT_PRO_FEET_ONLY) {
-                    finalizeFeetOnly(frame.weightKg, updatedHr)
-                } else {
-                    snapshot = snapshot.copy(phase = WeighInPhase.FEET_ONLY_LOCKED)
+                when {
+                    frame.isWeightOnlyOffElectrode -> {
+                        snapshot = snapshot.copy(phase = WeighInPhase.WEIGHT_ONLY_LOCKED, hasElectrodeContact = false)
+                    }
+                    requestedTier == ScaleTier.CULT_PRO_FEET_ONLY -> {
+                        finalizeFeetOnly(frame.weightKg, updatedHr)
+                    }
+                    else -> {
+                        snapshot = snapshot.copy(phase = WeighInPhase.HOLD_HANDLES_BIA)
+                    }
                 }
             }
         }
@@ -286,11 +399,13 @@ class ScaleSessionStateMachine(
             0x00 -> snapshot.copy(
                 phase = WeighInPhase.HOLD_HANDLES_BIA,
                 detectedTier = ScaleTier.CULT_PRO_8E,
+                hasElectrodeContact = true,
                 lowFreqPacket = pkt,
             )
             0x01 -> snapshot.copy(
                 phase = WeighInPhase.HOLD_HANDLES_BIA,
                 detectedTier = ScaleTier.CULT_PRO_8E,
+                hasElectrodeContact = true,
                 highFreqPacket = pkt,
             )
             else -> snapshot
@@ -346,7 +461,11 @@ class ScaleSessionStateMachine(
                 detectedTier = report.effectiveTier,
                 completedReport = report,
             )
-        } else if (forceAfterGrace && snapshot.phase == WeighInPhase.FEET_ONLY_LOCKED) {
+        } else if (forceAfterGrace &&
+            (snapshot.phase == WeighInPhase.HOLD_HANDLES_BIA ||
+                snapshot.phase == WeighInPhase.MEASURING_BODY_COMPOSITION ||
+                snapshot.phase == WeighInPhase.WEIGHT_ONLY_LOCKED)
+        ) {
             finalizeFeetOnly(w, snapshot.heartRateBpm)
         }
     }
@@ -358,6 +477,7 @@ class ScaleSessionStateMachine(
             snapshot = snapshot.copy(
                 phase = WeighInPhase.HOLD_HANDLES_BIA,
                 detectedTier = ScaleTier.CULT_PRO_8E,
+                hasElectrodeContact = true,
                 liveWeightKg = frame.weightKg.takeIf { it >= 2.0 } ?: snapshot.liveWeightKg,
                 heartRateBpm = frame.heartRateBpm ?: snapshot.heartRateBpm,
             )
