@@ -158,4 +158,67 @@ class DatabaseAndMatcherTest {
         assertThat(bmiItem.referenceRange).isNotNull()
         assertThat(bmiItem.description).isNotEmpty()
     }
+
+    @Test
+    fun get_all_measurements_for_profile_is_uncapped_past_1000_rows_and_soft_delete_enqueues_device_tombstone() = runTest {
+        val now = 1_760_000_000_000L
+        val profile = HouseholdProfileEntity(
+            id = "p-bulk",
+            accountId = "acc-1",
+            displayName = "Day One User",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1994-05-10",
+            heightCm = 175.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            sortOrder = 0,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        repo.createOrUpdateProfile(profile)
+
+        val entities = (0 until 1_050).map { i ->
+            org.opencult.scale.core.database.entity.MeasurementEntity(
+                id = "meas-$i",
+                accountId = "acc-1",
+                profileId = profile.id,
+                scaleDeviceId = null,
+                measuredAtMs = now + i * 86_400_000L,
+                localDate = "2026-01-01",
+                source = ScaleTier.CULT_BF01_4E.sourceWireName,
+                assignmentState = "confirmed",
+                weightKg = 74.0 + (i % 10) * 0.1,
+                heartRateBpm = 66,
+                metricsJson = """{"weight_kg":${74.0 + (i % 10) * 0.1}}""",
+                provenanceJson = """{"weight_kg":"DIRECT_HARDWARE"}""",
+                mutationId = "mut-$i",
+                createdAtMs = now,
+                updatedAtMs = now,
+            )
+        }
+        entities.forEach { db.measurementDao().upsert(it) }
+
+        val lifetime = repo.getAllMeasurementsForProfile(profile.id)
+        assertThat(lifetime).hasSize(1_050)
+
+        val dev = org.opencult.scale.core.database.entity.ScaleDeviceEntity(
+            id = "dev-1",
+            accountId = "acc-1",
+            bleMacOrId = "AA:BB:CC:DD:EE:01",
+            advertisedName = "Cult Smart Scale",
+            modelTier = "cult_bf01_4e",
+            electrodeCount = 4,
+            lastSeenAtMs = now,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        repo.upsertScaleDevice(dev)
+        repo.softDeleteScaleDevice("dev-1")
+
+        assertThat(db.scaleDeviceDao().getDevices()).isEmpty()
+        assertThat(db.scaleDeviceDao().getById("dev-1")?.deletedAtMs).isNotNull()
+        assertThat(db.syncOutboxDao().getReadyBatch().any { it.entityType == "device" && it.operation == "DELETE" }).isTrue()
+    }
 }

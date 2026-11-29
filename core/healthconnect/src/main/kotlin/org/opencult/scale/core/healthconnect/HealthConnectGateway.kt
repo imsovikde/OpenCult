@@ -372,7 +372,7 @@ class AndroidHealthConnectPlatformClient @Inject constructor(
         ExerciseSessionRecord.EXERCISE_TYPE_BIKING,
         ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY,
         -> "Cycling"
-        ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING -> "HIIT"
+        ExerciseSessionRecord.EXERCISE_TYPE_HIGH_INTENSITY_INTERVAL_TRAINING -> "High-Intensity Interval Training"
         ExerciseSessionRecord.EXERCISE_TYPE_WALKING -> "Walk"
         ExerciseSessionRecord.EXERCISE_TYPE_HIKING -> "Hike"
         ExerciseSessionRecord.EXERCISE_TYPE_SWIMMING_POOL,
@@ -760,15 +760,25 @@ class HealthConnectGateway @Inject constructor(
     suspend fun reassignMeasurementAndSyncHealthConnect(
         measurementId: String,
         targetProfileId: String,
-        scaleModelName: String = "Cult Smart Scale",
+        scaleModelName: String? = null,
     ): MeasurementEntity? {
         deleteSyncedRecordsForMeasurement(measurementId)
         val updated = repository.confirmOrReassignMeasurement(measurementId, targetProfileId) ?: return null
         val targetProfile = repository.getProfile(targetProfileId) ?: return updated
         if (targetProfile.isPrimaryHcUser) {
-            syncMeasurement(updated, targetProfile, scaleModelName)
+            val resolvedModel = scaleModelName ?: resolveConsumerScaleModelName(updated)
+            syncMeasurement(updated, targetProfile, resolvedModel)
         }
         return updated
+    }
+
+    private suspend fun resolveConsumerScaleModelName(measurement: MeasurementEntity): String {
+        val device = measurement.scaleDeviceId?.let { db.scaleDeviceDao().getById(it) }
+        return when {
+            measurement.source == "ble_8e_handles" -> "Cult Smart Scale Pro"
+            device?.modelTier == "cult_pro_8e" -> "Cult Smart Scale Pro (Foot Sensors)"
+            else -> "Cult Smart Scale"
+        }
     }
 
     suspend fun deleteSyncedRecordsForMeasurement(measurementId: String) {
@@ -897,15 +907,20 @@ class HealthConnectGateway @Inject constructor(
         return ExternalSyncApplyResult(batch.nextToken, imported, deleted)
     }
 
-    suspend fun backfillRecentMeasurements(profileId: String, daysBack: Int = 90): Int {
+    suspend fun backfillRecentMeasurements(profileId: String, daysBack: Int? = null): Int {
         val profile = repository.getProfile(profileId) ?: return 0
         if (!profile.isPrimaryHcUser) return 0
-        val cutoffMs = System.currentTimeMillis() - daysBack * 86_400_000L
-        val measurements = db.measurementDao().getRecentForProfile(profileId, limit = 500)
-            .filter { it.measuredAtMs >= cutoffMs && it.assignmentState == "confirmed" && it.source != "health_connect_import" }
+        val cutoffMs = daysBack?.let { System.currentTimeMillis() - it * 86_400_000L }
+        val measurements = db.measurementDao().getAllForProfile(profileId)
+            .filter {
+                (cutoffMs == null || it.measuredAtMs >= cutoffMs) &&
+                    it.assignmentState == "confirmed" &&
+                    it.source != "health_connect_import"
+            }
         var written = 0
         measurements.forEach { m ->
-            val res = syncMeasurement(m, profile)
+            val modelName = resolveConsumerScaleModelName(m)
+            val res = syncMeasurement(m, profile, modelName)
             if (res.writtenRecords > 0) written++
         }
         return written

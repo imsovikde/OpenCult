@@ -77,6 +77,12 @@ class OpenCultRepository @Inject constructor(
 
     suspend fun getMeasurement(id: String): MeasurementEntity? = db.measurementDao().getById(id)
 
+    suspend fun getAllMeasurementsForProfile(profileId: String): List<MeasurementEntity> =
+        db.measurementDao().getAllForProfile(profileId)
+
+    suspend fun getAllActiveMeasurements(): List<MeasurementEntity> =
+        db.measurementDao().getAllActive()
+
     suspend fun getPacketsForMeasurement(measurementId: String): List<RawBlePacketEntity> =
         db.rawBlePacketDao().getForMeasurement(measurementId)
 
@@ -461,6 +467,26 @@ class OpenCultRepository @Inject constructor(
                     entityId = profileId,
                     operation = "DELETE",
                     payloadJson = profileId,
+                    mutationId = mut,
+                    createdAtMs = now,
+                    nextAttemptAtMs = now,
+                ),
+            )
+        }
+    }
+
+    suspend fun softDeleteScaleDevice(deviceId: String) {
+        val now = System.currentTimeMillis()
+        val mut = UUID.randomUUID().toString()
+        db.withTransaction {
+            db.scaleDeviceDao().softDelete(deviceId, now)
+            db.syncOutboxDao().enqueue(
+                SyncOutboxEntity(
+                    id = UUID.randomUUID().toString(),
+                    entityType = "device",
+                    entityId = deviceId,
+                    operation = "DELETE",
+                    payloadJson = deviceId,
                     mutationId = mut,
                     createdAtMs = now,
                     nextAttemptAtMs = now,

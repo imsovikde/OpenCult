@@ -42,11 +42,17 @@ interface ScaleDeviceDao {
     @Query("SELECT * FROM scale_devices WHERE deleted_at_ms IS NULL ORDER BY last_seen_at_ms DESC")
     suspend fun getDevices(): List<ScaleDeviceEntity>
 
+    @Query("SELECT * FROM scale_devices WHERE id = :id LIMIT 1")
+    suspend fun getById(id: String): ScaleDeviceEntity?
+
     @Query("SELECT * FROM scale_devices WHERE account_id = :accountId AND ble_mac_or_id = :mac LIMIT 1")
     suspend fun findByMac(accountId: String, mac: String): ScaleDeviceEntity?
 
     @Upsert
     suspend fun upsert(device: ScaleDeviceEntity)
+
+    @Query("UPDATE scale_devices SET deleted_at_ms = :deletedAtMs, updated_at_ms = :deletedAtMs WHERE id = :id")
+    suspend fun softDelete(id: String, deletedAtMs: Long)
 }
 
 @Dao
@@ -57,6 +63,20 @@ interface MeasurementDao {
             "ORDER BY measured_at_ms DESC",
     )
     fun observeByProfile(profileId: String): Flow<List<MeasurementEntity>>
+
+    @Query(
+        "SELECT * FROM measurements " +
+            "WHERE profile_id = :profileId AND deleted_at_ms IS NULL " +
+            "ORDER BY measured_at_ms DESC",
+    )
+    suspend fun getAllForProfile(profileId: String): List<MeasurementEntity>
+
+    @Query(
+        "SELECT * FROM measurements " +
+            "WHERE deleted_at_ms IS NULL " +
+            "ORDER BY measured_at_ms DESC",
+    )
+    suspend fun getAllActive(): List<MeasurementEntity>
 
     @Query(
         "SELECT * FROM measurements " +

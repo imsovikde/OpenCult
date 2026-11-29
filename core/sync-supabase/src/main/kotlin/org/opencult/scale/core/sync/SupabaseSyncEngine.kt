@@ -24,6 +24,7 @@ import io.github.jan.supabase.auth.status.SessionStatus
 import io.github.jan.supabase.createSupabaseClient
 import io.github.jan.supabase.postgrest.Postgrest
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.realtime.PostgresAction
 import io.github.jan.supabase.realtime.Realtime
 import io.github.jan.supabase.realtime.channel
@@ -42,12 +43,16 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
+import org.opencult.scale.core.database.entity.RawBlePacketEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import java.time.Instant
 import java.time.ZoneId
@@ -88,6 +93,8 @@ class SupabaseSyncEngine @Inject constructor(
     val status: StateFlow<SyncStatusSnapshot> = _status.asStateFlow()
 
     internal var testHttpEngine: HttpClientEngine? = null
+    internal var autoSyncOnAuth: Boolean = true
+    private val pullMutex = Mutex()
 
     val client: SupabaseClient? by lazy {
         if (!config.isConfigured) return@lazy null
@@ -111,7 +118,7 @@ class SupabaseSyncEngine @Inject constructor(
                         is SessionStatus.Authenticated -> {
                             val uid = sessionState.session.user?.id
                             val mail = sessionState.session.user?.email
-                            if (!uid.isNullOrBlank()) {
+                            if (autoSyncOnAuth && !uid.isNullOrBlank()) {
                                 repository.bindLocalDataToSignedInAccount(uid)
                                 startRealtimeChannelIfNeeded(sb)
                                 scope.launch { pullRemoteChanges() }
@@ -124,7 +131,9 @@ class SupabaseSyncEngine @Inject constructor(
                                     lastError = null,
                                 )
                             }
-                            enqueueOutboxDrain()
+                            if (autoSyncOnAuth) {
+                                enqueueOutboxDrain()
+                            }
                         }
                         is SessionStatus.NotAuthenticated -> {
                             realtimeJob?.cancel()
@@ -329,11 +338,13 @@ class SupabaseSyncEngine @Inject constructor(
             )
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 15, TimeUnit.SECONDS)
             .build()
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            "opencult_outbox_drain",
-            ExistingWorkPolicy.REPLACE,
-            req,
-        )
+        runCatching {
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "opencult_outbox_drain",
+                ExistingWorkPolicy.REPLACE,
+                req,
+            )
+        }
     }
 
     fun recordSelfMutationId(mutationId: String) {
@@ -390,7 +401,7 @@ class SupabaseSyncEngine @Inject constructor(
                         )
                     }
                     "device" -> {
-                        val dev = db.scaleDeviceDao().getDevices().firstOrNull { it.id == item.entityId }
+                        val dev = db.scaleDeviceDao().getById(item.entityId)
                             ?: return@runCatching
                         sb.from("scale_devices").upsert(
                             ScaleDeviceDto(
@@ -508,12 +519,39 @@ class SupabaseSyncEngine @Inject constructor(
         }
     }
 
-    suspend fun pullRemoteChanges(): Result<Int> = runCatching {
-        val sb = client ?: return Result.success(0)
-        sb.auth.currentUserOrNull()?.id ?: return Result.success(0)
-        var applied = 0
+    private suspend inline fun <reified T> fetchAllPaginated(
+        sb: SupabaseClient,
+        table: String,
+        orderColumn: String,
+        pageSize: Int = PULL_PAGE_SIZE,
+    ): List<T> {
+        val collected = mutableListOf<T>()
+        var offset = 0L
+        while (true) {
+            val page = sb.from(table).select {
+                order(orderColumn, Order.ASCENDING)
+                order("id", Order.ASCENDING)
+                range(offset, offset + pageSize - 1L)
+            }.decodeList<T>()
+            collected += page
+            if (page.size < pageSize) break
+            offset += pageSize
+        }
+        return collected
+    }
 
-        val remoteProfiles = sb.from("household_profiles").select().decodeList<HouseholdProfileDto>()
+    suspend fun pullRemoteChanges(pageSize: Int = PULL_PAGE_SIZE): Result<Int> = pullMutex.withLock {
+        runCatching {
+            val sb = client ?: return@withLock Result.success(0)
+            sb.auth.currentUserOrNull()?.id ?: return@withLock Result.success(0)
+            var applied = 0
+
+        val remoteProfiles = fetchAllPaginated<HouseholdProfileDto>(
+            sb = sb,
+            table = "household_profiles",
+            orderColumn = "created_at",
+            pageSize = pageSize,
+        )
         for (dto in remoteProfiles) {
             val updatedAtMs = parseIsoMs(dto.updatedAt)
             val existing = db.householdProfileDao().getById(dto.id)
@@ -543,10 +581,15 @@ class SupabaseSyncEngine @Inject constructor(
             }
         }
 
-        val remoteDevices = sb.from("scale_devices").select().decodeList<ScaleDeviceDto>()
+        val remoteDevices = fetchAllPaginated<ScaleDeviceDto>(
+            sb = sb,
+            table = "scale_devices",
+            orderColumn = "created_at",
+            pageSize = pageSize,
+        )
         for (dto in remoteDevices) {
             val updatedAtMs = parseIsoMs(dto.updatedAt)
-            val existing = db.scaleDeviceDao().getDevices().firstOrNull { it.id == dto.id }
+            val existing = db.scaleDeviceDao().getById(dto.id)
             if (existing == null || existing.updatedAtMs < updatedAtMs) {
                 db.scaleDeviceDao().upsert(
                     ScaleDeviceEntity(
@@ -568,7 +611,12 @@ class SupabaseSyncEngine @Inject constructor(
             }
         }
 
-        val remoteMeasurements = sb.from("measurements").select().decodeList<MeasurementDto>()
+        val remoteMeasurements = fetchAllPaginated<MeasurementDto>(
+            sb = sb,
+            table = "measurements",
+            orderColumn = "measured_at",
+            pageSize = pageSize,
+        )
         for (dto in remoteMeasurements) {
             if (isSelfEchoMutation(dto.mutationId)) continue
             val measuredAtMs = parseIsoMs(dto.measuredAt)
@@ -606,12 +654,37 @@ class SupabaseSyncEngine @Inject constructor(
             applied++
         }
 
+        val remotePackets = fetchAllPaginated<RawBlePacketDto>(
+            sb = sb,
+            table = "raw_ble_packets",
+            orderColumn = "captured_at",
+            pageSize = pageSize,
+        )
+        if (remotePackets.isNotEmpty()) {
+            val packetEntities = remotePackets.map { dto ->
+                RawBlePacketEntity(
+                    id = dto.id,
+                    accountId = dto.accountId,
+                    measurementId = dto.measurementId,
+                    seqNo = dto.seqNo,
+                    characteristicUuid = dto.characteristicUuid,
+                    packetTypeHex = dto.packetTypeHex,
+                    payloadHex = dto.payloadHex,
+                    checksumValid = dto.checksumValid,
+                    decodedImpedancesJson = json.encodeToString(dto.decodedImpedancesOhm),
+                    capturedAtMs = parseIsoMs(dto.capturedAt),
+                )
+            }
+            db.rawBlePacketDao().insertAll(packetEntities)
+        }
+
         val now = System.currentTimeMillis()
         vault.setLastSyncTimestampMs(now)
         _status.update { it.copy(lastSyncedAtMs = now, lastError = null) }
         applied
     }.onFailure { err ->
         _status.update { it.copy(lastError = err.message) }
+    }
     }
 
     internal suspend fun applyRemoteRecordJson(recordJson: kotlinx.serialization.json.JsonObject) {
@@ -660,6 +733,7 @@ class SupabaseSyncEngine @Inject constructor(
 
     companion object {
         const val GUEST_ACCOUNT_ID = "local-guest"
+        const val PULL_PAGE_SIZE = 500
     }
 }
 

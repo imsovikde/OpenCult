@@ -239,7 +239,10 @@ class SupabaseSyncTest {
             vault = vault,
             db = db,
             repository = repo,
-        ).apply { testHttpEngine = mockEngine }
+        ).apply {
+            testHttpEngine = mockEngine
+            autoSyncOnAuth = false
+        }
 
         // 1. Disposable email blocked locally before hitting network.
         val blocked = configuredEngine.signUpWithEmail("bot@mailinator.com", "OpenCult2026", "tok-1")
@@ -264,5 +267,133 @@ class SupabaseSyncTest {
         // 5. Resend confirmation passes captcha token too.
         val resent = configuredEngine.resendSignUpConfirmation("alex@proton.me", "cf-turnstile-token-100")
         assertThat(resent.isSuccess).isTrue()
+    }
+
+    @Test
+    fun pull_remote_changes_paginates_past_1000_rows_for_lifetime_measurements_and_raw_packets() = runTest {
+        val totalRows = 1_250
+        val accountId = "11111111-1111-1111-1111-111111111111"
+        val profileJson = """
+            [{
+              "id": "p-sync-1",
+              "account_id": "$accountId",
+              "display_name": "Souvik",
+              "avatar_color": "#2185F7",
+              "biological_sex": "male",
+              "birth_date": "1995-05-14",
+              "height_cm": 176.0,
+              "activity_level": "moderate",
+              "athlete_mode": false,
+              "auto_match_window_kg": 2.5,
+              "target_weight_kg": 72.0,
+              "target_body_fat_pct": 16.0,
+              "is_primary_hc_user": true,
+              "sort_order": 0,
+              "created_at": "2024-01-01T07:00:00Z",
+              "updated_at": "2024-01-01T07:00:00Z",
+              "deleted_at": null
+            }]
+        """.trimIndent()
+
+        val allMeasurementsJson = (0 until totalRows).map { i ->
+            val ts = java.time.Instant.ofEpochMilli(1_704_096_000_000L + i * 3_600_000L).toString()
+            """{"id":"m-sync-$i","account_id":"$accountId","profile_id":"p-sync-1","scale_device_id":null,"measured_at":"$ts","source":"ble_4e_feet","assignment_state":"confirmed","weight_kg":${72.0 + (i % 15) * 0.1},"heart_rate_bpm":65,"impedance_50khz_ohm":505.0,"impedance_high_ohm":null,"metrics_json":{"weight_kg":${72.0 + (i % 15) * 0.1}},"provenance_json":{"weight_kg":"DIRECT_HARDWARE"},"notes":null,"mutation_id":"remote-mut-$i","created_at":"$ts","updated_at":"$ts","deleted_at":null}"""
+        }
+        val allPacketsJson = (0 until totalRows).map { i ->
+            val ts = java.time.Instant.ofEpochMilli(1_704_096_000_000L + i * 3_600_000L).toString()
+            """{"id":"pkt-sync-$i","account_id":"$accountId","measurement_id":"m-sync-$i","seq_no":0,"characteristic_uuid":"fff4","packet_type_hex":"0xCF","payload_hex":"cf0001","checksum_valid":true,"decoded_impedances_ohm":[505.0],"captured_at":"$ts"}"""
+        }
+
+        val measurementRangesRequested = mutableListOf<Pair<Int, Int>>()
+        val packetRangesRequested = mutableListOf<Pair<Int, Int>>()
+
+        val mockEngine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val jsonHeaders = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            fun parseRange(): Pair<Int, Int> {
+                val rangeHeader = request.headers["Range"]?.removePrefix("items=")?.trim()
+                if (!rangeHeader.isNullOrBlank() && "-" in rangeHeader) {
+                    val parts = rangeHeader.split("-")
+                    val start = parts[0].toIntOrNull() ?: 0
+                    val end = parts.getOrNull(1)?.toIntOrNull() ?: (start + 499)
+                    return start to end
+                }
+                val offset = request.url.parameters["offset"]?.toIntOrNull() ?: 0
+                val limit = request.url.parameters["limit"]?.toIntOrNull() ?: 500
+                return offset to (offset + limit - 1)
+            }
+
+            when {
+                path.endsWith("/verify") -> respond(
+                    content = """
+                        {
+                          "access_token": "jwt-access-1",
+                          "token_type": "bearer",
+                          "expires_in": 3600,
+                          "refresh_token": "jwt-refresh-1",
+                          "user": {"id":"$accountId","aud":"authenticated","email":"alex@proton.me"}
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders,
+                )
+                path.endsWith("/household_profiles") -> {
+                    val (start, end) = parseRange()
+                    val body = if (start == 0) profileJson else "[]"
+                    respond(content = body, status = HttpStatusCode.OK, headers = jsonHeaders)
+                }
+                path.endsWith("/scale_devices") -> respond(
+                    content = "[]",
+                    status = HttpStatusCode.OK,
+                    headers = jsonHeaders,
+                )
+                path.endsWith("/measurements") -> {
+                    val (start, end) = parseRange()
+                    measurementRangesRequested.add(start to end)
+                    val slice = if (start < allMeasurementsJson.size) {
+                        allMeasurementsJson.subList(start, (end + 1).coerceAtMost(allMeasurementsJson.size))
+                    } else {
+                        emptyList()
+                    }
+                    respond(content = "[${slice.joinToString(",")}]", status = HttpStatusCode.OK, headers = jsonHeaders)
+                }
+                path.endsWith("/raw_ble_packets") -> {
+                    val (start, end) = parseRange()
+                    packetRangesRequested.add(start to end)
+                    val slice = if (start < allPacketsJson.size) {
+                        allPacketsJson.subList(start, (end + 1).coerceAtMost(allPacketsJson.size))
+                    } else {
+                        emptyList()
+                    }
+                    respond(content = "[${slice.joinToString(",")}]", status = HttpStatusCode.OK, headers = jsonHeaders)
+                }
+                else -> respond(content = "{}", status = HttpStatusCode.OK, headers = jsonHeaders)
+            }
+        }
+
+        val syncEngine = SupabaseSyncEngine(
+            context = ctx,
+            config = SupabaseConfig(
+                url = "https://mock.supabase.co",
+                anonKey = "public-anon-key",
+                turnstileSiteKey = "",
+            ),
+            vault = vault,
+            db = db,
+            repository = repo,
+        ).apply {
+            testHttpEngine = mockEngine
+            autoSyncOnAuth = false
+        }
+
+        val verifyRes = syncEngine.verifyEmailSignupOtp("alex@proton.me", "123456")
+        assertThat(verifyRes.isSuccess).isTrue()
+
+        val applied = syncEngine.pullRemoteChanges(pageSize = 500).getOrThrow()
+        assertThat(applied).isAtLeast(totalRows)
+        assertThat(measurementRangesRequested).containsExactly(0 to 499, 500 to 999, 1000 to 1499).inOrder()
+        assertThat(packetRangesRequested).containsExactly(0 to 499, 500 to 999, 1000 to 1499).inOrder()
+        assertThat(repo.getAllMeasurementsForProfile("p-sync-1")).hasSize(totalRows)
+        assertThat(repo.getPacketsForMeasurement("m-sync-1249")).hasSize(1)
     }
 }
