@@ -1,230 +1,249 @@
-# OpenCult Final Native Samsung Health Data SDK Integration & Dual-Scale Adaptation Prompt
+# OpenCult Final Native Samsung Health Data SDK Integration, Primary-Member Isolation, & Complete 25/57-Parameter Specification
 
-Execute an autonomous end-to-end Android engineering build to integrate the **Samsung Health Data SDK (`com.samsung.android.sdk.health.data`, `v1.1.0`)** into OpenCult (`org.opencult.scale`). This task mandates deep SDK and platform reverse engineering using `reverse-engineer-anything` (`rea`), intelligent hardware detection and option auto-hiding between **Cult Smart Scale** (`4-electrode`) and **Cult Smart Scale Pro** (`8-electrode`), complete parameter routing across profile height plus all 61 body composition metrics (`M-01..M-61`) and 13 inbound Samsung Health types, native theme-consistent consent and settings UI across Daylight and Obsidian palettes, deterministic simulation across all 19 SDK error codes, Room `Migration(1, 2)`, cross-platform recovery deduplication, and continuous Ralph-loop verification across unit tests, Compose UI tests, Android CLI checks, lint, and R8 analysis.
+Execute an autonomous end-to-end Android engineering build for OpenCult (`org.opencult.scale`) to integrate the **Samsung Health Data SDK (`com.samsung.android.sdk.health.data`, `v1.1.0`)** alongside **Google Health Connect** under three mandatory engineering pillars:
+1. **Strict Single-Primary-Member Isolation (Zero Cross-Member Data Leakage):** Only the single designated Primary Household Member (`HouseholdProfileEntity.isPrimaryHcUser == true`, enforced atomic singleton per account) may READ from OR WRITE to Google Health Connect and Samsung Health. Secondary household members MUST NEVER read, import, blend, backfill, or export health data through either external platform. Any weigh-in captured for the Primary Member writes immediately and automatically in the background to Room, Google Health Connect, and Samsung Health without manual button taps.
+2. **100% Parameter Retention & UI Visibility Across Both Cult Scales:** Close every parameter gap observed against the **Cult Smart Scale (`4-electrode`, 25 parameters)** and **Cult Smart Scale Pro (`8-electrode`, 56/57 parameters)** specification tables (expanding `BodyMetricsEngine` backward-compatibly from `M-01..M-61` to `M-01..M-75`), populate all **13 native Samsung Health SDK fields** cleanly without omission, populate all **8 Google Health Connect schemas**, retain **every remaining parameter 100% losslessly** in OpenCult Room + Supabase + JSON backup + consumer UI, and auto-hide Pro-only 8-electrode options when Standard hardware is active.
+3. **Deep Bytecode & APK Reverse Engineering via `reverse-engineer-anything` (`rea`) & Exhaustive Simulation:** Dissect both `samsung-health-data-api*.aar` and `com.sec.android.app.shealth` using exact `rea` MCP tools, verify AIDL/SDK field bounds, simulate all **19** SDK `ErrorCode` values (`1000..9007`) and every household leak scenario, apply lossless Room `Migration(1, 2)`, and verify in a tight Ralph loop across Gradle, JUnit/Robolectric, Compose UI, Android CLI (`adb`, `aapt2`, `apksigner`), lint, and R8 checks.
 
-Never declare completion while any unit test, Compose UI test, Room migration test, lint check, or R8 verification fails. If an external runtime asset is absent on the build host (proprietary `.aar` binary, Samsung Health Partner production write approval, or an attached physical Samsung device), implement and verify the entire module against both `sdkEnabled` and `sdkStub` build modes plus the simulation client, then state the exact external blocker with verbatim command output and exit codes.
+Never stop early or mark the task finished while any privacy test, migration test, unit test, Compose UI test, lint check, or R8 verification fails. If proprietary host inputs (`samsung-health-data-api*.aar`, Samsung Health Partner write approval, or a physical Samsung phone) are missing on the host, build and verify both `sdkEnabled` and `sdkStub` variants plus the full fault-injection test suite, then report the exact blocker with raw command output and exit codes.
 
-## Pre-execution governance and verified codebase anchors
+## Pre-execution governance and verified audit findings on disk
 
-Before editing any Kotlin source, Gradle script, Room schema, or Markdown ledger, read and obey these documents in strict precedence order:
-1. `AGENTS.md` (Global and project honesty contract: zero fabricated terminal output, zero confidence laundering, explicit `Verified`, `Unverified`, and `Unknown` boundaries)
-2. `TRD.md` and `PRD.md`
-3. `INVARIANTS.md` (`INV-01` through `INV-41`)
-4. `HALL_OF_SHAME.md` (`SHAME-001` through `SHAME-032`)
-5. `MICROENGINEERING.md`, `MOTIONENGINEERING.md`, and `DRD.md`
+Read and follow every governing file in precedence order prior to source edits: `AGENTS.md`, `TRD.md`, `PRD.md`, `INVARIANTS.md` (`INV-01..INV-41`), `HALL_OF_SHAME.md` (`SHAME-001..SHAME-032`), `MICROENGINEERING.md`, `MOTIONENGINEERING.md`, and `DRD.md`.
 
-Observed workspace ground truth at prompt inception:
-- `settings.gradle.kts` includes 15 modules: `:app`, 7 `:core:*` (`designsystem`, `bia`, `ble`, `audio`, `database`, `healthconnect`, `sync-supabase`), and 7 `:feature:*` (`onboarding`, `home`, `weighin`, `bodymap`, `reports`, `profiles`, `inspector`). Adding `:core:samsunghealth` yields 16 Gradle subprojects.
-- `gradle/libs.versions.toml` pins `agp = "9.5.1"`, `kotlin = "2.4.21"`, `ksp = "2.3.14"`, `hilt = "2.60.1"`, `room = "2.8.4"`, `work = "2.11.1"`, `healthConnect = "1.1.0"`, `securityCrypto = "1.1.0"`, `robolectric = "4.18.1"`, `junit = "4.13.2"`, `truth = "1.4.5"`, and `turbine = "1.2.1"`. `gson` (`2.13.2`) is not yet defined in `gradle/libs.versions.toml`.
-- `app/build.gradle.kts` configures `applicationId = "org.opencult.scale"`, `minSdk = 31`, `compileSdk = 36`, `targetSdk = 36`, `JavaVersion.VERSION_17`, debug `.debug` suffix, and release `isMinifyEnabled = true`, `isShrinkResources = true`.
-- `BodyMetricsEngine.kt` (`core/bia`) emits all 61 metrics `M-01..M-61` across `ScaleTier` (`CULT_PRO_8E`, `CULT_PRO_FEET_ONLY`, `CULT_BF01_4E`, `MANUAL_OR_IMPORT`), annotated with `MetricProvenance` (`DIRECT_HARDWARE`, `DERIVED_8E_BIA`, `DERIVED_4E_BIA`, `ANTHROPOMETRIC_ESTIMATE`, `UNAVAILABLE_ON_TIER`) and `resolveScaleCapabilityMode()` / `filterForCapability()` in `BiaModels.kt`.
-- `CultBleConstants.kt` restricts consumer scale names to `"Cult Smart Scale"` (`CULT_BF01_4E`), `"Cult Smart Scale Pro"` (`CULT_PRO_8E`), and `"Cult Smart Scale Pro (Foot Sensors)"` (`CULT_PRO_FEET_ONLY`).
-- `OpenCultDatabase.kt` (`core/database`) sits at `version = 1`, `exportSchema = true`, 6 entities. `OpenCultRepository.kt` persists `MeasurementEntity.metricsJson` as `Json.encodeToString<Map<String, Double?>>` (`metric.id` keys) and `MeasurementEntity.provenanceJson` as `Json.encodeToString<Map<String, String>>` (`metric.provenance.name` values).
-- `WeighInCommitCoordinator.kt` (`core/sync-supabase`) is the shared `Mutex`-guarded commit coordinator called by both `MainViewModel` background auto-commit and `WeighInViewModel`.
+Verified privacy leak vectors and parameter gaps found on disk that this build MUST resolve:
+1. **Concurrent Dual-Primary Leak (`OpenCultRepository.kt:89-130`, `ProfilesScreen.kt:172-200`):** `createOrUpdateProfile(profile)` and `addMember(..., isPrimaryHc)` upsert `HouseholdProfileEntity(isPrimaryHcUser = true)` without atomically clearing `isPrimaryHcUser = false` across sibling rows in `household_profiles`. Result: two members can become primary simultaneously and leak secondary weigh-ins into Health Connect.
+2. **Zero-Primary Import Leak (`HealthConnectGateway.kt:882`):** `pollAndImportExternalWeights()` computes `val target = profiles.firstOrNull { it.isPrimaryHcUser } ?: profiles.firstOrNull()`. When no profile enables Health Connect sync, it still imports external phone/watch weights into Member #1 instead of aborting.
+3. **Secondary-Member Context Read Leak (`MainViewModel.kt:138`, `HomeScreen.kt:278-292`, `MetricAnalyticsDetailScreen.kt:132`):** Passive BLE anthropometry, Home recovery readiness, and Analytics loading read Health Connect steps, sleep, workouts, HRV, and calories without checking `activeProfile.isPrimaryHcUser == true`, blending the phone owner's wearable telemetry into secondary household members.
+4. **Cold-Start Unbaselined Household Auto-Match Leak (`HouseholdMatcher.kt:42-48`):** When Member #1 (`Primary`) has a baseline weight and Secondary Member #2 has `null` rolling baseline yet weighs within Member #1's `autoMatchWindowKg` (default `2.5 kg`), `HouseholdMatcher.matchProfile()` returns `HouseholdMatchOutcome.Unique(Member #1)` and `WeighInCommitCoordinator` pushes Member #2's private weigh-in directly to external health stores without prompting disambiguation.
+5. **Cult 25 & Pro 56/57 Missing or Subtitle-Only Parameters (`BodyMetricsEngine.kt`):**
+   - `Health Evaluation` (`ppBodyHealth`, #24 in 4E / #54 in 8E Pro) is missing (`M-45` exposes numeric `/100` score only).
+   - `Recommended Calorie Intake (DCI)` (`ppDCI`, #50 in 8E Pro) is missing (`M-42`/`M-43` expose sedentary/active TDEE only).
+   - `Standard Weight` (`ppBodyStandardWeightKg`, #20 in 4E / #47 in 8E Pro) is collapsed into `M-04` (`ideal_weight_kg`).
+   - `Waist-Hip Ratio (WHR)` (`ppWHR`, #56 in 8E Pro) was removed when `M-56` became bilateral symmetry.
+   - All `10` segmental ratio percentages (`#24`, `#26`, `#28`, `#30`, `#32`, `#34`, `#36`, `#38`, `#40`, `#42` in Pro) are formatted only as display strings inside `M-46..M-55` subtitles instead of typed, queryable `BodyMetricItem` entries.
 
-Non-negotiable honesty, binary hygiene, and data integrity contracts:
-1. **Binary exclusion (`INV-15`):** Keep `Both/`, `.env*`, keystores, `.apk`, `.dex`, and `samsung-health-data-api*.aar` excluded in `.gitignore` (`GPL-3.0-or-later`). Add `core/samsunghealth/libs/*.aar` to `.gitignore` before placing any local SDK archive.
-2. **Authentic partner and emulator constraints:** Official Samsung Health Data SDK (`v1.1.0`) supports `Data Read` locally under Samsung Health Developer Mode (enabled via 10 taps on Settings > About Samsung Health), while `Data Write` outside Developer Mode `Access Code` verification strictly requires an approved Samsung Health partnership bound to `packageName = "org.opencult.scale"` and its release APK `SHA-256` signature. Samsung Health Data SDK also rejects Android emulators at Binder connect time. Never bypass access controls, spoof signatures, or fake partner write verification.
-3. **Strict raw sensor fidelity (zero fake BIA exports):** When raw scale impedance is missing or fails `INV-03` plausibility (`CULT_PRO_FEET_ONLY` or socks worn), `BodyMetricsEngine` labels composition metrics `MetricProvenance.ANTHROPOMETRIC_ESTIMATE`. When exporting that measurement to Samsung Health, omit every BIA field (`BODY_FAT`, `BODY_FAT_MASS`, `FAT_FREE`, `FAT_FREE_MASS`, `MUSCLE_MASS`, `SKELETAL_MUSCLE`, `SKELETAL_MUSCLE_MASS`, `TOTAL_BODY_WATER`, `BASAL_METABOLIC_RATE`) and transmit verified `WEIGHT` (`M-01`), `HEIGHT` (`P-01`), and hardware-captured `HEART_RATE` (`M-06`) only.
-4. **Separate atomic `InsertDataRequest` writes:** Official Samsung Health SDK docs state that an `InsertDataRequest` iterates points sequentially and aborts every item if any item fails. Always execute `DataTypes.BODY_COMPOSITION` and `DataTypes.HEART_RATE` in separate `insertData` transactions with separate `SamsungHealthSyncLedgerEntity` rows so a revoked `HEART_RATE` permission cannot roll back body composition storage.
-5. **Consumer-pure UI (`INV-41`):** Consumer UI shows plain names (`"Cult Smart Scale"`, `"Cult Smart Scale Pro"`, `"Samsung Health"`, `"Health Connect"`) using strictly `OpenCultTheme` Daylight and Obsidian tokens. Keep `M-XX` IDs, `ErrorCode` numbers, Binder status, and debug error simulation strictly inside the 7-tap About inspector screen.
+Verified Native Samsung Health Data SDK (`v1.1.0`) ceiling (`AGENTS.md §0` honesty guarantee):
+- Official Samsung Health Data SDK (`com.samsung.android.sdk.health.data`, `v1.1.0`) exposes **12 fields total** on `DataType.BodyCompositionType` (`WEIGHT`, `HEIGHT`, `BODY_FAT`, `BODY_FAT_MASS`, `BODY_MASS_INDEX` [server-computed and ignored on insert], `FAT_FREE`, `FAT_FREE_MASS`, `MUSCLE_MASS`, `SKELETAL_MUSCLE`, `SKELETAL_MUSCLE_MASS`, `TOTAL_BODY_WATER`, `BASAL_METABOLIC_RATE`) plus `HEART_RATE` on `DataType.HeartRateType` = **13 native Samsung Health parameters maximum**. `HealthDataPoint.Builder` provides only `addFieldData(Field<T>, T?)` with zero free-form custom attribute bundles.
+- Never claim or fake native Samsung Health storage for Visceral Fat, Bone Mass, Protein, Subcutaneous Fat, ECW/ICW, Body Cell Mass, Minerals, Segmental Arm/Leg/Trunk fat or muscle, Body Age, Body Type, Health Evaluation, WHR, or Control Targets. Every parameter natively supported by Samsung Health (`13`) writes to Samsung Health; every parameter supported by Google Health Connect (`8` schemas including `BoneMassRecord`) writes to Health Connect; and **every single parameter (`25` on Cult Smart Scale + `56/57+` on Cult Smart Scale Pro)** is computed, stored losslessly in Room + Supabase, exported in JSON backup, and rendered in the UI cleanly.
 
-## Phase 0: Understanding and executing REA (`reverse-engineer-anything`) at full depth
+## Phase 0: Understanding and executing `reverse-engineer-anything` (`rea`) at full depth
 
-Read `reverse-engineer-anything` `SKILL.md` and `references/android-applications.md` completely before calling any analysis tool. Understand REA's operating model first so zero tool calls fail or misattribute findings:
-- **Content-addressed Evidence store:** Every REA tool returns an Evidence record (`ev_<64hex>`) tagged by authority (`shipped-artifact`, `controlled-replay`, `analyst-inference`) and confidence (`observed`, `derived`, `inferred`). Never drop limitations or treat static decompilation as runtime execution.
-- **Strict archive vs Android APK tool routing:** Archive and `.aar` inspection runs through `open_binary` + `inspect_artifact` + `extract_artifact` + `close_binary`. Android APK inspection (`inspect_android_package`, `search_android_classes`, `inspect_android_class`, `inspect_android_method`, `trace_android_references`) takes its own local `.apk` file path and explicit selectors (using `REA_JADX_MCP_JAR` and `JAVA_HOME` JDK 17+); never open a native Ghidra/Hopper session before inspecting an APK, and never pass an `.aar` directly to `inspect_android_package`.
-- **Summary-first view paging:** Whenever `inspect_artifact` or `inspect_android_package` returns `normalized_result.parent_evidence_id`, page large manifests or inventories through `inspect_analysis_view` instead of repeating heavy calls. Always pass absolute paths (relative paths are rejected).
+Read `reverse-engineer-anything` `SKILL.md` and `references/android-applications.md` first. Understand REA's exact operating discipline so every tool call succeeds and obeys evidence provenance rules:
+- **Content-addressed Evidence records:** Every REA tool returns `ev_<64hex>` with explicit `authority` (`shipped-artifact`, `controlled-replay`, `analyst-inference`) and `confidence` (`observed`, `derived`, `inferred`). Never claim static decompilation proves runtime execution, and never drop partial-coverage limitations.
+- **Strict archive vs Android APK tool split:** Use `open_binary`, `inspect_artifact`, `extract_artifact`, and `close_binary` for `.aar` ZIP archives. Use `inspect_android_package`, `inspect_analysis_view`, `search_android_classes`, `inspect_android_class`, `inspect_android_method`, and `trace_android_references` on local `.apk` paths (`REA_JADX_MCP_JAR` + `JAVA_HOME` JDK 17+). Never pass `.aar` files directly to `inspect_android_package`, never start native Ghidra/Hopper sessions before APK inspection, and always supply absolute paths.
+- **Summary-first view paging:** Whenever `inspect_artifact` or `inspect_android_package` returns `normalized_result.parent_evidence_id`, page large manifests via `inspect_analysis_view` instead of repeating full extractions.
 
-### Step 0A: Session probe and device discovery
+### Step 0A: Probe REA readiness and connected hardware
 
-Execute these two non-mutating probes first:
-1. Call `binary_session({})` to inspect active tool availability and provider bindings.
-2. Call `list_adb_devices({})` to inspect attached Android targets and verify whether a `physical` Samsung handset is connected (do not test Samsung Health Binder IPC against an emulator).
+1. Call `binary_session({})` to verify available providers and capabilities.
+2. Call `list_adb_devices({})` to inspect connected devices (`kind == "physical"` required for live Samsung Health IPC; emulators reject Binder connections).
 
-### Step 0B: Full bytecode and AIDL dissection of `samsung-health-data-api*.aar`
+### Step 0B: Complete `.aar` reverse engineering (`samsung-health-data-api*.aar`)
 
-Search `core/samsunghealth/libs/` and `$env:USERPROFILE\Downloads` for `samsung-health-data-api*.aar`. When present:
-1. Open the `.aar` ZIP container: `open_binary({ "path": "<abs_path>/samsung-health-data-api-1.1.0.aar" })`.
-2. Index archive members: `inspect_artifact({ "detail": "summary", "integrity_policy": "fail" })` and materialize files into REA's managed temporary directory via `extract_artifact({ "integrity_policy": "fail" })`.
-3. Dissect EVERY extracted component (`AndroidManifest.xml`, `aidl/`, `proguard.txt`, and `classes.jar` via JDK `javap -p -c` / JADX headless inspection) to extract verified contracts for:
-   - Every `const val` integer inside `com.samsung.android.sdk.health.data.error.ErrorCode` (confirming `1000..1002`, `2000..2005`, `3000..3003`, `9000..9007`, and any extra `v1.1.0` codes).
-   - Exact method signatures on `Device`, `Device.AccessoryBuilder` (verifying exact setter names for device name, model, manufacturer, and `AccessoryType.WEIGHT_SCALE`), `DeviceGroup`, `DeviceRegistrationRequest.registerDevice`, `HealthDataPoint.Builder`, `InsertDataRequest`, `UpdateDataRequest`, `DeleteDataRequest`, `ChangedDataRequest`, and `AssociatedReadRequest`.
-   - Exact Binder/AIDL client stub package (`com.samsung.android.sdk.health.data.internal.*`), bound service action targeting `com.sec.android.app.shealth`, minimum supported platform `versionCode`, emulator rejection predicate, and `ResolvablePlatformException.resolve(activity)` resolution Intent payload.
-   - Exact client-side field validation bounds inside `DataType.BodyCompositionType` and `DataType.HeartRateType`, including exact handling of `SKELETAL_MUSCLE` vs `MUSCLE_MASS` vs `FAT_FREE`.
-   - Exact `proguard.txt` keep directives needed for R8 shrink parity.
-4. Close cleanly when done: `close_binary({ "overwrite": false })`.
+Inspect `core/samsunghealth/libs/` and local Downloads for `samsung-health-data-api*.aar`. When present:
+1. Open archive: `open_binary({ "path": "<abs_path>/samsung-health-data-api-1.1.0.aar" })`.
+2. Index and extract cleanly: `inspect_artifact({ "detail": "summary", "integrity_policy": "fail" })` and `extract_artifact({ "integrity_policy": "fail" })`.
+3. Dissect extracted `AndroidManifest.xml`, `aidl/`, `proguard.txt`, and `classes.jar` (`javap -p -c` or JADX inspection) to lock down:
+   - Whether any undocumented `Field<T>` or extension setter exists on `DataType.BodyCompositionType` or `HealthDataPoint.Builder` in `v1.1.0`.
+   - Complete constant table in `com.samsung.android.sdk.health.data.error.ErrorCode` (`1000..1002`, `2000..2005`, `3000..3003`, `9000..9007`, plus any added `v1.1.0` constants).
+   - Exact builder signatures on `Device`, `Device.AccessoryBuilder` (`setName`, `setModel`, `setManufacturer`, `addType`), `AccessoryType`, `DeviceGroup`, `DeviceRegistrationRequest`, `InsertDataRequest`, `UpdateDataRequest`, `DeleteDataRequest`, `ChangedDataRequest`, and `AssociatedReadRequest`.
+   - Exact AIDL service binding action targeting `com.sec.android.app.shealth`, minimum platform `versionCode`, emulator check predicate, `ResolvablePlatformException.resolve(activity)` Intent construction, and `proguard.txt` keep directives.
+4. Always close session cleanly: `close_binary({ "overwrite": false })`.
 
-### Step 0C: Platform interoperability dissection of `com.sec.android.app.shealth` over ADB
+### Step 0C: Live Samsung Health platform inspection (`com.sec.android.app.shealth`) over ADB
 
-When `list_adb_devices({})` reports an attached physical Samsung phone:
-1. Verify installed package metadata without modifying device state:
+When `list_adb_devices({})` returns an attached physical Samsung device:
+1. Check package state safely:
    - `list_adb_packages({ "serial": "<serial>", "scope": "all" })`
    - `inspect_adb_package({ "serial": "<serial>", "package": "com.sec.android.app.shealth" })`
-2. Pull base and split APKs into an untracked folder outside the repository:
+2. Pull base and split APKs into an ignored folder outside the OpenCult workspace:
    - `pull_adb_package({ "serial": "<serial>", "package": "com.sec.android.app.shealth", "output_directory": "<temp_dir>/shealth" })`
-3. Parse manifest declarations using `inspect_android_package({ "path": "<temp_dir>/shealth/com.sec.android.app.shealth/base.apk", "detail": "summary" })` and page retained manifest text with:
-   ```json
-   {
-     "source": { "kind": "retained-evidence", "evidence_id": "<parent_evidence_id>" },
-     "view": { "kind": "android", "facet": "manifest", "offset": 0, "limit": 16384 }
-   }
-   ```
-   Verify exported Binder service components, permission enforcement attributes, and Health Connect metadata declarations.
-4. Run targeted symbol discovery with `search_android_classes({ "path": "<base_apk>", "query": "<term>" })` across `"BodyComposition"`, `"AccessControl"`, `"DeveloperMode"`, `"Accessory"`, `"HealthConnect"`, `"DataService"`, and `"ErrorCode"`, then trace incoming callers via `trace_android_references` and decompile exact overload indices with `inspect_android_class` and `inspect_android_method` (`class_name`, `method_name`, `overload_index`) to establish four verified platform facts:
-   - **Critical ambiguity check (`SKELETAL_MUSCLE`):** Official API documentation states `SKELETAL_MUSCLE` is *"total mass of skeletal muscle divided by the total muscle mass multiplied by 100"*, while `MUSCLE_MASS` is *"total muscle mass divided by the total body mass multiplied by 100"*. Inspect `com.sec.android.app.shealth` server storage/UI code to confirm whether Samsung Health interprets incoming `SKELETAL_MUSCLE` as `% of weightKg` (`M-30`) or `% of total muscle mass` (`M-29 / M-32 * 100`), or computes ratio derivation internally.
-   - **Health Connect import filtering inside Samsung Health:** Inspect Samsung Health's Health Connect sync handler to confirm exact record filtering (why `WeightRecord` and `BodyFatRecord` mirror into Samsung Health while `LeanBodyMassRecord`, `BoneMassRecord`, `BodyWaterMassRecord`, and `BasalMetabolicRateRecord` are ignored by Health Connect import).
-   - **Access control & Developer Mode gate:** Trace exact `ERR_ACCESS_CONTROL` (`2003`) package/signature verification and Developer Mode `Access Code` bypass so `AuthorizationException` UI guidance reflects real platform rules.
-   - **Live IPC verification:** Run `read_adb_logcat({ "serial": "<serial>", "buffer": "main", "count": 500 })` during test weigh-in writes and link static class findings with runtime traces via `correlate_static_and_runtime`.
+3. Parse manifest with `inspect_android_package({ "path": "<temp_dir>/shealth/com.sec.android.app.shealth/base.apk", "detail": "summary" })` and page retained manifest text via `inspect_analysis_view({ "source": { "kind": "retained-evidence", "evidence_id": "<parent_evidence_id>" }, "view": { "kind": "android", "facet": "manifest", "offset": 0, "limit": 16384 } })`.
+4. Query target handlers via `search_android_classes` (`"BodyComposition"`, `"AccessControl"`, `"DeveloperMode"`, `"Accessory"`, `"HealthConnect"`, `"ErrorCode"`), resolve callers via `trace_android_references`, and inspect exact method overloads with `inspect_android_class` and `inspect_android_method` to confirm:
+   - **`SKELETAL_MUSCLE` denominator rule:** Official API text defines `BodyCompositionType.SKELETAL_MUSCLE` as *"total mass of skeletal muscle divided by the total muscle mass multiplied by 100"*, while `MUSCLE_MASS` is *"total muscle mass divided by the total body mass multiplied by 100"*. Inspect `com.sec.android.app.shealth` ingestion/UI code to confirm whether Samsung Health interprets `SKELETAL_MUSCLE` as `% of weightKg` (`M-30`) or `% of total muscle mass` (`M-29 / M-32 * 100`), and implement the verified contract.
+   - **Health Connect import whitelist:** Verify why `com.sec.android.app.shealth` ingests `WeightRecord` and `BodyFatRecord` while dropping `LeanBodyMassRecord`, `BoneMassRecord`, `BodyWaterMassRecord`, and `BasalMetabolicRateRecord`.
+   - **Access control & Developer Mode gate:** Trace exact `ERR_ACCESS_CONTROL` (`2003`) package/SHA-256 verification and Developer Mode `Access Code` verification.
+   - **Runtime IPC correlation:** Collect logs during live permission + write runs using `read_adb_logcat({ "serial": "<serial>", "buffer": "main", "count": 500 })` and correlate via `correlate_static_and_runtime`.
 
 ### Step 0D: Residual unknowns and closure ledger
 
-If no `.aar` or physical Samsung phone is connected on the host, invoke `record_unknown(...)` (`domain = "samsung-health-ipc"`, naming concrete `recommended_probes`). When artifacts exist, verify closure via `verify_unknown_resolution`, `build_reconstruction_obligation_ledger`, and `evaluate_reconstruction_coverage`. Store non-proprietary findings in `docs/SAMSUNG_HEALTH_REA_REPORT.md` (zero copyrighted source dumps or secrets).
+If `.aar` or physical Samsung hardware is absent, invoke `record_unknown(...)` (`domain = "samsung-health-ipc"`, naming concrete `recommended_probes`). When resolved later, verify closure via `verify_unknown_resolution`, `build_reconstruction_obligation_ledger`, and `evaluate_reconstruction_coverage`, summarizing verified interoperability findings (zero copyrighted binary/source dumps) in `docs/SAMSUNG_HEALTH_REA_REPORT.md`.
 
-## Phase 1: Intelligent scale detection, option auto-hiding, and complete metric routing
+## Phase 1: Catastrophic privacy lock (strict single-primary-member isolation)
 
-### Automatic hardware capability coordinator (`SamsungHealthCapabilityCoordinator`)
+Prevent EVERY read and write data-leak path across **Google Health Connect** and **Samsung Health**:
 
-Implement a `@Singleton` reactive coordinator fusing:
-- `MainViewModel.capabilityMode` (`ScaleCapabilityMode.STANDARD` vs `ScaleCapabilityMode.PRO`)
-- Live BLE session `WeighInSessionSnapshot.detectedTier` and `effectiveTier`
-- Paired `ScaleDeviceEntity` inventory in Room
-- Primary member flag (`HouseholdProfileEntity.isPrimaryHcUser`)
-- Granted Samsung Health permissions and `SamsungHealthWriteAccessState` (`UNKNOWN`, `GRANTED`, `CONSENT_MISSING`, `WRITE_APPROVAL_REQUIRED`, `BLOCKED`)
+### 1A. Database atomic single-primary invariant (`HouseholdProfileDao` + `OpenCultRepository` + `SupabaseSyncEngine`)
 
-Automatic scale behaviors (zero manual toggles required):
-1. **Standard Scale Mode (`Cult Smart Scale`, `CULT_BF01_4E`, `ScaleCapabilityMode.STANDARD`):**
-   - Registers device attribution strictly under `"Cult Smart Scale"` (`4-electrode`).
-   - **Auto-hides Pro options across Samsung Health UI:** Automatically removes every `isProOnly = true` and `standardConsumerVisible = false` row (`M-05`, `M-08`, `M-09..M-11`, `M-24..M-28`, `M-35`, `M-46..M-56`), segmental limb/trunk breakdowns, and handle-electrode badges from Onboarding copy, Profiles Samsung Health card, and Measurement Detail sync drawer.
-   - Requests and displays Standard whole-body permission scopes cleanly (`Body Composition` write/read, `Heart Rate` write/read when hardware HR captured, plus activity/sleep context).
-2. **Pro Scale Mode (`Cult Smart Scale Pro`, `CULT_PRO_8E`, `ScaleCapabilityMode.PRO`):**
-   - Automatically elevates device registration to `"Cult Smart Scale Pro"` (`8-electrode`).
-   - Automatically reveals full Pro capability summaries distinguishing native Samsung Health sync (12 `BodyCompositionType` fields + `Heart Rate`), Health Connect sync (8 schemas including `BoneMassRecord`), and OpenCult full-body storage (61 metrics including 5-segment muscle/fat, ECW/ICW cellular water, Cole modeling, and bilateral symmetry).
-   - **Automatic permission refresh on hardware upgrade:** When a user pairs or steps onto a `Cult Smart Scale Pro` after starting with a `Cult Smart Scale`, `SamsungHealthCapabilityCoordinator` re-evaluates `getGrantedPermissions(requiredPermissionsFor(ScaleTier.CULT_PRO_8E))` immediately and surfaces any ungranted scopes without forcing Settings digging.
-3. **Color & Accessibility Adaptation (`OpenCultTheme`):**
-   - Bind every status chip, progress indicator, and sync icon strictly to `OpenCultTheme.colors` tokens (`brandCobalt`, `bentoSageSurface`, `bentoSageMuted`, `bentoPeachSurface`, `bentoPeachFlame`, `coralAlert`, `textPrimary`, `textSecondary`) across both **Daylight** and **Obsidian** themes with zero hardcoded `Color(0x...)` literals (`INV-10`).
+Implement atomic primary ownership enforcement in `core/database`:
+```kotlin
+// HouseholdProfileDao
+@Query("UPDATE household_profiles SET is_primary_hc_user = 0, updated_at_ms = :nowMs WHERE account_id = :accountId AND is_primary_hc_user = 1 AND id != :keepProfileId")
+suspend fun clearOtherPrimaryFlags(accountId: String, keepProfileId: String, nowMs: Long)
 
-### Exact Samsung Health permission sets (`Permission`)
+@Query("UPDATE household_profiles SET is_primary_hc_user = CASE WHEN id = :profileId THEN 1 ELSE 0 END, updated_at_ms = :nowMs WHERE account_id = :accountId AND deleted_at_ms IS NULL")
+suspend fun setSinglePrimaryProfile(accountId: String, profileId: String, nowMs: Long)
 
-Define typed builders inside `SamsungHealthPermissions.kt`:
-- **Scale Outbound Permissions:**
-  - `Permission.of(DataTypes.BODY_COMPOSITION, AccessType.WRITE)`
-  - `Permission.of(DataTypes.HEART_RATE, AccessType.WRITE)`
-- **Core Inbound Sync & Recovery Permissions:**
-  - `Permission.of(DataTypes.BODY_COMPOSITION, AccessType.READ)`
-  - `Permission.of(DataTypes.HEART_RATE, AccessType.READ)`
-  - `Permission.of(DataTypes.STEPS, AccessType.READ)`
-  - `Permission.of(DataTypes.ACTIVITY_SUMMARY, AccessType.READ)`
-  - `Permission.of(DataTypes.SLEEP, AccessType.READ)`
-  - `Permission.of(DataTypes.EXERCISE, AccessType.READ)`
-  - `Permission.of(DataTypes.USER_PROFILE, AccessType.READ)`
-  - `Permission.of(DataTypes.ENERGY_SCORE, AccessType.READ)`
-  - `Permission.of(DataTypes.BLOOD_OXYGEN, AccessType.READ)`
-  - `Permission.of(DataTypes.SKIN_TEMPERATURE, AccessType.READ)`
-- **Optional Supplementary Context Permissions (never block core onboarding if declined/unsupported):**
-  - `Permission.of(DataTypes.WATER_INTAKE, AccessType.READ)`
-  - `Permission.of(DataTypes.BLOOD_PRESSURE, AccessType.READ)`
-  - `Permission.of(DataTypes.FLOORS_CLIMBED, AccessType.READ)`
+@Query("UPDATE household_profiles SET is_primary_hc_user = 0, updated_at_ms = :nowMs WHERE account_id = :accountId AND deleted_at_ms IS NULL")
+suspend fun clearAllPrimaryFlags(accountId: String, nowMs: Long)
+```
+In `OpenCultRepository`:
+- Inside `createOrUpdateProfile(profile)` transaction: when `profile.isPrimaryHcUser == true`, call `clearOtherPrimaryFlags(profile.accountId, profile.id, profile.updatedAtMs)` and enqueue outbox `UPSERT` rows for cleared siblings before upserting `profile`.
+- Expose `@Transaction suspend fun setPrimaryHealthProfile(accountId: String, profileId: String)` and `clearAllPrimaryHealthProfiles(accountId: String)`.
+- Inside `SupabaseSyncEngine.pullRemoteChanges()`: if remote sync ever yields `>= 2` active rows with `is_primary_hc_user == true`, keep only the newest primary or lowest `sortOrder` locally and repair siblings immediately before updating UI flows.
 
-### Complete 62-row parameter table: anthropometry plus all 61 metrics (`M-01..M-61`)
+### 1B. Fail-closed primary-only external READ isolation (fixes existing bugs in 4 files)
 
-Every single OpenCult parameter MUST map explicitly without collapsing any row:
+1. **Remove fallback in `HealthConnectGateway.pollAndImportExternalWeights()` line 882:**
+   Replace `val target = profiles.firstOrNull { it.isPrimaryHcUser } ?: profiles.firstOrNull()` with:
+   ```kotlin
+   val target = profiles.singleOrNull { it.isPrimaryHcUser } ?: return null
+   ```
+   (Plus safety normalization if `count { it.isPrimaryHcUser } > 1`). Mirror the exact same guard in `SamsungHealthGateway.pullExternalBodyCompositionChanges()`.
+2. **Require `activeProfile.isPrimaryHcUser` on EVERY daily/recovery read:**
+   - Overload/update `HealthConnectGateway.readTodayContext(profile: HouseholdProfileEntity, ...)` and `evaluateRecoveryReadiness(profile: HouseholdProfileEntity, ...)`, plus `SamsungHealthGateway.readDailyAndRecoveryContext(profile: HouseholdProfileEntity, ...)`:
+     **When `!profile.isPrimaryHcUser`, return empty `DailyHealthContext(date, null, null, null)` and scale-only `RecoveryHealthContext(date)` immediately WITHOUT querying Android Health Connect or Samsung Health IPC!**
+   - Update call sites at `MainViewModel.kt:138` (passive BLE anthropometry steps), `HomeScreen.kt:278-292` (`HomeViewModel.refreshHealthContext`), and `MetricAnalyticsDetailScreen.kt:132`: re-run when `activeProfile` changes and show secondary members a clean banner (`"Health Connect & Samsung Health are linked exclusively to <PrimaryName>. This profile stores OpenCult measurements privately."`).
+   - Also gate `DataTypes.USER_PROFILE` ("Fill from Samsung Health") strictly to creating/editing the single Primary Member.
 
-| Code | OpenCult Key | Consumer Label (Unit) | 4E (`CS-BF01`) | 8E (`Cult Pro`) | Auto-Hide Std? | Samsung Health Target (`DataType`, Field, Kotlin Type, Bounds) | Health Connect Record | Provenance Guard & Notes |
-|---|---|---|---|---|---|---|---|---|
-| `P-01` | `profile.heightCm` | Height (`cm`) | Yes | Yes | No | `BodyCompositionType.HEIGHT` (`Float`, `20f..300f`, opt) | `HeightRecord` | Updates SH user profile height when changed. |
-| `M-01` | `weight_kg` | Weight (`kg`) | Yes | Yes | No | `BodyCompositionType.WEIGHT` (`Float`, `2f..500f`, mand) | `WeightRecord` | Mandatory root field; updates SH profile weight. |
-| `M-02` | `bmi` | Body Mass Index (`kg/m2`) | Yes | Yes | No | `BodyCompositionType.BODY_MASS_INDEX` (`Float`, `0f..90f`, read-only) | None | Do NOT set on insert (ignored per SH docs); read inbound. |
-| `M-03` | `who_bmi_category` | Body Mass Category | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-04` | `ideal_weight_kg` | Healthy Ideal Weight (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-05` | `weight_delta_to_target_kg` | Weight Difference to Goal (`kg`) | Internal | Yes | Yes | None | None | `standardConsumerVisible = false`; hidden in Std. |
-| `M-06` | `heart_rate_bpm` | Heart Rate (Pulse) (`bpm`) | Yes (HR) | Yes (HR) | No | `DataTypes.HEART_RATE` / `HeartRateType.HEART_RATE` (`Float`, `0f..300f`) | `HeartRateRecord` | Separate atomic write when `heartRateBpm in 35..220`. |
-| `M-07` | `cardiac_index_score` | Heart Health Score (`/100`) | Yes (HR) | Yes (HR) | No | None | None | OpenCult Room + Supabase only. |
-| `M-08` | `impedance_50khz_ohm` | Whole-Body Resistance (`ohm`) | Internal | Yes | Yes | None | None | Raw impedance archived in Room + `raw_ble_packets`. |
-| `M-09` | `impedance_high_ohm` | High-Frequency Resistance (`ohm`) | No | Yes | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-10` | `cole_r0_ohm` | Extracellular Resistance (`ohm`) | No | Yes | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-11` | `cole_rinf_ohm` | Intracellular Resistance (`ohm`) | No | Yes | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-12` | `body_fat_pct` | Body Fat Percentage (`%`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.BODY_FAT` (`Float`, `0f..100f`, opt) | `BodyFatRecord` | Omit if provenance is `ANTHROPOMETRIC_ESTIMATE`. |
-| `M-13` | `fat_mass_kg` | Body Fat Mass (`kg`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.BODY_FAT_MASS` (`Float`, `2f..500f`, opt) | None | Requires verified BIA and value in `2f..500f`. |
-| `M-14` | `fmi_kg_m2` | Fat Mass Index (`kg/m2`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-15` | `fat_free_mass_kg` | Fat-Free Body Mass (`kg`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.FAT_FREE_MASS` (`Float`, `2f..500f`) + `FAT_FREE` (`(M-15/M-01)*100f`, `0f..100f`) | `LeanBodyMassRecord` | Writes both mass (`kg`) and percentage (`FAT_FREE`) when BIA verified. |
-| `M-16` | `ffmi_kg_m2` | Fat-Free Mass Index (`kg/m2`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-17` | `subcutaneous_fat_pct` | Subcutaneous Fat Percentage (`%`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-18` | `subcutaneous_fat_mass_kg` | Subcutaneous Fat Mass (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-19` | `visceral_fat_index` | Visceral Fat Level (`level`) | Yes | Yes | No | None | None | No SH `BodyCompositionType` field; OpenCult only. |
-| `M-20` | `obesity_degree_pct` | Obesity Degree (`%`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-21` | `tbw_pct` | Total Body Water Percentage (`%`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only (SH accepts liters). |
-| `M-22` | `tbw_kg` | Total Body Water Mass (`kg`) | Yes | Yes | No | None | `BodyWaterMassRecord` | Written to Health Connect (`kg`); see `M-23` for SH (`L`). |
-| `M-23` | `tbw_liters` | Total Body Water Volume (`L`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.TOTAL_BODY_WATER` (`Float`, `2f..500f`, liters) | None | Write exact liter volume when BIA verified and in `2f..500f`. |
-| `M-24` | `ecw_liters` | Extracellular Water (`L`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-25` | `ecw_pct` | Extracellular Water Percentage (`%`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-26` | `icw_liters` | Intracellular Water (`L`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-27` | `icw_pct` | Intracellular Water Percentage (`%`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-28` | `ecw_tbw_ratio` | Water Fluid Balance Ratio (`ratio`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-29` | `skeletal_muscle_mass_kg` | Skeletal Muscle Mass (`kg`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.SKELETAL_MUSCLE_MASS` (`Float`, `2f..500f`, opt) | None | Requires verified BIA and value in `2f..500f`. |
-| `M-30` | `skeletal_muscle_pct` | Skeletal Muscle Percentage (`%`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.SKELETAL_MUSCLE` (`Float`, `0f..100f`, opt) | None | Set exact formula verified in Step 0C against `com.sec.android.app.shealth`. |
-| `M-31` | `smi_kg_m2` | Skeletal Muscle Index (`kg/m2`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-32` | `muscle_mass_kg` | Total Muscle Mass (`kg`) | Yes | Yes | No | None | None | Feeds `M-33` (`MUSCLE_MASS` `%`); stored in OpenCult. |
-| `M-33` | `muscle_rate_pct` | Total Muscle Percentage (`%`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.MUSCLE_MASS` (`Float`, `10f..99f`, `(M-32/M-01)*100f`) | None | Requires verified BIA and value in `10f..99f`. |
-| `M-34` | `muscle_to_fat_ratio` | Muscle-to-Fat Ratio (`ratio`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-35` | `bcm_kg` | Body Cell Mass (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-36` | `bone_mass_kg` | Bone Mass (`kg`) | Yes | Yes | No | None (unsupported by SH) | `BoneMassRecord` | Exported to Health Connect + OpenCult Room + Supabase. |
-| `M-37` | `bone_mineral_pct` | Bone Mass Percentage (`%`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-38` | `protein_mass_kg` | Protein Mass (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-39` | `protein_pct` | Protein Percentage (`%`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-40` | `mineral_mass_kg` | Mineral Mass (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-41` | `bmr_kcal` | Basal Metabolic Rate (`kcal/day`) | Yes (BIA) | Yes (BIA) | No | `BodyCompositionType.BASAL_METABOLIC_RATE` (`Int`, `100..12000`, opt) | `BasalMetabolicRateRecord` | Omit if provenance is `ANTHROPOMETRIC_ESTIMATE` or outside bounds. |
-| `M-42` | `tdee_sedentary_kcal` | Resting Daily Calories (`kcal/day`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-43` | `tdee_kcal` | Active Daily Calories (`kcal/day`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-44` | `metabolic_age_years` | Metabolic Body Age (`years`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-45` | `composite_score` | Overall Body Score (`/100`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-46` | `left_arm_muscle_kg` | Left Arm Muscle (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-47` | `right_arm_muscle_kg` | Right Arm Muscle (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-48` | `trunk_muscle_kg` | Trunk Muscle (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-49` | `left_leg_muscle_kg` | Left Leg Muscle (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-50` | `right_leg_muscle_kg` | Right Leg Muscle (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-51` | `left_arm_fat_kg` | Left Arm Fat (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-52` | `right_arm_fat_kg` | Right Arm Fat (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-53` | `trunk_fat_kg` | Trunk Fat (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-54` | `left_leg_fat_kg` | Left Leg Fat (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-55` | `right_leg_fat_kg` | Right Leg Fat (`kg`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-56` | `bilateral_muscle_symmetry_idx` | Bilateral Muscle Symmetry (`% gap`) | No | Yes (8E) | Yes | None | None | `isProOnly = true`; OpenCult only. |
-| `M-57` | `weight_control_kg` | Weight Control (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-58` | `fat_control_kg` | Fat Control (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-59` | `muscle_control_kg` | Muscle Control (`kg`) | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-60` | `body_type_code` | Body Type | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
-| `M-61` | `fat_grade` | Fat Grade | Yes | Yes | No | None | None | OpenCult Room + Supabase only. |
+### 1C. Fail-closed primary-only automatic WRITE isolation & cold-start ambiguity guard
 
-### Inbound Samsung Health read types (`DataTypes`)
+1. **Fix cold-start multi-member auto-confirm bug in `HouseholdMatcher.kt:42-48`:**
+   ```kotlin
+   if (activeProfiles.size >= 2) {
+       val matching = activeProfiles.filter { profile ->
+           val baseline = rollingWeightByProfileId[profile.id] ?: return@filter false
+           abs(baseline - measuredWeightKg) <= profile.autoMatchWindowKg
+       }
+       val unbaselinedOthersExist = activeProfiles.any { p ->
+           rollingWeightByProfileId[p.id] == null && p !in matching
+       }
+       if (matching.size == 1 && !unbaselinedOthersExist) {
+           return HouseholdMatchOutcome.Unique(matching.first())
+       }
+       val candidates = matching.ifEmpty { activeProfiles }
+       val fallback = activeProfiles.firstOrNull { it.isPrimaryHcUser } ?: activeProfiles.first()
+       return HouseholdMatchOutcome.Ambiguous(candidates, fallback)
+   }
+   ```
+   If Member #2 has no prior baseline yet, OpenCult ALWAYS triggers `pending_review` (`"Who weighed in?"`) instead of misattributing Member #2's first weigh-in to Member #1 (`Primary`) and writing it to Health Connect / Samsung Health!
+2. **Double-lock export gate across both platforms:**
+   Inside BOTH `HealthConnectGateway.syncMeasurement(...)` AND `SamsungHealthGateway.syncMeasurement(...)`, enforce as the VERY FIRST precondition:
+   ```kotlin
+   val activePrimaries = db.householdProfileDao().getActiveProfiles().filter { it.isPrimaryHcUser }
+   if (activePrimaries.size != 1 || !profile.isPrimaryHcUser || activePrimaries.first().id != profile.id) {
+       return WriteSummary(0, 0, "Blocked: only the single primary member links to external health platforms")
+   }
+   if (measurement.profileId != profile.id || measurement.assignmentState != "confirmed" || measurement.deletedAtMs != null) {
+       return WriteSummary(0, 0, "Skipped: measurement belongs to another state or unconfirmed review")
+   }
+   ```
+3. **Automatic immediate write strictly for Primary Member:**
+   When `WeighInCommitCoordinator.commitWeighIn(...)` commits a confirmed Primary Member measurement (`isPrimaryHcUser == true`), launch both `healthConnectGateway.syncMeasurement(...)` and `samsungHealthGateway.syncMeasurement(...)` immediately in the background without requiring any manual export tap. When committed for a Secondary Member (`isPrimaryHcUser == false`), write Room + Supabase cleanly and skip both external health stores completely.
+4. **Queued retry re-verification & startup orphan purge:**
+   - `SamsungHealthRetryWorker` re-fetches `profile` and `measurement` immediately before retrying any queued job; if primary status was revoked or moved away, cancel retry and call `deleteSyncedRecordsForMeasurement`.
+   - On app startup and after primary-member reassignment, run `ExternalHealthIsolationAuditor.purgeNonPrimarySyncedRecords()` checking `health_connect_sync_ledger` and `samsung_health_sync_ledger`: delete any external UID/client ID linked to a non-primary, deleted, or pending-review measurement!
 
-Read and fuse all 13 Samsung Health readable types when consented:
+## Phase 2: Complete 25 (`Cult Smart Scale`) & 56/57 (`Cult Smart Scale Pro`) parameter retention
 
-| `DataTypes.*` | SDK Read Operation | Extracted Fields | OpenCult Target & Deduplication Rule |
-|---|---|---|---|
-| `USER_PROFILE` | `readDataRequestBuilder` | `GENDER`, `DATE_OF_BIRTH`, `HEIGHT`, `WEIGHT`, `NICKNAME` | Onboarding / Add Member 1-tap prefill for blank fields only. |
-| `BODY_COMPOSITION` | `changedDataRequestBuilder` (`readChanges`) | `WEIGHT`, `BODY_FAT`, `BODY_MASS_INDEX`, `SKELETAL_MUSCLE`, `TOTAL_BODY_WATER`, `BASAL_METABOLIC_RATE` | Saves `source = "samsung_health_import"`; skips records where `dataSource.appId == context.packageName`; dedups within +/- 60s and +/- 0.05 kg against `health_connect_import`. |
-| `HEART_RATE` | `readData` / `readChanges` | `HeartRateType.HEART_RATE` | Resting morning pulse baseline fallback when HC RHR missing; skip self `appId`. |
-| `STEPS` | `aggregateData` (`TOTAL`) | Step count per local date | Fuses daily steps via `max(healthConnectSteps, samsungHealthSteps)` without summing. |
-| `ACTIVITY_SUMMARY` | `aggregateData` | Total active time, active calories, total calories, distance | Populates `DailyHealthContext` when HC calorie sums are missing. |
-| `SLEEP` | `readData` / `readChanges` | Start/end instants plus stages (`AWAKE`, `LIGHT`, `DEEP`, `REM`) | Merged into `RecoveryHealthContext`; dedups against HC `SleepSessionRecord` when window `IoU >= 0.65`. |
-| `BLOOD_OXYGEN` | `SLEEP.associatedReadRequestBuilder` (`readAssociatedData`) | `BloodOxygenType.OXYGEN_SATURATION` | Sleep nightly SpO2 average displayed in Recovery Breakdown modal. |
-| `SKIN_TEMPERATURE` | `SLEEP.associatedReadRequestBuilder` (`readAssociatedData`) | `SkinTemperatureType.SKIN_TEMPERATURE` | Sleep nighttime skin temperature delta in Recovery Breakdown modal. |
-| `EXERCISE` | `readData` | Workout type, timestamps, duration | Merged into `workoutsLast48h`; dedups against HC `ExerciseSessionRecord` by `IoU >= 0.65`. |
-| `ENERGY_SCORE` | `readDataRequestBuilder` (LocalDate) | Galaxy readiness score and contributors | Shown alongside OpenCult readiness score as attributed reference without altering weights. |
-| `WATER_INTAKE` | `readData` / `aggregateData` | `WaterIntakeType.AMOUNT` (`mL`) | Daily fluid intake context beside `M-23` TBW card. |
-| `BLOOD_PRESSURE` | `readData` | Systolic, diastolic, pulse | Optional cardiovascular badge inside Recovery sheet when granted. |
-| `FLOORS_CLIMBED` | `readData` | Floors count | Daily elevation note on Recovery Breakdown when granted. |
+### Required `BodyMetricsEngine` additions (`M-62..M-75` + visibility parity)
 
-## Phase 2: Gradle module setup (`sdkEnabled` vs `sdkStub`), manifest, and R8 hygiene
+Keep every `M-01..M-61` identifier backward-compatible in `BodyMetricsEngine.kt` (`core/bia`) and add `M-62..M-75`:
+- `M-62` `health_evaluation_grade` (`"Health Evaluation"`, categories `Needs Care` / `Fair` / `Balanced` / `Strong` / `Excellent`, from `ppBodyHealth` `#24` in 4E / `#54` in Pro). Visible in BOTH Standard and Pro.
+- `M-63` `dci_kcal` (`"Recommended Daily Calories"`, `kcal/day`, from `ppDCI` `#50` in Pro). Visible cleanly.
+- `M-64` `standard_weight_kg` (`"Standard Weight"`, `kg`, from `ppBodyStandardWeightKg` `#20` in 4E / `#47` in Pro) alongside `M-04` (`ideal_weight_kg`). Visible in BOTH Standard and Pro.
+- `M-65` `waist_hip_ratio` (`"Waist-Hip Ratio"`, ratio, from `ppWHR` `#56` in Pro, `isProOnly = true`). Derived from optional saved circumferences or labeled `ANTHROPOMETRIC_ESTIMATE`.
+- `M-66..M-75` (`10` typed Pro segmental fat/muscle `%` metrics, all `isProOnly = true`, `DERIVED_8E_BIA` on `CULT_PRO_8E`, auto-hidden in Standard):
+  `M-66` `left_arm_fat_pct`, `M-67` `left_arm_muscle_pct`, `M-68` `right_arm_fat_pct`, `M-69` `right_arm_muscle_pct`, `M-70` `left_leg_fat_pct`, `M-71` `left_leg_muscle_pct`, `M-72` `right_leg_fat_pct`, `M-73` `right_leg_muscle_pct`, `M-74` `trunk_fat_pct`, `M-75` `trunk_muscle_pct`.
+- Verify all `25` items of Cult Smart Scale (`#1..#25`) have `standardConsumerVisible = true, isProOnly = false` (never mark `#19 Weight control` `M-57` or `#21a Protein mass` `M-38` invisible for 4E consumers), while `M-05` (`weight_delta_to_target_kg`) and `M-08` (`impedance_50khz_ohm`) remain hidden/diagnostic only without hiding any of the 25 numbered scale metrics!
 
-Create library module `:core:samsunghealth` so OpenCult compiles cleanly everywhere without checking Samsung proprietary `.aar` binaries into Git:
+### Table A: Complete 25-parameter `Cult Smart Scale` routing (`#1..#25` + Profile Height)
 
-1. **`gradle/libs.versions.toml`:**
-   Add `gson = "2.13.2"`, `gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }`, and `kotlin-parcelize = { id = "org.jetbrains.kotlin.plugin.parcelize", version.ref = "kotlin" }`.
-2. **`.gitignore`:**
-   Append `core/samsunghealth/libs/*.aar` and track `core/samsunghealth/libs/README.md` describing where developers drop `samsung-health-data-api-*.aar` locally.
-3. **`settings.gradle.kts`:**
-   Include `":core:samsunghealth"`.
+| # | Cult Printed / Lefu Parameter | Lefu Field (`CalculateHelper4`) | OpenCult Metric (`M-XX`) | Visible in Std UI? | Samsung Health Native SDK (`v1.1.0`) | Google Health Connect | Retention Guarantee (Primary vs Secondary) |
+|---|---|---|---|---|---|---|---|
+| `0` | Profile Height (`cm`) | `BhUser.height` | `P-01` `profile.heightCm` | Yes | `BodyCompositionType.HEIGHT` (`Float`, `20f..300f`) | `HeightRecord` | SH+HC write Primary only. |
+| `1` | Weight (`kg`) | `ppWeightKg` (`PPBodyParam_Weight`) | `M-01` `weight_kg` | Yes | `BodyCompositionType.WEIGHT` (`Float`, `2f..500f`, mand) | `WeightRecord` | Mandatory root; SH+HC write Primary only; OpenCult all. |
+| `2` | BMI (`kg/m^2`) | `ppBMI` (`PPBodyParam_BMI`) | `M-02` `bmi` | Yes | `BodyCompositionType.BODY_MASS_INDEX` (SH auto-computes; read-only) | None | Omit outbound insert; read inbound Primary only. |
+| `3` | BMR (`kcal`) | `ppBMR` (`PPBodyParam_BMR`) | `M-41` `bmr_kcal` | Yes | `BodyCompositionType.BASAL_METABOLIC_RATE` (`Int`, `100..12000`) | `BasalMetabolicRateRecord` | SH+HC write Primary + verified BIA only. |
+| `4` | Fat ratio (`%`) | `ppFat` (`PPBodyParam_BodyFat`) | `M-12` `body_fat_pct` | Yes | `BodyCompositionType.BODY_FAT` (`Float`, `0f..100f`) | `BodyFatRecord` | SH+HC write Primary + verified BIA only. |
+| `5` | Fat mass (`kg`) | `ppBodyfatKg` (`PPBodyParam_BodyFatKg`) | `M-13` `fat_mass_kg` | Yes | `BodyCompositionType.BODY_FAT_MASS` (`Float`, `2f..500f`) | None | SH write Primary + verified BIA + `2f..500f`. |
+| `6` | Muscle mass (`kg`) | `ppMuscleKg` (`PPBodyParam_Mus`) | `M-32` `muscle_mass_kg` | Yes | Exported via `#7` `MUSCLE_MASS` (`%`) | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `7` | Muscle ratio (`%`) | `ppMusclePercentage` (`PPBodyParam_MusRate`) | `M-33` `muscle_rate_pct` | Yes | `BodyCompositionType.MUSCLE_MASS` (`Float`, `10f..99f`) | None | `(M-32 / M-01) * 100f`; SH write Primary + BIA only. |
+| `8` | Visceral fat | `ppVisceralFat` (`PPBodyParam_VisFat`) | `M-19` `visceral_fat_index` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `9` | Bone mass (`kg`) | `ppBoneKg` (`PPBodyParam_Bone`) | `M-36` `bone_mass_kg` | Yes | Unsupported in SH SDK `v1.1.0` | `BoneMassRecord` | Exported to HC (Primary); 100% OpenCult. |
+| `10` | Heart rate (`bpm`) | `ppHeartRate` (`PPBodyParam_heart`) | `M-06` `heart_rate_bpm` | Yes | `DataTypes.HEART_RATE` / `HeartRateType.HEART_RATE` (`Float`, `0f..300f`) | `HeartRateRecord` | Separate atomic SH write when `35..220 bpm`, Primary only. |
+| `11` | Protein ratio (`%`) | `ppProteinPercentage` (`PPBodyParam_proteinPercentage`) | `M-39` `protein_pct` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `12` | Water ratio (`%`) | `ppWaterPercentage` (`PPBodyParam_Water`) | `M-21` `tbw_pct` | Yes | `BodyCompositionType.TOTAL_BODY_WATER` (writes `M-23` **Liters**, `2f..500f`) | `BodyWaterMassRecord` (`M-22` kg) | Accurate unit split: SH gets Liters, HC gets kg, UI shows `%`/`kg`/`L`. |
+| `13` | Subcutaneous fat ratio (`%`) | `ppBodyFatSubCutPercentage` | `M-17` `subcutaneous_fat_pct` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `14` | Skeletal muscle ratio (`%`) | `ppBodySkeletal` (`PPBodyParam_BodySkeletal`) | `M-30` `skeletal_muscle_pct` | Yes | `BodyCompositionType.SKELETAL_MUSCLE` (`Float`, `0f..100f`) | None | Formula locked from Step 0C `rea` proof; Primary only. |
+| `15` | Skeletal muscle mass (`kg`) | `ppBodySkeletalKg` (`PPBodyParam_SkeletalMuscleKg`) | `M-29` `skeletal_muscle_mass_kg` | Yes | `BodyCompositionType.SKELETAL_MUSCLE_MASS` (`Float`, `2f..500f`) | None | SH write Primary + verified BIA + `2f..500f`. |
+| `16` | Obesity level | `ppFatGrade` (`PPBodyParam_FatGrade`) | `M-61` `fat_grade` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `17` | Fat control (`kg`) | `ppFatControlKg` (`PPBodyParam_BodyControlLiang`) | `M-58` `fat_control_kg` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `18` | Muscle control (`kg`) | `ppBodyMuscleControl` (`PPBodyParam_MuscleControl`) | `M-59` `muscle_control_kg` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `19` | Weight control (`kg`) | `ppControlWeightKg` (`PPBodyParam_BodyControl`) | `M-57` `weight_control_kg` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `20` | Standard weight (`kg`) | `ppBodyStandardWeightKg` | `M-64` `standard_weight_kg` | Yes | Unsupported in SH SDK `v1.1.0` | None | Newly promoted explicit item for Cult 25 parity. |
+| `21a` | Protein mass (`kg`) | `ppProteinKg` | `M-38` `protein_mass_kg` | Yes | Unsupported in SH SDK `v1.1.0` | None | Computed cleanly on 4E & 8E with honest provenance. |
+| `21b` | Ideal weight & Fat-free mass (`kg`) | `ppIdealWeightKg` + `ppLoseFatWeightKg` | `M-04` + `M-15` `fat_free_mass_kg` | Yes | `BodyCompositionType.FAT_FREE_MASS` (`2f..500f`) + `FAT_FREE` (`%`, `0f..100f`) | `LeanBodyMassRecord` | Writes both `FAT_FREE_MASS` & `FAT_FREE` to SH, FFM to HC (Primary). |
+| `22` | Body type | `ppBodyType` (`PPBodyParam_BodyType`) | `M-60` `body_type_code` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `23` | Body age (`years`) | `ppBodyAge` (`PPBodyParam_physicalAgeValue`) | `M-44` `metabolic_age_years` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+| `24` | Health evaluation | `ppBodyHealth` (`PPBodyParam_BodyHealth`) | `M-62` `health_evaluation_grade` | Yes | Unsupported in SH SDK `v1.1.0` | None | Newly added category item for Cult 25 parity. |
+| `25` | Health score (`/100`) | `ppBodyScore` (`PPBodyParam_BodyScore`) | `M-45` `composite_score` | Yes | Unsupported in SH SDK `v1.1.0` | None | 100% retained in OpenCult Room + Supabase + JSON. |
+
+### Table B: Complete 57-parameter `Cult Smart Scale Pro` & extended clinical inventory (every individual row)
+
+All 25 metrics in Table A map cleanly to Pro equivalents (`#1..#4`, `#7..#11`, `#12`, `#14..#16`, `#18`, `#44..#49`, `#51..#55`, `#57*`), PLUS these remaining 34 Pro/extended parameters (zero grouped rows, every single parameter itemized):
+
+| Pro # | Group | Parameter Name & Lefu Key | Unit | OpenCult `M-XX` Key | Auto-Hide Std? | Samsung Health / HC Support | OpenCult Retention Policy |
+|---|---|---|---|---|---|---|---|
+| `5` | Fat | Subcutaneous fat ratio (`ppBodyFatSubCutPercentage`) | `%` | `M-17` `subcutaneous_fat_pct` | No | None | 100% Room + Supabase + UI. |
+| `6` | Fat | Subcutaneous fat mass (`ppBodyFatSubCutKg`) | `kg` | `M-18` `subcutaneous_fat_mass_kg` | No | None | 100% Room + Supabase + UI. |
+| `9` | Fat | Adiposity / Obesity degree (`ppObesity`) | `%` | `M-20` `obesity_degree_pct` | No | None | 100% Room + Supabase + UI. |
+| `13` | Muscle & Bone | Protein mass (`ppProteinKg`) | `kg` | `M-38` `protein_mass_kg` | No | None | 100% Room + Supabase + UI. |
+| `17` | Muscle & Bone | Skeletal muscle index (`ppSmi`) | `kg/m^2` | `M-31` `smi_kg_m2` | No | None | 100% Room + Supabase + UI. |
+| `19` | Fluid & Cells | Total body water mass (`ppWaterKg`) | `kg` | `M-22` `tbw_kg` | No | **SH:** `TOTAL_BODY_WATER` (`M-23` L); **HC:** `BodyWaterMassRecord` | Full unit-clean retention. |
+| `20` | Fluid & Cells | Intracellular water (`ppWaterICWKg`) | `L`, `%` | `M-26` `icw_liters`, `M-27` `icw_pct` | **Yes** | None | `DERIVED_8E_BIA`; auto-hidden in Std. |
+| `21` | Fluid & Cells | Extracellular water (`ppWaterECWKg`) | `L`, `%` | `M-24` `ecw_liters`, `M-25` `ecw_pct` | **Yes** | None | `DERIVED_8E_BIA`; auto-hidden in Std. |
+| `22` | Fluid & Cells | Body cell mass (`ppCellMassKg`) | `kg` | `M-35` `bcm_kg` | **Yes** | None | `DERIVED_8E_BIA`; auto-hidden in Std. |
+| `23` | Fluid & Cells | Inorganic minerals (`ppMineralKg`) | `kg` | `M-40` `mineral_mass_kg` | No | None | 100% Room + Supabase + UI. |
+| `24` | Left Arm | Left arm fat ratio (`ppBodyFatRateLeftArm`) | `%` | `M-66` `left_arm_fat_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `25` | Left Arm | Left arm fat mass (`ppBodyFatKgLeftArm`) | `kg` | `M-51` `left_arm_fat_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `26` | Left Arm | Left arm muscle rate (`ppMuscleRateLeftArm`) | `%` | `M-67` `left_arm_muscle_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `27` | Left Arm | Left arm muscle mass (`ppMuscleKgLeftArm`) | `kg` | `M-46` `left_arm_muscle_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `28` | Right Arm | Right arm fat ratio (`ppBodyFatRateRightArm`) | `%` | `M-68` `right_arm_fat_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `29` | Right Arm | Right arm fat mass (`ppBodyFatKgRightArm`) | `kg` | `M-52` `right_arm_fat_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `30` | Right Arm | Right arm muscle rate (`ppMuscleRateRightArm`) | `%` | `M-69` `right_arm_muscle_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `31` | Right Arm | Right arm muscle mass (`ppMuscleKgRightArm`) | `kg` | `M-47` `right_arm_muscle_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `32` | Left Leg | Left leg fat ratio (`ppBodyFatRateLeftLeg`) | `%` | `M-70` `left_leg_fat_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `33` | Left Leg | Left leg fat mass (`ppBodyFatKgLeftLeg`) | `kg` | `M-54` `left_leg_fat_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `34` | Left Leg | Left leg muscle rate (`ppMuscleRateLeftLeg`) | `%` | `M-71` `left_leg_muscle_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `35` | Left Leg | Left leg muscle mass (`ppMuscleKgLeftLeg`) | `kg` | `M-49` `left_leg_muscle_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `36` | Right Leg | Right leg fat ratio (`ppBodyFatRateRightLeg`) | `%` | `M-72` `right_leg_fat_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `37` | Right Leg | Right leg fat mass (`ppBodyFatKgRightLeg`) | `kg` | `M-55` `right_leg_fat_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `38` | Right Leg | Right leg muscle rate (`ppMuscleRateRightLeg`) | `%` | `M-73` `right_leg_muscle_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `39` | Right Leg | Right leg muscle mass (`ppMuscleKgRightLeg`) | `kg` | `M-50` `right_leg_muscle_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `40` | Trunk | Trunk fat ratio (`ppBodyFatRateTrunk`) | `%` | `M-74` `trunk_fat_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `41` | Trunk | Trunk fat mass (`ppBodyFatKgTrunk`) | `kg` | `M-53` `trunk_fat_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `42` | Trunk | Trunk muscle rate (`ppMuscleRateTrunk`) | `%` | `M-75` `trunk_muscle_pct` | **Yes** | None | Promoted typed metric (`DERIVED_8E_BIA`). |
+| `43` | Trunk | Trunk muscle mass (`ppMuscleKgTrunk`) | `kg` | `M-48` `trunk_muscle_kg` | **Yes** | None | `DERIVED_8E_BIA`; Body Map + Detail. |
+| `50` | Control & Energy | Recommended calorie intake (`ppDCI`) | `kcal` | `M-63` `dci_kcal` | No | None | Added alongside `M-42`/`M-43`. |
+| `54` | Assessment | Health evaluation (`ppBodyHealth`) | category | `M-62` `health_evaluation_grade` | No | None | Added alongside `M-45`. |
+| `56` | Assessment | Waist-hip ratio (`ppWHR`) | `ratio` | `M-65` `waist_hip_ratio` | **Yes** | None | Added (`ANTHROPOMETRIC_ESTIMATE` unless measured). |
+| `Ext` | Extended Clinical | `M-07` Heart Score, `M-08..M-11` Impedances, `M-14` FMI, `M-16` FFMI, `M-28` ECW/TBW, `M-34` Muscle/Fat, `M-37` Bone %, `M-56` Symmetry | varied | `M-07..M-11`, `M-14`, `M-16`, `M-28`, `M-34`, `M-37`, `M-56` | Pro-only on `09..11`, `28`, `56` | SH `M-23` TBW L & HC `Height`/`Bone` | Preserves existing OpenCult clinical depth alongside Cult 25/57 parity. |
+
+### Inbound Samsung Health readable types (`DataTypes`, primary member ONLY)
+
+Gate every inbound SDK call strictly inside `if (activeProfile.isPrimaryHcUser)`:
+- **Core Consent Set:** `BODY_COMPOSITION` (R/W), `HEART_RATE` (R/W), `STEPS` (R), `ACTIVITY_SUMMARY` (R), `SLEEP` (R + associated `BLOOD_OXYGEN` & `SKIN_TEMPERATURE`), `EXERCISE` (R), `USER_PROFILE` (R), `ENERGY_SCORE` (R), `BLOOD_OXYGEN` (R), `SKIN_TEMPERATURE` (R).
+- **Opt-In Set:** `WATER_INTAKE` (R), `BLOOD_PRESSURE` (R), `FLOORS_CLIMBED` (R).
+- **Cross-Source Deduplication (`RecoverySignalMerger`):** `steps = max(hcSteps, shSteps)` per calendar day; Sleep and Exercise sessions deduplicated by temporal window `IoU >= 0.65` prioritizing richer stage/SpO2/skin-temp payloads; `BODY_COMPOSITION` `readChanges` ignores `dataSource.appId == context.packageName` (echo prevention) and merges with `health_connect_import` within +/- 60s and +/- 0.05 kg.
+
+## Phase 3: Modular Gradle setup (`sdkEnabled` vs `sdkStub`), manifest, CI, and R8
+
+Create `:core:samsunghealth` cleanly without committing proprietary Samsung `.aar` binaries (`INV-15`):
+1. **`gradle/libs.versions.toml`:** Add `gson = "2.13.2"`, `gson` coordinate, and `kotlin-parcelize` plugin alias.
+2. **`.gitignore`:** Add `core/samsunghealth/libs/*.aar` and track `core/samsunghealth/libs/README.md` documenting local `.aar` staging.
+3. **`settings.gradle.kts`:** Include `":core:samsunghealth"`.
 4. **`core/samsunghealth/build.gradle.kts`:**
    ```kotlin
    val aarFiles = fileTree("libs") { include("samsung-health-data-api*.aar") }
@@ -280,22 +299,13 @@ Create library module `:core:samsunghealth` so OpenCult compiles cleanly everywh
        testImplementation(libs.androidx.work.testing)
    }
    ```
-5. **Manifest queries (`app/src/main/AndroidManifest.xml` & `core/samsunghealth/src/main/AndroidManifest.xml`):**
-   Add inside `<queries>`:
-   ```xml
-   <package android:name="com.sec.android.app.shealth" />
-   ```
-   Add zero dangerous OS permissions so release manifest hygiene (`INV-24`) holds cleanly.
-6. **R8 rules (`core/samsunghealth/consumer-rules.pro`):**
-   Keep only verified `com.samsung.android.sdk.health.data.**` AIDL/Parcelable/Gson targets observed in Phase 0 `proguard.txt`. Keep zero wildcard rules over `org.opencult.scale.**` (`INV-28`).
-7. **GitHub Actions workflow (`android-intelligent-release.yml`):**
-   Add an optional step decoding `${{ secrets.SAMSUNG_HEALTH_SDK_AAR_BASE64 }}` to `core/samsunghealth/libs/${{ secrets.SAMSUNG_HEALTH_SDK_AAR_FILENAME }}` when present so private CI releases embed the real `.aar`, while public PR runs pass under `sdkStub`.
+5. **`AndroidManifest.xml` (`:app` & `:core:samsunghealth`):** Declare `<queries><package android:name="com.sec.android.app.shealth" /></queries>` with zero new OS permissions (`INV-24`).
+6. **`core/samsunghealth/consumer-rules.pro`:** Keep only verified `com.samsung.android.sdk.health.data.**` AIDL/Parcelable/Gson classes from Step 0B `proguard.txt`; avoid broad `org.opencult.scale.**` wildcard keeps (`INV-28`).
+7. **CI (`android-intelligent-release.yml`):** Decode optional `${{ secrets.SAMSUNG_HEALTH_SDK_AAR_BASE64 }}` into `core/samsunghealth/libs/` when configured in private CI while public PR checks compile cleanly under `sdkStub`.
 
-## Phase 3: Verified Kotlin contracts, SDK gateway, error translator, and coordination
+## Phase 4: Kotlin SDK gateway, error matrix, Room `Migration(1, 2)`, and automatic sync
 
-### Validated field mapper contract (`SamsungHealthBodyCompositionMapper.kt`)
-
-Implement exact Kotlin validation matching `OpenCultRepository.kt` JSON serialization and official `v1.1.0` Samsung Health field specifications:
+### Validated field mapper (`SamsungHealthBodyCompositionMapper.kt`) & atomic insert separation
 
 ```kotlin
 object SamsungHealthBodyCompositionMapper {
@@ -304,8 +314,11 @@ object SamsungHealthBodyCompositionMapper {
     fun mapOutbound(
         measurement: MeasurementEntity,
         profile: HouseholdProfileEntity,
+        singlePrimaryProfileId: String?,
         scaleModelName: String,
     ): SamsungHealthOutboundPayload? {
+        if (!profile.isPrimaryHcUser || profile.id != singlePrimaryProfileId) return null
+        if (measurement.profileId != profile.id) return null
         if (measurement.source == "samsung_health_import" || measurement.source == "health_connect_import") return null
         if (measurement.assignmentState != "confirmed" || measurement.deletedAtMs != null) return null
 
@@ -318,19 +331,19 @@ object SamsungHealthBodyCompositionMapper {
         val hasMeasuredBia = bfProvenance == MetricProvenance.DERIVED_8E_BIA.name ||
             bfProvenance == MetricProvenance.DERIVED_4E_BIA.name
 
-        fun floatInRange(key: String, min: Float, max: Float): Float? {
+        fun biaFloat(key: String, min: Float, max: Float): Float? {
             if (!hasMeasuredBia) return null
             val v = metrics[key]?.toFloat() ?: return null
             return v.takeIf { it.isFinite() && it in min..max }
         }
 
         val heightCm = profile.heightCm.toFloat().takeIf { it.isFinite() && it in 20f..300f }
-        val fatFreeMassKg = floatInRange("fat_free_mass_kg", 2f, 500f)
-        val fatFreePct = fatFreeMassKg?.let { ((it / weightKg) * 100f).takeIf { p -> p in 0f..100f } }
-        val totalMuscleKg = floatInRange("muscle_mass_kg", 0.5f, 300f)
-        val musclePct = totalMuscleKg?.let { ((it / weightKg) * 100f).takeIf { p -> p in 10f..99f } }
-            ?: floatInRange("muscle_rate_pct", 10f, 99f)
-        val smmKg = floatInRange("skeletal_muscle_mass_kg", 2f, 500f)
+        val fatFreeMassKg = biaFloat("fat_free_mass_kg", 2f, 500f)
+        val fatFreePct = fatFreeMassKg?.let { ((it / weightKg) * 100f).takeIf { it in 0f..100f } }
+        val totalMuscleKg = biaFloat("muscle_mass_kg", 0.5f, 300f)
+        val musclePct = totalMuscleKg?.let { ((it / weightKg) * 100f).takeIf { it in 10f..99f } }
+            ?: biaFloat("muscle_rate_pct", 10f, 99f)
+        val smmKg = biaFloat("skeletal_muscle_mass_kg", 2f, 500f)
         val bmrKcal = if (hasMeasuredBia) metrics["bmr_kcal"]?.roundToInt()?.takeIf { it in 100..12000 } else null
         val heartRate = measurement.heartRateBpm?.takeIf { it in 35..220 }?.toFloat()
 
@@ -343,129 +356,99 @@ object SamsungHealthBodyCompositionMapper {
             heartRateClientId = "opencult:${measurement.id}:shd_hr",
             weightKg = weightKg,
             heightCm = heightCm,
-            bodyFatPct = floatInRange("body_fat_pct", 0f, 100f),
-            bodyFatMassKg = floatInRange("fat_mass_kg", 2f, 500f),
+            bodyFatPct = biaFloat("body_fat_pct", 0f, 100f),
+            bodyFatMassKg = biaFloat("fat_mass_kg", 2f, 500f),
             fatFreePct = fatFreePct,
             fatFreeMassKg = fatFreeMassKg,
             muscleMassPct = musclePct,
             skeletalMusclePct = /* lock exact verified formula from Step 0C */,
             skeletalMuscleMassKg = smmKg,
-            totalBodyWaterLiters = floatInRange("tbw_liters", 2f, 500f),
+            totalBodyWaterLiters = biaFloat("tbw_liters", 2f, 500f),
             basalMetabolicRateKcal = bmrKcal,
             heartRateBpm = heartRate,
         )
     }
 }
 ```
+Notice the mandatory **two separate `insertData` requests** on `Dispatchers.IO`: `DataTypes.BODY_COMPOSITION` (with `setClientDataId("opencult:${measurement.id}:shd_bc")`, omitting `BODY_MASS_INDEX`) and `DataTypes.HEART_RATE` (with `setClientDataId("opencult:${measurement.id}:shd_hr")`). Sequential-batch failures inside Samsung Health rollback the whole batch, so keeping them isolated protects Body Composition writes if `HEART_RATE` consent is missing. Register `"Cult Smart Scale"` and `"Cult Smart Scale Pro"` separately via `DeviceRegistrationRequest.registerDevice(device, sha256Seed)` without leaking BLE MAC strings.
 
-In `SamsungHealthSdkPlatformClient.kt` (`src/sdkEnabled/kotlin`), construct two separate requests inside `Dispatchers.IO`:
-1. Build `HealthDataPoint.builder()` with `setStartTime(instant)`, `setEndTime(instant)`, `setZoneOffset(zoneOffset)`, `setDeviceId(registeredDeviceId)`, `setClientDataId(payload.bodyCompClientId)`, attach each non-null `DataType.BodyCompositionType.*` field (`WEIGHT`, `HEIGHT`, `BODY_FAT`, `BODY_FAT_MASS`, `FAT_FREE`, `FAT_FREE_MASS`, `MUSCLE_MASS`, `SKELETAL_MUSCLE`, `SKELETAL_MUSCLE_MASS`, `TOTAL_BODY_WATER`, `BASAL_METABOLIC_RATE`), omit `BODY_MASS_INDEX`, and call `healthDataStore.insertData(DataTypes.BODY_COMPOSITION.insertDataRequestBuilder.addData(point).build())`.
-2. When `payload.heartRateBpm != null` and `HEART_RATE` write is granted, construct a second independent `HealthDataPoint` with `setClientDataId(payload.heartRateClientId)`, `addFieldData(DataType.HeartRateType.HEART_RATE, hr)`, and execute `healthDataStore.insertData(...)` independently.
+### Exhaustive 19-code SDK exception matrix (`SamsungHealthErrorTranslator`)
 
-### Device registration (`DeviceManager`)
-
-Register logical scale accessories without exposing raw BLE MAC strings:
-- Compute `seedHash = sha256("${accountId}:${modelTier}:${normalizedMacOrUuid}")`.
-- Query `deviceManager.getDevices(DeviceGroup.ACCESSORY)` first; if unregistered, construct `Device.accessoryBuilder().addType(AccessoryType.WEIGHT_SCALE)` (adding verified name/model/manufacturer setters from Step 0B) and call `deviceManager.registerDevice(DeviceRegistrationRequest.registerDevice(device, seedHash))`.
-- Persist the returned Samsung `deviceId` in `SecureVault` keyed by `accountId` and `modelTier` so `"Cult Smart Scale"` and `"Cult Smart Scale Pro"` maintain separate hardware attribution inside Samsung Health!
-
-### Exhaustive 19-code SDK exception and recovery matrix
-
-Translate every `HealthDataException` inside `SamsungHealthErrorTranslator` (`src/main/kotlin`):
-
-| Exception Subclass | `ErrorCode` Constant (`Int`) | Category | Auto-Retry? | Handling & Consumer State Transition |
+| Exception Class | `ErrorCode` (`Int`) | Category | Auto-Retry? | Deterministic Recovery Action |
 |---|---|---|---|---|
-| `InvalidRequestException` | `ERR_INVALID_UID` (`1000`) | `INVALID_REQUEST` | No | Mark ledger `"failed"` with `error_code = 1000`; drop stale cached `shd_uid`. |
-| `InvalidRequestException` | `ERR_INVALID_INPUT` (`1001`) | `INVALID_REQUEST` | No | Log diagnostic details; mapper bounds guard should prevent occurrence in production. |
-| `InvalidRequestException` | `ERR_INVALID_CALLER` (`1002`) | `INVALID_REQUEST` | No | Stop Binder transaction cleanly and surface terminal diagnostic state. |
-| `AuthorizationException` | `ERR_NO_USER_PERMISSION` (`2000`) | `AUTHORIZATION` | No | Set `ConsentMissing`; UI offers 1-tap `Connect Samsung Health`. |
-| `AuthorizationException` | `ERR_UNSUPPORTED_OPERATION` (`2001`) | `AUTHORIZATION` | No | Mark specific type unsupported while allowing other consented types to proceed. |
-| `AuthorizationException` | `ERR_ACCESS_CONTROL` (`2003`) | `AUTHORIZATION` | No | Transition to `WRITE_APPROVAL_REQUIRED`, keep `Data Read` and Health Connect sync running, set ledger `"approval_required"`, never block Room save. |
-| `AuthorizationException` | `ERR_CHILD_ACCOUNT_ACCESS` (`2005`) | `AUTHORIZATION` | No | Set `SamsungHealthAvailability.CHILD_ACCOUNT_BLOCKED`; disable automated writes cleanly. |
-| `ResolvablePlatformException` | `ERR_PLATFORM_NOT_INSTALLED` (`3000`) | `RESOLVABLE_PLATFORM` | After resolution | Run `exception.resolve(activity)` or launch Play Store / Galaxy Store package `com.sec.android.app.shealth`. |
-| `ResolvablePlatformException` | `ERR_OLD_VERSION_PLATFORM` (`3001`) | `RESOLVABLE_PLATFORM` | After update | Run `exception.resolve(activity)` to prompt Samsung Health app update (`6.30.2+`). |
-| `ResolvablePlatformException` | `ERR_PLATFORM_DISABLED` (`3002`) | `RESOLVABLE_PLATFORM` | After enable | Run `exception.resolve(activity)` so user re-enables Samsung Health. |
-| `ResolvablePlatformException` | `ERR_PLATFORM_NOT_INITIALIZED` (`3003`) | `RESOLVABLE_PLATFORM` | After setup | Run `exception.resolve(activity)` to let user accept Samsung Health terms. |
-| `PlatformInternalException` | `ERR_DB_ERROR` (`9000`) | `PLATFORM_INTERNAL` | No | Record `"failed"` with `error_code = 9000`; keep Room row intact. |
-| `PlatformInternalException` | `ERR_INVALID_ENCRYPTION_KEY` (`9001`) | `PLATFORM_INTERNAL` | No | Record `"failed"`; surface account re-sign-in tip. |
-| `PlatformInternalException` | `ERR_OUT_OF_SPACE` (`9002`) | `PLATFORM_INTERNAL` | No | Record `"failed"`; surface device storage notice. |
-| `PlatformInternalException` | `ERR_INTERNAL_ERROR` (`9003`) | `PLATFORM_INTERNAL` | No | Record `"failed"` directly per SDK spec (non-recoverable via blind retry). |
-| `PlatformInternalException` | `ERR_CONNECTION_FAIL` (`9004`) | `PLATFORM_INTERNAL` | **Yes** | Set ledger `"retry_scheduled"` and enqueue `SamsungHealthRetryWorker` backoff! |
-| `PlatformInternalException` | `ERR_INTERRUPTED` (`9005`) | `PLATFORM_INTERNAL` | **Yes** | Set `"retry_scheduled"` and re-enqueue idempotent retry via `client_data_id`. |
-| `PlatformInternalException` | `ERR_CONNECTION_TIMEOUT` (`9006`) | `PLATFORM_INTERNAL` | **Yes** | Set `"retry_scheduled"` and re-enqueue `SamsungHealthRetryWorker`. |
-| `PlatformInternalException` | `ERR_PLATFORM_DISCONNECTED` (`9007`) | `PLATFORM_INTERNAL` | **Yes** | Set `"retry_scheduled"` and refresh `HealthDataStore` instance on retry. |
+| `InvalidRequestException` | `ERR_INVALID_UID` (`1000`), `ERR_INVALID_INPUT` (`1001`), `ERR_INVALID_CALLER` (`1002`) | `INVALID_REQUEST` | No | Mark ledger `"failed"` with exact `error_code`; evict stale `shd_uid` on `1000`. |
+| `AuthorizationException` | `ERR_NO_USER_PERMISSION` (`2000`) | `AUTHORIZATION` | No | Set `CONSENT_MISSING`; offer 1-tap `Connect Samsung Health`. |
+| `AuthorizationException` | `ERR_UNSUPPORTED_OPERATION` (`2001`), `ERR_CHILD_ACCOUNT_ACCESS` (`2005`) | `AUTHORIZATION` | No | Disclose capability or account limit without blocking Health Connect or Room. |
+| `AuthorizationException` | `ERR_ACCESS_CONTROL` (`2003`) | `AUTHORIZATION` | No | Transition to `WRITE_APPROVAL_REQUIRED`, keep `Data Read` + Health Connect active, set `"approval_required"`, never delay Room save. |
+| `ResolvablePlatformException` | `ERR_PLATFORM_NOT_INSTALLED` (`3000`), `ERR_OLD_VERSION_PLATFORM` (`3001`), `ERR_PLATFORM_DISABLED` (`3002`), `ERR_PLATFORM_NOT_INITIALIZED` (`3003`) | `RESOLVABLE_PLATFORM` | After resolution | Call `exception.resolve(activity)` or open Galaxy Store / Play Store `com.sec.android.app.shealth`. |
+| `PlatformInternalException` | `ERR_DB_ERROR` (`9000`), `ERR_INVALID_ENCRYPTION_KEY` (`9001`), `ERR_OUT_OF_SPACE` (`9002`), `ERR_INTERNAL_ERROR` (`9003`) | `PLATFORM_INTERNAL` | No | Mark `"failed"` with exact `error_code`; manual retry allowed later. |
+| `PlatformInternalException` | `ERR_CONNECTION_FAIL` (`9004`), `ERR_INTERRUPTED` (`9005`), `ERR_CONNECTION_TIMEOUT` (`9006`), `ERR_PLATFORM_DISCONNECTED` (`9007`) | `PLATFORM_INTERNAL` | **Yes** | Mark `"retry_scheduled"`, enqueue `SamsungHealthRetryWorker` exponential backoff (which re-checks `isPrimaryHcUser` first!). |
 
-### Coordinator, reassignment, tombstone deletes, and wearable recovery merger
+### Room `Migration(1, 2)` DDL & DAO specification
 
-1. Update `WeighInCommitCoordinator`:
-   - Keep Room commit `< 50 ms` (`INV-06`).
-   - Run `healthConnectGateway.syncMeasurement(...)` AND `samsungHealthGateway.syncMeasurement(...)` concurrently when `targetProfile.isPrimaryHcUser` is `true` and assignment is `"confirmed"`. Failures stay completely isolated per platform.
-   - Update `resolveAmbiguousMember` (`INV-05`) and measurement soft-delete flows (`INV-16`) to execute `deleteSyncedRecordsForMeasurement(measurementId)` on BOTH `HealthConnectGateway` and `SamsungHealthGateway` before recalculating Member B metrics and conditionally re-exporting.
-2. Implement `SamsungHealthRetryWorker` (`@HiltWorker`):
-   - Runs via WorkManager exponential backoff across `sync_status = "retry_scheduled"` rows (max 5 attempts) without blocking interactive foreground threads.
-3. Implement `RecoverySignalMerger`:
-   - Deduplicate `SleepSession` and `ExerciseSession` intervals across Health Connect and Samsung Health using temporal `IoU >= 0.65`, retaining the richest session stages and sleep associates (`BLOOD_OXYGEN`, `SKIN_TEMPERATURE`).
-   - Take `max(healthConnectSteps, samsungHealthSteps)` per calendar day and enforce dynamic `RecoveryScoreEngine` missing-signal honesty (`INV-40`).
+```sql
+CREATE TABLE IF NOT EXISTS `samsung_health_sync_ledger` (
+    `id` TEXT NOT NULL,
+    `account_id` TEXT NOT NULL,
+    `measurement_id` TEXT NOT NULL,
+    `shd_data_type` TEXT NOT NULL,
+    `client_data_id` TEXT NOT NULL,
+    `shd_uid` TEXT,
+    `scale_model_name` TEXT NOT NULL,
+    `provenance_mode` TEXT NOT NULL,
+    `synced_fields_json` TEXT NOT NULL,
+    `sync_status` TEXT NOT NULL,
+    `error_code` INTEGER,
+    `last_error` TEXT,
+    `attempt_count` INTEGER NOT NULL DEFAULT 0,
+    `synced_at_ms` INTEGER,
+    `updated_at_ms` INTEGER NOT NULL,
+    PRIMARY KEY(`id`)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS `index_samsung_health_sync_ledger_account_id_client_data_id` ON `samsung_health_sync_ledger` (`account_id`, `client_data_id`);
+CREATE INDEX IF NOT EXISTS `index_samsung_health_sync_ledger_measurement_id` ON `samsung_health_sync_ledger` (`measurement_id`);
+CREATE INDEX IF NOT EXISTS `index_samsung_health_sync_ledger_sync_status_updated_at_ms` ON `samsung_health_sync_ledger` (`sync_status`, `updated_at_ms`);
+```
+Bump `OpenCultDatabase` to `version = 2, exportSchema = true`, register `MIGRATION_1_2` in `DatabaseModule`, and generate/commit `core/database/schemas/org.opencult.scale.core.database.OpenCultDatabase/2.json` without `fallbackToDestructiveMigration()`.
 
-## Phase 4: Room database migration (`version = 1` to `version = 2`)
+## Phase 5: Consumer-pure UI, dual-theme adaptation, and intelligent auto-hiding
 
-Execute a lossless migration (never use `fallbackToDestructiveMigration()`):
+Enforce `OpenCultTheme` (both **Daylight** and **Obsidian** color tokens, zero hardcoded `Color(0x...)`), `OpenCultMotion`, `MICROENGINEERING.md`, `>= 48.dp` touch targets, and zero single-line truncation (`INV-10..INV-13`, `INV-18..INV-20`, `INV-39`, `INV-41`):
+1. **Onboarding Page 2 ("Permissions"):** Render the **Samsung Health** card beside **Bluetooth** and **Health Connect**. Tapping **Connect Samsung Health** invokes `HealthDataStore.requestPermissions(permSet, activity)` directly to launch Samsung Health's native consent UI (plus `ResolvablePlatformException.resolve(activity)` fallback). Show plain copy disclosing that Samsung Health and Health Connect exchange data **only** for the single Primary Member, and adapt displayed parameter scope via `SamsungHealthCapabilityCoordinator` (auto-hiding Pro lines when `"Cult Smart Scale"` is selected/paired).
+2. **Settings (`ProfilesScreen.kt`):** Provide `"Connected Health Apps"` housing **Samsung Health** and **Google Health Connect**, displaying clear primary-owner attribution (`"Active for Primary Member: <Name>"`), single-primary selector toggle per member (atomically moving primary ownership), scale-adapted parameter preview (auto-hiding Pro entries under `STANDARD`), **Manage Access**, and Primary-only **Sync Past Readings** backfill button.
+3. **Full Parameter Visibility (`HomeScreen`, `MeasurementDetailScreen`, `BodyMapScreen`, `ReportsScreen`):** Ensure all `25` parameters on **Cult Smart Scale** (`STANDARD`) and all `56/57+` (`M-01..M-75` Pro visible set) parameters on **Cult Smart Scale Pro** (`PRO`) appear clearly, trend smoothly, and keep raw `M-XX`, `ErrorCode`, and debug controls restricted behind the 7-tap About gesture inside `InspectorScreen`.
 
-1. Define `SamsungHealthSyncLedgerEntity` (`tableName = "samsung_health_sync_ledger"`) in `Entities.kt` (`16` columns):
-   `id`, `account_id`, `measurement_id`, `shd_data_type`, `client_data_id`, `shd_uid`, `scale_model_name`, `provenance_mode`, `synced_fields_json`, `sync_status`, `error_code`, `last_error`, `attempt_count`, `synced_at_ms`, `updated_at_ms` with unique index on `(account_id, client_data_id)` and secondary indices on `(measurement_id)` and `(sync_status, updated_at_ms)`.
-2. Define `SamsungHealthLedgerDao` in `Daos.kt` with reactive Flow queries (`observeForMeasurement`, `observeLatestSummary`) and WorkManager retry queries (`getRetryableRows`).
-3. Increment `@Database(..., version = 2, exportSchema = true)` in `OpenCultDatabase.kt`, wire `MIGRATION_1_2` SQL `CREATE TABLE IF NOT EXISTS samsung_health_sync_ledger ...` + index DDL inside `DatabaseModule`, and generate/verify `core/database/schemas/org.opencult.scale.core.database.OpenCultDatabase/2.json`.
+## Phase 6: Catastrophic leak suite, error simulation tests, and UI gates (`INV-42..INV-48`)
 
-## Phase 5: Consumer-pure UI and live visual parity
+Implement `FakeSamsungHealthPlatformClient` with `enum class SimulatedSamsungHealthFault` inside `:core:samsunghealth` test sources and make EVERY test pass under `./gradlew testDebugUnitTest`:
 
-Follow `OpenCultTheme`, `OpenCultMotion`, `MICROENGINEERING.md`, and `DRD.md` strictly:
-1. **Onboarding Permissions Page (`OnboardingScreen.kt` + `MainActivity.kt`):**
-   - Place the **Samsung Health** Bento card alongside **Bluetooth** and **Health Connect** in a responsive layout safe at `360dp @ 1.5x` fontScale and `320dp` width (`>= 48.dp` hitboxes, zero ellipsis truncation).
-   - Tapping **Connect Samsung Health** invokes `HealthDataStore.requestPermissions(permSet, activity)` directly so Samsung Health's native consent UI opens immediately, with automatic `ResolvablePlatformException.resolve(activity)` and Play Store / Galaxy Store fallback.
-   - Surface adaptive scope descriptions from `SamsungHealthCapabilityCoordinator` (auto-hiding Pro lines when `"Cult Smart Scale"` is selected/paired).
-2. **Onboarding Anthropometry Prefill:**
-   - Offer 1-tap `"Fill from Samsung Health"` using `DataTypes.USER_PROFILE` for blank fields only, with zero prefilled demo defaults (`INV-33`).
-3. **Settings (`ProfilesScreen.kt`):**
-   - Render `"Connected Health Apps"` containing **Samsung Health** and **Google Health Connect** cards with honest status badges (`Connected`, `Read Only`, `Partner Approval Needed`, `Update App`, `Off`), scale-adapted field summary (auto-hiding Pro-only entries in `STANDARD` mode), **Manage Access**, and **Sync Past Readings** backfill button.
-4. **Home & Measurement Detail (`HomeScreen.kt`, `MeasurementDetailScreen.kt`):**
-   - Display consumer-safe `"Samsung Health"` and `"Health Connect"` attribution badges and combined `RecoveryReadinessGaugeCanvas` provenance without technical IDs or error codes.
-5. **Hidden Developer Diagnostics (`InspectorScreen.kt`, 7-tap About gate):**
-   - Add `"Samsung Health IPC"` section reporting `SAMSUNG_HEALTH_SDK_BUNDLED` (`sdkEnabled` vs `sdkStub`), availability enum, registered accessory device IDs, ledger rows, last `errorCode`, inbound cursor, and debug-only fault trigger buttons across all `ErrorCode` categories.
+1. **`PrimaryMemberIsolationLeakTest` (zero-leak guarantee across BOTH Health Connect & Samsung Health):**
+   - Adding or editing members to `isPrimaryHcUser = true` clears every sibling row atomically in Room; concurrent dual-primary states pulled from Supabase coerce deterministically to a single primary owner.
+   - Weigh-ins committed for a Secondary Member (`isPrimaryHcUser == false`) succeed in Room + Supabase while triggering `0` Health Connect inserts and `0` Samsung Health inserts.
+   - Cold-start household test: when Member #1 (`Primary`) has a baseline and Member #2 (`Secondary`) has `null` baseline yet steps on at matching weight, `HouseholdMatcher` emits `Ambiguous` (`pending_review`) and performs `0` automatic Health Connect or Samsung Health writes until confirmed.
+   - Zero-primary household poll (`pollAndImportExternalWeights` and `pullExternalBodyCompositionChanges`) executes `0` platform reads and `0` Room imports.
+   - Active Secondary Member dashboard/analytics/passive-BLE checks perform `0` Health Connect and `0` Samsung Health reads (`DailyHealthContext` & `RecoveryHealthContext` stay empty/null with private notice).
+   - Reassigning a measurement from Primary A to Secondary B (`INV-05`) deletes A's records from BOTH Health Connect and Samsung Health and writes `0` records for B.
+   - Queued `SamsungHealthRetryWorker` job waking after primary ownership moved from A to B aborts retry and purges A's stale record instead of writing.
+2. **`SamsungHealthMapperAndRetentionTest`:**
+   - Verifies all `11` writable `BodyCompositionType` fields + independent `HeartRateType.HEART_RATE` request; verifies `BODY_MASS_INDEX` omitted outbound.
+   - Verifies socks-on (`ANTHROPOMETRIC_ESTIMATE`) omits every BIA and BMR field, exporting `WEIGHT`, `HEIGHT`, and `HEART_RATE` only.
+   - Verifies all `25` **Cult Smart Scale** parameters compute and pass `ScaleCapabilityMode.STANDARD` filter, and all `56/57+` **Cult Smart Scale Pro** parameters (including `M-62..M-75`: `Health Evaluation`, `DCI`, `Standard Weight`, `WHR`, and all `10` segmental ratio `%` metrics) compute and pass `ScaleCapabilityMode.PRO` filter while staying hidden under `STANDARD`.
+3. **`SamsungHealthErrorSimulationTest`:**
+   - Fault-injects all `19` `ErrorCode` values (`1000..1002`, `2000` partial grant, `2001`, `2003`, `2005`, `3000..3003`, `9000..9003`, `9004..9007` with `WorkManagerTestInitHelper` backoff + idempotent convergence).
+4. **`SamsungHealthCapabilityAndDedupTest`:**
+   - Tests switching `Cult Smart Scale` to `Cult Smart Scale Pro` (auto-hide toggle + permission scope refresh), tombstone delete (`INV-16`), self-`appId` echo prevention, and wearable recovery deduplication (`IoU >= 0.65`, `max(steps)`).
+5. **`OpenCultDatabaseMigrationTest` & Compose Dual-Theme Tests:**
+   - Runs Room `MigrationTestHelper` (`1.json` through `2.json`) with zero data loss.
+   - Runs **Daylight** and **Obsidian** Compose tests across `360dp @ 1.5x` fontScale and `320dp` width (`>= 48.dp` hitboxes, `0` ellipsis clipping, `ANIMATOR_DURATION_SCALE == 0` parity, zero developer identifiers leaked).
 
-## Phase 6: Deterministic fault injection and automated verification suites
+## Phase 7: Living governance update and Ralph-loop verification gate
 
-Build `FakeSamsungHealthPlatformClient` inside `:core:samsunghealth` test sources exposing `enum class SimulatedSamsungHealthFault` covering every SDK error path cleanly without external network or physical hardware dependencies:
-
-1. **`SamsungHealthBodyCompositionMapperTest`:**
-   - Verifies exact population of all 11 written `BodyCompositionType` fields + independent `HeartRateType.HEART_RATE` across `Cult Smart Scale` (`CULT_BF01_4E`) and `Cult Smart Scale Pro` (`CULT_PRO_8E`).
-   - Verifies `BODY_MASS_INDEX` is omitted outbound.
-   - Verifies `CULT_PRO_FEET_ONLY` (`ANTHROPOMETRIC_ESTIMATE`) omits every BIA field and `BASAL_METABOLIC_RATE`, sending `WEIGHT`, `HEIGHT`, and `HEART_RATE` only.
-   - Verifies out-of-range (`weight < 2f` / `> 500f`, `bmr < 100` / `> 12000`, `muscle < 10f` / `> 99f`, `NaN`, `Infinity`) clamping/rejection before Binder calls.
-2. **`SamsungHealthErrorSimulationTest`:**
-   - Deterministically injects every single error code: `1000`, `1001`, `1002`, `2000` (including partial grant where `BODY_COMPOSITION` succeeds and `HEART_RATE` fails!), `2001`, `2003`, `2005`, `3000`, `3001`, `3002`, `3003`, `9000`, `9001`, `9002`, `9003`, `9004`, `9005`, `9006`, and `9007`.
-   - Verifies `WorkManagerTestInitHelper` executes `SamsungHealthRetryWorker` retries for `9004..9007` and converges idempotently on `client_data_id` with zero duplicate UIDs.
-3. **`SamsungHealthCapabilityAndDedupTest`:**
-   - Tests dynamic switching between `Cult Smart Scale` (`STANDARD`) and `Cult Smart Scale Pro` (`PRO`): confirms UI models auto-hide Pro entries under Standard mode, auto-enable under Pro mode, and refresh required scopes on switch.
-   - Tests Member A to Member B reassignment (`INV-05`), tombstone deletion (`INV-16`), self-`appId` inbound echo prevention, and wearable recovery deduplication (`IoU >= 0.65`, `max(steps)`).
-4. **`OpenCultDatabaseMigrationTest`:**
-   - Runs Room `MigrationTestHelper` across `1.json` and `2.json` confirming zero data loss across existing profiles, scales, measurements, raw frames, and outbox rows.
-5. **Compose & Accessibility UI Tests (`OnboardingScreenTest`, `ProfilesScreenTest`, `MeasurementDetailScreenTest`, `EndToEndAppAndVisualTest`):**
-   - Verifies **Daylight** and **Obsidian** themes, `360dp @ 1.5x` fontScale and `320dp` width zero clipping, `>= 48.dp` hitboxes, `ANIMATOR_DURATION_SCALE == 0` reduced-motion parity, auto-hidden Pro items in Standard mode, and zero leaked developer identifiers on consumer screens.
-
-## Phase 7: Living ledger closure and Ralph-loop release verification
-
-Run the full verification loop until every gate passes with exit code `0`:
-
-1. Update `INVARIANTS.md` (`INV-42` through `INV-47`: raw-only BIA write integrity, dual `sdkEnabled`/`sdkStub` buildability, graceful `ERR_ACCESS_CONTROL` read-plus-HC fallback, dual-scale auto-hide sync parity, cross-platform wearable deduplication, and `Migration(1, 2)` durability). Append any discovered bugs to `HALL_OF_SHAME.md` (`SHAME-033+`), and update `MICROENGINEERING.md` / `MOTIONENGINEERING.md` where visual cards or motion changed.
-2. Execute the complete Android CLI and Gradle verification pipeline:
-   - Windows PowerShell: `.\gradlew.bat testDebugUnitTest :app:assembleDebug :app:lintDebug :app:analyzeReleaseR8Config --no-daemon`
-   - When release signing credentials are configured (`keystore.properties` or environment variables):
-     `.\gradlew.bat :app:assembleRelease :app:bundleRelease --no-daemon`
-     followed by Android SDK build-tool checks:
-     `aapt2 dump permissions app/build/outputs/apk/release/app-release.apk`
-     and `apksigner verify --print-certs app/build/outputs/apk/release/app-release.apk`
-   - Hygiene audit: run `git status --short` and `git diff --cached --name-only` confirming zero `.aar`, `.apk`, `.env`, keystore, or `Both/` leaks.
-3. When a physical Android device or emulator is attached over `adb`:
-   - Install APK cleanly (`adb install -r ...`), launch `org.opencult.scale`, trigger Onboarding Samsung Health button and Settings Connected Health card, and check `adb logcat -d` for `0` fatal crashes and `0` `SecurityException` errors.
-   - Label IPC runtime proof explicitly as `PHYSICAL_SAMSUNG_VERIFIED` or `FAKE_SIMULATION_ONLY` when no physical Samsung phone is attached.
-4. Commit atomically authored and signed strictly by `Souvik Dey <imsovikde@gmail.com>` (`-S`, zero agent trailers), push cleanly, and report explicit `Verified`, `Unverified`, and `Unknown` boundaries quoting exact exit codes and observed test counts.
+Execute this Ralph loop until every check returns exit code `0`:
+1. Append `INV-42..INV-48` to `INVARIANTS.md` (strict single-primary Health Connect + Samsung Health read/write isolation, cold-start household ambiguity safety, full 25/57+ metric retention with Standard auto-hiding, raw-only BIA write integrity, dual `sdkEnabled`/`sdkStub` compilation, `ERR_ACCESS_CONTROL` read+HC fallback, and `Migration(1, 2)` durability). Append any discovered bugs to `HALL_OF_SHAME.md` (`SHAME-033+`), and update `MICROENGINEERING.md` / `MOTIONENGINEERING.md` where visual cards or motion changed.
+2. Run full Gradle + Android CLI checks on Windows PowerShell:
+   `.\gradlew.bat testDebugUnitTest :app:assembleDebug :app:lintDebug :app:analyzeReleaseR8Config --no-daemon`
+   When release signing credentials are present, run `.\gradlew.bat :app:assembleRelease :app:bundleRelease --no-daemon` plus `aapt2 dump permissions` and `apksigner verify --print-certs`.
+   Run `git status --short` and `git diff --cached --name-only` confirming zero `.aar`, `.apk`, `.env`, keystore, or `Both/` leaks.
+3. When a physical Android device or emulator is attached via `adb`, install and launch `org.opencult.scale`, inspect `adb logcat -d` for `0` fatal crashes and `0` `SecurityException` errors, and state runtime IPC verification honestly (`PHYSICAL_SAMSUNG_VERIFIED` or `FAKE_SIMULATION_ONLY`).
+4. Commit signed strictly by `Souvik Dey <imsovikde@gmail.com>` (`-S`, zero agent trailers), push cleanly to `origin/main`, and present explicit `Verified`, `Unverified`, and `Unknown` boundaries quoting exact exit codes and observed test counts.
