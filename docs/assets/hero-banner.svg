@@ -1,0 +1,123 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-labelledby="heroTitle heroDesc">
+  <title id="heroTitle">OpenCult Android Companion Banner</title>
+  <desc id="heroDesc">Local-first, zero-account open-source Android companion app for Cult Smart Scale CS-BF01 and Cult Smart Scale Pro 8-Electrode smart scales.</desc>
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0B0E14"/>
+      <stop offset="55%" stop-color="#111622"/>
+      <stop offset="100%" stop-color="#141D2F"/>
+    </linearGradient>
+    <radialGradient id="cobaltGlow" cx="78%" cy="28%" r="48%">
+      <stop offset="0%" stop-color="#2185F7" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#2185F7" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="lavenderGlow" cx="22%" cy="85%" r="45%">
+      <stop offset="0%" stop-color="#9B8AFA" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#9B8AFA" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cobaltBtn" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3B96FF"/>
+      <stop offset="100%" stop-color="#1A6FD9"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="1200" height="420" rx="28" fill="url(#bgGrad)"/>
+  <rect width="1200" height="420" rx="28" fill="url(#cobaltGlow)"/>
+  <rect width="1200" height="420" rx="28" fill="url(#lavenderGlow)"/>
+  <rect x="1" y="1" width="1198" height="418" rx="27" fill="none" stroke="#252E3F" stroke-width="2"/>
+
+  <!-- Subtle architectural grid lines -->
+  <g stroke="#1E2636" stroke-width="1" opacity="0.6">
+    <line x1="680" y1="0" x2="680" y2="420"/>
+    <line x1="940" y1="0" x2="940" y2="420"/>
+    <line x1="680" y1="210" x2="1200" y2="210"/>
+  </g>
+
+  <!-- Left column: Brand pill + Title + Copy + Feature Chips -->
+  <g transform="translate(56, 54)">
+    <rect x="0" y="0" width="290" height="34" rx="17" fill="#17243A" stroke="#284A7A" stroke-width="1.2"/>
+    <circle cx="18" cy="17" r="5" fill="#4ADE80"/>
+    <text x="32" y="22" fill="#A5C9FF" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" letter-spacing="0.4">LOCAL-FIRST  |  ZERO ACCOUNT</text>
+
+    <text x="0" y="96" fill="#F8FAFC" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5">OpenCult</text>
+
+    <text x="0" y="138" fill="#B8C4D9" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="500">
+      Open-source Android companion for Cult Smart Scale
+    </text>
+    <text x="0" y="166" fill="#8B9BB4" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400">
+      Raw 0xCF / 0xBE / 0xDF BLE telemetry, 75 body metrics, Health Connect sync,
+    </text>
+    <text x="0" y="189" fill="#8B9BB4" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400">
+      and encrypted AES-256-GCM local backups with zero cloud tracking.
+    </text>
+
+    <!-- Bottom capability pills -->
+    <g transform="translate(0, 234)" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600">
+      <rect x="0" y="0" width="136" height="36" rx="18" fill="#19212E" stroke="#2D374B"/>
+      <text x="68" y="23" text-anchor="middle" fill="#E2E8F0">CS-BF01 (4E)</text>
+
+      <rect x="148" y="0" width="132" height="36" rx="18" fill="#1D2238" stroke="#3D4670"/>
+      <text x="214" y="23" text-anchor="middle" fill="#C7D2FE">Pro Scale (8E)</text>
+
+      <rect x="292" y="0" width="154" height="36" rx="18" fill="#132A23" stroke="#245342"/>
+      <text x="369" y="23" text-anchor="middle" fill="#86EFAC">Health Connect</text>
+
+      <rect x="458" y="0" width="130" height="36" rx="18" fill="#17243A" stroke="#2B4C7E"/>
+      <text x="523" y="23" text-anchor="middle" fill="#93C5FD">GPL-3.0</text>
+    </g>
+  </g>
+
+  <!-- Right column: Stylised Hardware Scale + Bento Metric Cards -->
+  <g transform="translate(724, 48)">
+    <!-- Isometric Scale Deck Illustration -->
+    <rect x="0" y="0" width="420" height="324" rx="24" fill="#141923" stroke="#273144" stroke-width="1.5"/>
+
+    <!-- Top status row -->
+    <rect x="20" y="18" width="152" height="26" rx="13" fill="#162922" stroke="#245743"/>
+    <circle cx="34" cy="31" r="4" fill="#34D399"/>
+    <text x="46" y="35" fill="#A7F3D0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600">BLE GATT 0xFFF0</text>
+
+    <rect x="272" y="18" width="128" height="26" rx="13" fill="#1B2335" stroke="#2D3D5E"/>
+    <text x="336" y="35" text-anchor="middle" fill="#93C5FD" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600">AES-256-GCM</text>
+
+    <!-- Stylized 4/8 Electrode Glass Scale Deck -->
+    <g transform="translate(26, 62)">
+      <rect x="0" y="0" width="212" height="212" rx="26" fill="#0B0E14" stroke="#2E3A4F" stroke-width="2"/>
+      <!-- 4 corner ITO electrode pads -->
+      <rect x="14" y="14" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
+      <rect x="122" y="14" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
+      <rect x="14" y="122" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
+      <rect x="122" y="122" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
+
+      <!-- Center LED display cutout -->
+      <rect x="52" y="82" width="108" height="48" rx="12" fill="#06080C" stroke="#2185F7" stroke-width="1.5"/>
+      <text x="106" y="112" text-anchor="middle" fill="#F8FAFC" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="22" font-weight="700">74.6</text>
+    </g>
+
+    <!-- Bento readout cards on right side of deck -->
+    <g transform="translate(254, 62)">
+      <!-- Lavender card -->
+      <rect x="0" y="0" width="146" height="64" rx="16" fill="#1D1A2E" stroke="#3B3463"/>
+      <text x="14" y="22" fill="#A5B4FC" font-family="'Inter', sans-serif" font-size="11" font-weight="600">BODY FAT</text>
+      <text x="14" y="48" fill="#EDE8FA" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700">17.8%</text>
+
+      <!-- Sage card -->
+      <rect x="0" y="74" width="146" height="64" rx="16" fill="#16241D" stroke="#294D3B"/>
+      <text x="14" y="96" fill="#86EFAC" font-family="'Inter', sans-serif" font-size="11" font-weight="600">SKELETAL MUSCLE</text>
+      <text x="14" y="122" fill="#E4F0E5" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700">34.2 kg</text>
+
+      <!-- Peach card -->
+      <rect x="0" y="148" width="146" height="64" rx="16" fill="#2A1C19" stroke="#57352D"/>
+      <text x="14" y="170" fill="#FDBA74" font-family="'Inter', sans-serif" font-size="11" font-weight="600">50 kHz IMPEDANCE</text>
+      <text x="14" y="196" fill="#FCEBE3" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700">512 ohm</text>
+    </g>
+
+    <!-- Bottom mini Obsidian Dock representation -->
+    <rect x="116" y="286" width="188" height="24" rx="12" fill="#090B10" stroke="#273144"/>
+    <circle cx="146" cy="298" r="6" fill="url(#cobaltBtn)"/>
+    <circle cx="178" cy="298" r="4" fill="#475569"/>
+    <circle cx="210" cy="298" r="4" fill="#475569"/>
+    <circle cx="242" cy="298" r="4" fill="#475569"/>
+    <circle cx="274" cy="298" r="4" fill="#475569"/>
+  </g>
+</svg>

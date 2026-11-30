@@ -1,0 +1,49 @@
+name: Bug Report
+description: Report a crash, incorrect body metric, Bluetooth disconnect, or backup/restore bug
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please complete the sections below cleanly. Strip any personal MAC addresses, weight numbers, or backup passphrases before submitting.
+  - type: dropdown
+    id: scale_model
+    attributes:
+      label: Smart Scale Model
+      options:
+        - Cult Smart Scale (CS-BF01, 4-Electrode)
+        - Cult Smart Scale Pro (8-Electrode with handle)
+        - Compatible OEM / Other BLE Scale
+        - Not scale-specific (App UI / Backup / Health Connect)
+    validations:
+      required: true
+  - type: input
+    id: app_version
+    attributes:
+      label: OpenCult App Version & Android Version
+      placeholder: "e.g., OpenCult 0.6.0 on Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: reproduction
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open OpenCult...
+        2. Step onto scale barefoot / tap Export Backup...
+        3. Observe behavior...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_vs_actual
+    attributes:
+      label: Expected vs Observed Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: hex_capture
+    attributes:
+      label: Redacted Inspector Hex Frames (Optional)
+      description: Paste any 0xCF, 0xBE, or 0xDF hex payloads from Developer Inspector (7 taps on Settings -> About) with MAC addresses removed.
+      render: text

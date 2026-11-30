@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use OpenCult's BLE scale decoders, BIA calculation engine, or codebase in research, please cite it using the metadata below."
+title: "OpenCult: Open-Source Local-First Companion for Cult Smart Scales"
+type: software
+version: "0.6.0"
+date-released: "2026-11-30"
+license: "GPL-3.0-or-later"
+repository-code: "https://github.com/imsovikde/OpenCult"
+url: "https://imsovikde.github.io/OpenCult/"
+authors:
+  - family-names: "Dey"
+    given-names: "Souvik"
+keywords:
+  - "cult-smart-scale"
+  - "cs-bf01"
+  - "bluetooth-low-energy"
+  - "bioelectrical-impedance-analysis"
+  - "android-health-connect"
+  - "local-first"
+  - "jetpack-compose"

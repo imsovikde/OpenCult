@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: OpenCult Wiki & Hardware Guides
+    url: https://github.com/imsovikde/OpenCult/tree/main/docs/wiki
+    about: Read documented BLE packet layouts, BIA math notes, and backup instructions before opening an issue.
+  - name: GitHub Security Advisories
+    url: https://github.com/imsovikde/OpenCult/security/advisories/new
+    about: Report security or privacy vulnerabilities privately instead of opening a public issue.

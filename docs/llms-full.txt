@@ -1,0 +1,52 @@
+# OpenCult Complete Reference (llms-full.txt)
+
+## Identity & Purpose
+- **Name:** OpenCult (`org.opencult.scale`)
+- **Version:** `0.6.0` (`versionCode = 7`, `minSdk = 31` Android 12, `targetSdk = 36` Android 16)
+- **License:** `GPL-3.0-or-later`
+- **Repository:** https://github.com/imsovikde/OpenCult
+- **Homepage / Docs:** https://imsovikde.github.io/OpenCult/
+- **Trademark Notice:** Independent open-source interoperability project; not affiliated with, endorsed by, or sponsored by Curefit Healthcare Pvt. Ltd., Cult.fit, or Cultsport.
+
+## Hardware & Bluetooth Low Energy Protocol
+1. **Cult Smart Scale (`CS-BF01`, 4-electrode):**
+   - GATT service `0xFFF0`, write `0xFFF1`, notify `0xFFF4` (CCCD `0x2902`), battery `0x180F`/`0x2A19`.
+   - Serialized initialization handshake on connect: `FD 37`, `F1`, `FE 01` (when applicable), `F2 00` dispatched sequentially via `writeCharacteristic` callbacks.
+   - `0xCF` live frame decoding extracts little-endian `uint16 / 100.0` weight (`kg`), BH11 24-bit encrypted `50 kHz` impedance (`decodeBh11Impedance24Bit` on `bytes[5..7]`), Phase 2 optical/ECG heart rate gating (`(bytes[2] & 0xC0) == 0x80` keeps `heartRateBpm = null` until stabilized `0xC0` confirmation), and XOR checksum (`bytes[10]`).
+   - Buffered history frames (`>= 18` bytes) and pre-motion cached replay frames are isolated from live weigh-in sessions.
+   - Open-electrode / partial brushed contact (`PARTIAL_CONTACT`) never locks unverified single-sample impedance if heart rate did not lock.
+2. **Cult Smart Scale Pro (`8E`, 8-electrode):**
+   - Adds `0xBE` dual-frequency 13-byte packet pairs (`SetA` / `SetB`) carrying 10 impedance channels across `20 kHz` / `50 kHz` / `100 kHz`, plus `0xDF` proprietary summary packets.
+   - Supports 5-segment anatomical analysis (Left Arm, Right Arm, Trunk, Left Leg, Right Leg) and feet-only `50 kHz` graceful degradation when the handle is not held.
+3. **Privacy-Minimized BLE Permissions:**
+   - Uses `BLUETOOTH_SCAN` with `neverForLocation` and `BLUETOOTH_CONNECT` on Android 12+, never asking for coarse or fine GPS location permission.
+
+## Bioelectrical Impedance Analysis (`:core:bia`)
+- Zero-fabrication contract (`INV-54`): when `hasMeasuredBia == false` (e.g., wearing socks or off-electrode contact), OpenCult saves weight (and hardware pulse rate if confirmed) while setting all BIA body composition metrics to `null` instead of falling back to height/weight-only synthetic estimates.
+- `ScaleCapabilityMode.STANDARD` displays 25 whole-body consumer metrics and hides handle-only segmental tabs.
+- `ScaleCapabilityMode.PRO` computes the full 75-metric catalog (`M-01..M-75`), extracellular vs intracellular water balance (`ECW`/`ICW`), segmental fat and skeletal muscle distribution, composite body score, and readiness integration.
+
+## Local-First Storage, Household Isolation & Backups
+- **Room SQLite (`OpenCultDatabase`):** Local single source of truth storing `household_profiles` (up to 10 active profiles per device), `scale_devices`, `measurements`, `raw_ble_packets` (append-only raw hex frames), `health_connect_sync_ledger`, `samsung_health_sync_ledger`, and dormant `sync_outbox`.
+- **No Account Required (`INV-60`):** `BuildConfig.CLOUD_SYNC_ENABLED = false` and `SupabaseConfig.Dormant`; `OpenCultRepository` writes `0` rows to `sync_outbox` while dormant.
+- **Primary Member Isolation (`INV-05`, `INV-07`):** Only one explicit Primary Member (`isPrimaryHcUser = true`) writes to or reads from Google Health Connect and Samsung Health; switching primary atomically purges synced external ledger entries for all other household profiles.
+- **Portable Encrypted Backups (`INV-61`):**
+  - Default format (`.opencult`): `PBKDF2WithHmacSHA256` (`310,000` iterations, random 16-byte salt) + `AES-256-GCM` (random 12-byte IV, `OPENCULT_BACKUP_V2` AAD, 128-bit tag) + inner SHA-256 checksum over JSON containing all 6 Room tables and portable `SecureVault` preferences. Cross-device portable (never bound to device Keystore).
+  - Plain verified JSON (`OPENCULT_PLAIN_BACKUP`) with SHA-256 tamper protection, plus backward-compatible v1 JSON import.
+  - Spreadsheet-safe CSV (`exportMeasurementsCsv`) with RFC-4180 quoting and formula-injection neutralization (`=`, `+`, `-`, `@`, `\t`, `\r` prefixed with `'`).
+  - Restore supports **Smart Merge** (replaces an untouched fresh-install `"Primary Member"` placeholder cleanly, remaps MAC conflicts, enforces 10-profile limit) directly from Onboarding Step 1 or Settings, plus **Replace All** in Settings.
+
+## Self-Hosted BYOD Templates (Optional)
+- `ByodBackendKind` (`NONE`, `SUPABASE`, `CLOUDFLARE_D1`) and `CloudSyncProvider` prepare future optional personal sync without maintainer storage consumption.
+- **Supabase Template (`supabase/`):** PostgreSQL schema + Row-Level Security policies (`supabase/migrations/`) and disposable email hook (`supabase/functions/before-user-created/`).
+- **Cloudflare Workers + D1 Template (`cloudflare/`):** SQLite D1 schema (`cloudflare/d1/schema.sql`) and Worker (`cloudflare/worker/src/index.ts`) exposing `/health`, `/v1/sync/pull`, and `/v1/sync/push` protected by constant-time `OPENCULT_BYOD_TOKEN`.
+
+## Frequently Asked Questions (AEO)
+- **Q: Does OpenCult require a Cult.fit account, login, or internet connection?**
+  A: No. OpenCult runs 100% offline with zero account registration, zero telemetry, and zero maintainer servers (`BuildConfig.CLOUD_SYNC_ENABLED = false`).
+- **Q: Which Cult Smart Scales work with OpenCult?**
+  A: Cult Smart Scale (`CS-BF01`, 4-electrode) and Cult Smart Scale Pro (`8E`, 8-electrode dual-frequency with retractable handle).
+- **Q: Can multiple family members share one scale on OpenCult without mixing Health Connect data?**
+  A: Yes. OpenCult supports up to 10 household profiles with weight-window auto-matching (`+/-2.5 kg` configurable) and manual review on ambiguous weights, while only the single chosen Primary Member syncs with Health Connect or Samsung Health.
+- **Q: How do I move my weigh-ins to a new phone?**
+  A: Export a passphrase-encrypted `.opencult` file from Settings -> Backup & Data Portability via Android's native file picker, transfer it anywhere, and tap Restore from Backup on Onboarding Step 1 or in Settings on your new phone.
