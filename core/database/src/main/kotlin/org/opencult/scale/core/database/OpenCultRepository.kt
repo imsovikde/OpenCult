@@ -43,10 +43,25 @@ data class RawPacketDraft(
 @Singleton
 class OpenCultRepository @Inject constructor(
     private val db: OpenCultDatabase,
+    @CloudOutboxEnabled private val cloudOutboxEnabled: Boolean,
 ) {
+    constructor(db: OpenCultDatabase) : this(db, cloudOutboxEnabled = false)
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
+    }
+
+    private suspend fun enqueueOutboxIfEnabled(item: SyncOutboxEntity) {
+        if (cloudOutboxEnabled) {
+            db.syncOutboxDao().enqueue(item)
+        }
+    }
+
+    private suspend fun enqueueOutboxAllIfEnabled(items: List<SyncOutboxEntity>) {
+        if (cloudOutboxEnabled && items.isNotEmpty()) {
+            db.syncOutboxDao().enqueueAll(items)
+        }
     }
 
     fun observeActiveProfiles(): Flow<List<HouseholdProfileEntity>> =
@@ -118,7 +133,7 @@ class OpenCultRepository @Inject constructor(
                         keepProfileId = profile.id,
                         nowMs = profile.updatedAtMs,
                     )
-                    db.syncOutboxDao().enqueueAll(
+                    enqueueOutboxAllIfEnabled(
                         clearedSiblings.map { sibling ->
                             PrimaryOwnershipPolicy.profileOutboxItem(
                                 sibling.copy(isPrimaryHcUser = false, updatedAtMs = profile.updatedAtMs),
@@ -129,7 +144,7 @@ class OpenCultRepository @Inject constructor(
                 }
             }
             db.householdProfileDao().upsert(profile)
-            db.syncOutboxDao().enqueue(PrimaryOwnershipPolicy.profileOutboxItem(profile))
+            enqueueOutboxIfEnabled(PrimaryOwnershipPolicy.profileOutboxItem(profile))
         }
     }
 
@@ -152,9 +167,7 @@ class OpenCultRepository @Inject constructor(
                         nowMs = now,
                     )
                 }
-            if (changedOutbox.isNotEmpty()) {
-                db.syncOutboxDao().enqueueAll(changedOutbox)
-            }
+            enqueueOutboxAllIfEnabled(changedOutbox)
         }
     }
 
@@ -164,7 +177,7 @@ class OpenCultRepository @Inject constructor(
             val previousPrimaries = db.householdProfileDao().getPrimaryProfiles(accountId)
             db.householdProfileDao().clearAllPrimaryFlags(accountId, now)
             if (previousPrimaries.isNotEmpty()) {
-                db.syncOutboxDao().enqueueAll(
+                enqueueOutboxAllIfEnabled(
                     previousPrimaries.map { member ->
                         PrimaryOwnershipPolicy.profileOutboxItem(
                             member.copy(isPrimaryHcUser = false, updatedAtMs = now),
@@ -180,7 +193,7 @@ class OpenCultRepository @Inject constructor(
         PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(
             db = db,
             accountId = accountId,
-            enqueueOutbox = true,
+            enqueueOutbox = cloudOutboxEnabled,
         )
 
     suspend fun ensureDefaultProfileIfEmpty(accountId: String): HouseholdProfileEntity {
@@ -212,7 +225,7 @@ class OpenCultRepository @Inject constructor(
     suspend fun upsertScaleDevice(device: ScaleDeviceEntity) {
         db.withTransaction {
             db.scaleDeviceDao().upsert(device)
-            db.syncOutboxDao().enqueue(
+            enqueueOutboxIfEnabled(
                 SyncOutboxEntity(
                     id = UUID.randomUUID().toString(),
                     entityType = "device",
@@ -248,7 +261,7 @@ class OpenCultRepository @Inject constructor(
                         updatedAtMs = now,
                     )
                     db.scaleDeviceDao().upsert(fixed)
-                    db.syncOutboxDao().enqueue(
+                    enqueueOutboxIfEnabled(
                         SyncOutboxEntity(
                             id = UUID.randomUUID().toString(),
                             entityType = "device",
@@ -364,7 +377,7 @@ class OpenCultRepository @Inject constructor(
             if (packetEntities.isNotEmpty()) {
                 db.rawBlePacketDao().insertAll(packetEntities)
             }
-            db.syncOutboxDao().enqueueAll(outboxItems)
+            enqueueOutboxAllIfEnabled(outboxItems)
         }
         return measurement
     }
@@ -450,7 +463,7 @@ class OpenCultRepository @Inject constructor(
         )
         db.withTransaction {
             db.measurementDao().upsert(entity)
-            db.syncOutboxDao().enqueue(
+            enqueueOutboxIfEnabled(
                 SyncOutboxEntity(
                     id = UUID.randomUUID().toString(),
                     entityType = "measurement",
@@ -499,7 +512,7 @@ class OpenCultRepository @Inject constructor(
                 mutationId = mut,
                 updatedAtMs = now,
             )
-            db.syncOutboxDao().enqueue(
+            enqueueOutboxIfEnabled(
                 SyncOutboxEntity(
                     id = UUID.randomUUID().toString(),
                     entityType = "measurement",
@@ -568,7 +581,7 @@ class OpenCultRepository @Inject constructor(
         val mut = UUID.randomUUID().toString()
         db.withTransaction {
             db.measurementDao().softDelete(measurementId, mut, now)
-            db.syncOutboxDao().enqueue(
+            enqueueOutboxIfEnabled(
                 SyncOutboxEntity(
                     id = UUID.randomUUID().toString(),
                     entityType = "measurement",
@@ -588,7 +601,7 @@ class OpenCultRepository @Inject constructor(
         val mut = UUID.randomUUID().toString()
         db.withTransaction {
             db.householdProfileDao().softDelete(profileId, now)
-            db.syncOutboxDao().enqueue(
+            enqueueOutboxIfEnabled(
                 SyncOutboxEntity(
                     id = UUID.randomUUID().toString(),
                     entityType = "profile",
@@ -608,7 +621,7 @@ class OpenCultRepository @Inject constructor(
         val mut = UUID.randomUUID().toString()
         db.withTransaction {
             db.scaleDeviceDao().softDelete(deviceId, now)
-            db.syncOutboxDao().enqueue(
+            enqueueOutboxIfEnabled(
                 SyncOutboxEntity(
                     id = UUID.randomUUID().toString(),
                     entityType = "device",

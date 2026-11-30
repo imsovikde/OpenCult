@@ -48,6 +48,15 @@ interface HouseholdProfileDao {
 
     @Query("UPDATE household_profiles SET deleted_at_ms = :deletedAtMs, updated_at_ms = :deletedAtMs WHERE id = :id")
     suspend fun softDelete(id: String, deletedAtMs: Long)
+
+    @Query("SELECT * FROM household_profiles ORDER BY sort_order ASC, created_at_ms ASC")
+    suspend fun getAllIncludingDeleted(): List<HouseholdProfileEntity>
+
+    @Query("DELETE FROM household_profiles WHERE id = :id")
+    suspend fun hardDeleteById(id: String)
+
+    @Query("DELETE FROM household_profiles")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -69,6 +78,12 @@ interface ScaleDeviceDao {
 
     @Query("UPDATE scale_devices SET deleted_at_ms = :deletedAtMs, updated_at_ms = :deletedAtMs WHERE id = :id")
     suspend fun softDelete(id: String, deletedAtMs: Long)
+
+    @Query("SELECT * FROM scale_devices ORDER BY created_at_ms ASC")
+    suspend fun getAllIncludingDeleted(): List<ScaleDeviceEntity>
+
+    @Query("DELETE FROM scale_devices")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -147,6 +162,12 @@ interface MeasurementDao {
 
     @Query("UPDATE scale_devices SET account_id = :newAccountId WHERE account_id = 'local-guest'")
     suspend fun claimGuestDevices(newAccountId: String)
+
+    @Query("SELECT * FROM measurements ORDER BY measured_at_ms DESC")
+    suspend fun getAllIncludingDeleted(): List<MeasurementEntity>
+
+    @Query("DELETE FROM measurements")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -170,6 +191,12 @@ interface RawBlePacketDao {
             "AND UPPER(p.packet_type_hex) IN ('0XBE', '0XA3')",
     )
     suspend fun countPro8ePacketsForDevice(deviceId: String): Int
+
+    @Query("SELECT * FROM raw_ble_packets ORDER BY captured_at_ms ASC, seq_no ASC")
+    suspend fun getAll(): List<RawBlePacketEntity>
+
+    @Query("DELETE FROM raw_ble_packets")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -194,6 +221,9 @@ interface HealthConnectLedgerDao {
 
     @Query("DELETE FROM health_connect_sync_ledger WHERE measurement_id = :measurementId")
     suspend fun deleteForMeasurement(measurementId: String)
+
+    @Query("DELETE FROM health_connect_sync_ledger")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -233,6 +263,9 @@ interface SamsungHealthLedgerDao {
 
     @Query("DELETE FROM samsung_health_sync_ledger WHERE measurement_id = :measurementId")
     suspend fun deleteForMeasurement(measurementId: String)
+
+    @Query("DELETE FROM samsung_health_sync_ledger")
+    suspend fun deleteAll()
 }
 
 @Dao
@@ -257,4 +290,7 @@ interface SyncOutboxDao {
             "next_attempt_at_ms = :nextAttemptMs WHERE id = :id",
     )
     suspend fun markFailed(id: String, error: String, nextAttemptMs: Long)
+
+    @Query("DELETE FROM sync_outbox")
+    suspend fun deleteAll()
 }

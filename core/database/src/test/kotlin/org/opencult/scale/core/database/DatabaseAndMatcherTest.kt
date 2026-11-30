@@ -128,7 +128,25 @@ class DatabaseAndMatcherTest {
         val loaded = repo.getMeasurement(saved.id)!!
         assertThat(repo.decodeMetricsJson(loaded.metricsJson)).hasSize(75)
         assertThat(repo.getPacketsForMeasurement(saved.id)).hasSize(1)
-        assertThat(db.syncOutboxDao().getReadyBatch()).hasSize(3) // profile + measurement + raw_packet
+        // Dormant build (cloudOutboxEnabled = false) writes zero sync_outbox rows by default.
+        assertThat(db.syncOutboxDao().getReadyBatch()).isEmpty()
+
+        val byodRepo = OpenCultRepository(db, cloudOutboxEnabled = true)
+        val byodProfile = profile.copy(id = "p-byod", displayName = "BYOD Member", isPrimaryHcUser = false, sortOrder = 1)
+        byodRepo.createOrUpdateProfile(byodProfile)
+        byodRepo.commitMeasurementAtomic(
+            accountId = "acc-1",
+            targetProfileId = byodProfile.id,
+            assignmentState = "confirmed",
+            scaleDeviceId = null,
+            report = report,
+            measuredAtMs = now + 5_000L,
+            imp50KhzOhm = 540.0,
+            impHighOhm = 520.35,
+            rawPackets = drafts,
+        )
+        // When explicit BYOD outbox is enabled, profile + measurement commit enqueues 3 outbox rows.
+        assertThat(db.syncOutboxDao().getReadyBatch()).hasSize(3)
 
         // Reassigning to a second household profile recalculates body metrics for that profile
         val femaleProfile = HouseholdProfileEntity(
@@ -219,6 +237,11 @@ class DatabaseAndMatcherTest {
 
         assertThat(db.scaleDeviceDao().getDevices()).isEmpty()
         assertThat(db.scaleDeviceDao().getById("dev-1")?.deletedAtMs).isNotNull()
+        assertThat(db.syncOutboxDao().getReadyBatch()).isEmpty()
+
+        val byodRepo = OpenCultRepository(db, cloudOutboxEnabled = true)
+        byodRepo.upsertScaleDevice(dev.copy(id = "dev-2", bleMacOrId = "AA:BB:CC:DD:EE:02", deletedAtMs = null))
+        byodRepo.softDeleteScaleDevice("dev-2")
         assertThat(db.syncOutboxDao().getReadyBatch().any { it.entityType == "device" && it.operation == "DELETE" }).isTrue()
     }
 
@@ -228,7 +251,7 @@ class DatabaseAndMatcherTest {
         val badBf01 = org.opencult.scale.core.database.entity.ScaleDeviceEntity(
             id = "dev-cf",
             accountId = "acc-1",
-            bleMacOrId = "CF:EA:06:10:52:42",
+            bleMacOrId = "00:11:22:33:44:01",
             advertisedName = "Cult Smart Scale",
             modelTier = "cult_pro_8e",
             electrodeCount = 8,
