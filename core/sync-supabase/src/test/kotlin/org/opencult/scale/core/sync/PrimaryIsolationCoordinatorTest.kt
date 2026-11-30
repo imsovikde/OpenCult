@@ -268,6 +268,23 @@ class PrimaryIsolationCoordinatorTest {
         assertThat(repo.getMeasurement(result.measurementId)?.profileId).isEqualTo(secondary.id)
         assertThat(db.samsungHealthLedgerDao().getForMeasurement(result.measurementId)).isEmpty()
         assertThat(db.healthConnectLedgerDao().getForMeasurement(result.measurementId)).isEmpty()
+        // Dormant local-first default leaves sync_outbox empty until a BYOD endpoint is attached.
+        assertThat(db.syncOutboxDao().getReadyBatch()).isEmpty()
+
+        val byodRepo = OpenCultRepository(db, cloudOutboxEnabled = true)
+        val byodCoordinator = WeighInCommitCoordinator(byodRepo, db, hcGateway, shGateway, syncEngine, activeSession)
+        byodCoordinator.commitWeighIn(
+            input = WeighInCommitInput(
+                deviceName = "Cult Smart Scale Pro",
+                deviceMac = "AA:BB:CC:DD:EE:02",
+                detectedTier = ScaleTier.CULT_PRO_8E,
+                batteryPct = 88,
+                report = sampleProReport(68.2),
+                rawPackets = emptyList(),
+                sessionFingerprint = "fp-sec-byod-1",
+            ),
+            overrideProfileId = secondary.id,
+        )
         assertThat(db.syncOutboxDao().getReadyBatch()).isNotEmpty()
     }
 
@@ -411,9 +428,9 @@ class PrimaryIsolationCoordinatorTest {
         activeSession.selectActiveProfile(primary.id)
         repo.upsertScaleDevice(
             org.opencult.scale.core.database.entity.ScaleDeviceEntity(
-                id = "CF:EA:06:10:52:42",
+                id = "00:11:22:33:44:01",
                 accountId = SupabaseSyncEngine.GUEST_ACCOUNT_ID,
-                bleMacOrId = "CF:EA:06:10:52:42",
+                bleMacOrId = "00:11:22:33:44:01",
                 advertisedName = "Cult Smart Scale",
                 modelTier = "cult_bf01_4e",
                 electrodeCount = 4,
@@ -426,14 +443,14 @@ class PrimaryIsolationCoordinatorTest {
         val feetOnlyReport = BodyMetricsEngine.calculate(
             anthropometry = UserAnthropometry(BiologicalSex.MALE, 32, 177.0),
             requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
-            weightKg = 78.15,
+            weightKg = 74.6,
             heartRateBpm = 68,
             singleFreq50KhzOhm = 538.0,
         )
         val sessionId = "session-uuid-cf-001"
         val input = WeighInCommitInput(
             deviceName = "Cult Smart Scale",
-            deviceMac = "CF:EA:06:10:52:42",
+            deviceMac = "00:11:22:33:44:01",
             detectedTier = ScaleTier.CULT_PRO_FEET_ONLY,
             batteryPct = 92,
             report = feetOnlyReport,
@@ -453,8 +470,99 @@ class PrimaryIsolationCoordinatorTest {
         assertThat(thirdAfterClear.measurementId).isEqualTo(first.measurementId)
         assertThat(repo.getAllMeasurementsForProfile(primary.id)).hasSize(1)
 
-        val device = db.scaleDeviceDao().getById("CF:EA:06:10:52:42")!!
+        val device = db.scaleDeviceDao().getById("00:11:22:33:44:01")!!
         assertThat(device.modelTier).isEqualTo("cult_bf01_4e")
         assertThat(device.electrodeCount).isEqualTo(4)
+    }
+
+    @Test
+    fun recent_weight_jump_over_1kg_pauses_in_pending_review_until_confirmed_and_allows_small_delta() = runTest {
+        val primary = profile("p-primary", "Alex", primary = true, sortOrder = 0)
+        val secondary = profile("p-secondary", "Sam", primary = false, sortOrder = 1)
+        repo.createOrUpdateProfile(primary)
+        repo.createOrUpdateProfile(secondary)
+        activeSession.selectActiveProfile(primary.id)
+        activeSession.setMemberLockEnabled(true)
+
+        // 1. Seed initial confirmed reading at 74.8 kg
+        val seedResult = coordinator.commitWeighIn(
+            input = WeighInCommitInput(
+                deviceName = "Cult Smart Scale",
+                deviceMac = "AA:BB:CC:DD:EE:10",
+                detectedTier = ScaleTier.CULT_BF01_4E,
+                batteryPct = 95,
+                report = BodyMetricsEngine.calculate(
+                    anthropometry = UserAnthropometry(BiologicalSex.MALE, 30, 178.0),
+                    requestedTier = ScaleTier.CULT_BF01_4E,
+                    weightKg = 74.8,
+                    singleFreq50KhzOhm = 505.0,
+                ),
+                rawPackets = emptyList(),
+                sessionFingerprint = "fp-jump-seed",
+            ),
+            overrideProfileId = primary.id,
+        )
+        assertThat(seedResult.isAmbiguous).isFalse()
+        val hcBaselineWrites = hcFake.insertedRecords.size
+        val shBaselineWrites = shFake.insertedBodyCompPayloads.size
+
+        // 2. Weight change within <= 1.0 kg (75.5 kg -> +0.7 kg) confirms immediately
+        val normalDeltaResult = coordinator.commitWeighIn(
+            input = WeighInCommitInput(
+                deviceName = "Cult Smart Scale",
+                deviceMac = "AA:BB:CC:DD:EE:10",
+                detectedTier = ScaleTier.CULT_BF01_4E,
+                batteryPct = 95,
+                report = BodyMetricsEngine.calculate(
+                    anthropometry = UserAnthropometry(BiologicalSex.MALE, 30, 178.0),
+                    requestedTier = ScaleTier.CULT_BF01_4E,
+                    weightKg = 75.5,
+                    singleFreq50KhzOhm = 502.0,
+                ),
+                rawPackets = emptyList(),
+                sessionFingerprint = "fp-jump-small",
+            ),
+        )
+        assertThat(normalDeltaResult.isAmbiguous).isFalse()
+        assertThat(normalDeltaResult.weightJumpConfirmationRequired).isFalse()
+        assertThat(hcFake.insertedRecords.size).isGreaterThan(hcBaselineWrites)
+        assertThat(shFake.insertedBodyCompPayloads.size).isGreaterThan(shBaselineWrites)
+
+        val hcBeforeJump = hcFake.insertedRecords.size
+        val shBeforeJump = shFake.insertedBodyCompPayloads.size
+
+        // 3. Sudden > 1.0 kg jump (77.1 kg -> +1.6 kg over 75.5 kg) pauses EVEN with Member Lock active
+        val jumpResult = coordinator.commitWeighIn(
+            input = WeighInCommitInput(
+                deviceName = "Cult Smart Scale",
+                deviceMac = "AA:BB:CC:DD:EE:10",
+                detectedTier = ScaleTier.CULT_BF01_4E,
+                batteryPct = 95,
+                report = BodyMetricsEngine.calculate(
+                    anthropometry = UserAnthropometry(BiologicalSex.MALE, 30, 178.0),
+                    requestedTier = ScaleTier.CULT_BF01_4E,
+                    weightKg = 77.1,
+                    singleFreq50KhzOhm = 495.0,
+                ),
+                rawPackets = emptyList(),
+                sessionFingerprint = "fp-jump-big",
+            ),
+        )
+        assertThat(jumpResult.isAmbiguous).isTrue()
+        assertThat(jumpResult.weightJumpConfirmationRequired).isTrue()
+        assertThat(jumpResult.proposedProfileName).isEqualTo("Alex")
+        assertThat(jumpResult.previousConfirmedWeightKg).isWithin(0.01).of(75.5)
+        assertThat(jumpResult.weightDeltaKg).isWithin(0.01).of(1.6)
+        assertThat(jumpResult.hcWrittenRecords).isEqualTo(0)
+        assertThat(jumpResult.shWrittenRecords).isEqualTo(0)
+        assertThat(hcFake.insertedRecords.size).isEqualTo(hcBeforeJump)
+        assertThat(shFake.insertedBodyCompPayloads.size).isEqualTo(shBeforeJump)
+        assertThat(repo.getMeasurement(jumpResult.measurementId)?.assignmentState).isEqualTo("pending_review")
+
+        // 4. Confirming explicitly ("Yes, this is Alex") releases to Health Connect & Samsung Health
+        coordinator.resolveAmbiguousMember(jumpResult.measurementId, primary.id)
+        assertThat(repo.getMeasurement(jumpResult.measurementId)?.assignmentState).isEqualTo("confirmed")
+        assertThat(hcFake.insertedRecords.size).isGreaterThan(hcBeforeJump)
+        assertThat(shFake.insertedBodyCompPayloads.size).isGreaterThan(shBeforeJump)
     }
 }

@@ -1,0 +1,32 @@
+name: Feature Request
+description: Propose a new local-first feature, analytics chart, BYOD adapter, or UX refinement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Feature Area
+      options:
+        - Scale Connection & Protocol (:core:ble)
+        - Body Composition Metrics (:core:bia)
+        - Charts, Trends & UI (:feature:home / :feature:reports / :feature:bodymap)
+        - Backup, Export & Restore (:core:database)
+        - Health Connect / Samsung Health
+        - Bring-Your-Own-Database (BYOD) Self-Hosting
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What workflow or metric gap are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design
+      description: Outline how it should work while keeping OpenCult local-first and zero-account by default.
+    validations:
+      required: true

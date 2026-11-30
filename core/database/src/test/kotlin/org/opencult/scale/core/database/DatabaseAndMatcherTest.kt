@@ -128,7 +128,25 @@ class DatabaseAndMatcherTest {
         val loaded = repo.getMeasurement(saved.id)!!
         assertThat(repo.decodeMetricsJson(loaded.metricsJson)).hasSize(75)
         assertThat(repo.getPacketsForMeasurement(saved.id)).hasSize(1)
-        assertThat(db.syncOutboxDao().getReadyBatch()).hasSize(3) // profile + measurement + raw_packet
+        // Dormant build (cloudOutboxEnabled = false) writes zero sync_outbox rows by default.
+        assertThat(db.syncOutboxDao().getReadyBatch()).isEmpty()
+
+        val byodRepo = OpenCultRepository(db, cloudOutboxEnabled = true)
+        val byodProfile = profile.copy(id = "p-byod", displayName = "BYOD Member", isPrimaryHcUser = false, sortOrder = 1)
+        byodRepo.createOrUpdateProfile(byodProfile)
+        byodRepo.commitMeasurementAtomic(
+            accountId = "acc-1",
+            targetProfileId = byodProfile.id,
+            assignmentState = "confirmed",
+            scaleDeviceId = null,
+            report = report,
+            measuredAtMs = now + 5_000L,
+            imp50KhzOhm = 540.0,
+            impHighOhm = 520.35,
+            rawPackets = drafts,
+        )
+        // When explicit BYOD outbox is enabled, profile + measurement commit enqueues 3 outbox rows.
+        assertThat(db.syncOutboxDao().getReadyBatch()).hasSize(3)
 
         // Reassigning to a second household profile recalculates body metrics for that profile
         val femaleProfile = HouseholdProfileEntity(
@@ -219,6 +237,11 @@ class DatabaseAndMatcherTest {
 
         assertThat(db.scaleDeviceDao().getDevices()).isEmpty()
         assertThat(db.scaleDeviceDao().getById("dev-1")?.deletedAtMs).isNotNull()
+        assertThat(db.syncOutboxDao().getReadyBatch()).isEmpty()
+
+        val byodRepo = OpenCultRepository(db, cloudOutboxEnabled = true)
+        byodRepo.upsertScaleDevice(dev.copy(id = "dev-2", bleMacOrId = "AA:BB:CC:DD:EE:02", deletedAtMs = null))
+        byodRepo.softDeleteScaleDevice("dev-2")
         assertThat(db.syncOutboxDao().getReadyBatch().any { it.entityType == "device" && it.operation == "DELETE" }).isTrue()
     }
 
@@ -228,7 +251,7 @@ class DatabaseAndMatcherTest {
         val badBf01 = org.opencult.scale.core.database.entity.ScaleDeviceEntity(
             id = "dev-cf",
             accountId = "acc-1",
-            bleMacOrId = "CF:EA:06:10:52:42",
+            bleMacOrId = "00:11:22:33:44:01",
             advertisedName = "Cult Smart Scale",
             modelTier = "cult_pro_8e",
             electrodeCount = 8,
@@ -259,5 +282,73 @@ class DatabaseAndMatcherTest {
         assertThat(fixedCf.electrodeCount).isEqualTo(4)
         assertThat(keptPro.modelTier).isEqualTo("cult_pro_8e")
         assertThat(keptPro.electrodeCount).isEqualTo(8)
+    }
+
+    @Test
+    fun recent_weight_jump_over_1kg_triggers_confirmation_and_ignores_unconfirmed_rows() = runTest {
+        val now = 1_760_000_000_000L
+        val profile = HouseholdProfileEntity(
+            id = "p-jump",
+            accountId = "acc-1",
+            displayName = "Alex",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1994-01-01",
+            heightCm = 176.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            autoMatchWindowKg = 2.5,
+            isPrimaryHcUser = true,
+            sortOrder = 0,
+            createdAtMs = now,
+            updatedAtMs = now,
+        )
+        repo.createOrUpdateProfile(profile)
+        val reportBaseline = BodyMetricsEngine.calculate(
+            UserAnthropometry(BiologicalSex.MALE, 32, 176.0),
+            ScaleTier.CULT_BF01_4E,
+            74.0,
+            singleFreq50KhzOhm = 505.0,
+        )
+        repo.commitMeasurementAtomic(
+            accountId = "acc-1",
+            targetProfileId = profile.id,
+            assignmentState = "confirmed",
+            scaleDeviceId = null,
+            report = reportBaseline,
+            measuredAtMs = now - 3_600_000L, // 1 hour earlier
+            imp50KhzOhm = 505.0,
+            impHighOhm = null,
+            rawPackets = emptyList(),
+        )
+        // Unconfirmed guest row must NEVER overwrite confirmed baseline
+        repo.commitMeasurementAtomic(
+            accountId = "acc-1",
+            targetProfileId = profile.id,
+            assignmentState = "pending_review",
+            scaleDeviceId = null,
+            report = BodyMetricsEngine.calculate(UserAnthropometry(BiologicalSex.MALE, 32, 176.0), ScaleTier.CULT_BF01_4E, 18.7),
+            measuredAtMs = now - 600_000L,
+            imp50KhzOhm = null,
+            impHighOhm = null,
+            rawPackets = emptyList(),
+        )
+
+        val recentKg = repo.findRecentConfirmedWeightKg(profile.id, referenceNowMs = now)!!
+        assertThat(recentKg).isWithin(0.01).of(74.0)
+
+        // Within <= 1.0 kg does NOT trigger confirmation
+        assertThat(HouseholdMatcher.detectRecentWeightJump(74.95, profile, recentKg)).isNull()
+        assertThat(HouseholdMatcher.detectRecentWeightJump(75.00, profile, recentKg)).isNull()
+
+        // > 1.0 kg triggers confirmation
+        val jump = HouseholdMatcher.detectRecentWeightJump(75.35, profile, recentKg)!!
+        assertThat(jump.profile.id).isEqualTo(profile.id)
+        assertThat(jump.recentConfirmedWeightKg).isWithin(0.01).of(74.0)
+        assertThat(jump.deltaKg).isWithin(0.01).of(1.35)
+
+        // Stale confirmed baseline older than lookback window (8 days) does not falsely block
+        val expiredKg = repo.findRecentConfirmedWeightKg(profile.id, referenceNowMs = now + 8L * 86_400_000L)
+        assertThat(expiredKg).isNull()
     }
 }

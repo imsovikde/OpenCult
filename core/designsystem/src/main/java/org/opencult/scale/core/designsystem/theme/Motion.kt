@@ -37,6 +37,10 @@ object OpenCultMotion {
     const val StageRiseMs = 220
     const val ListAppendMs = 200
     const val AmbientRadarCycleMs = 2600
+    const val ScaleScanSweepMs = 2200
+    const val ScaleCircuitFlowMs = 1500
+    const val ScaleHeartBeatDefaultMs = 860
+    const val ScaleTiltedYawDeg = 5.5f
     const val MaxStaggerCapMs = 160
     const val CardPressScale = 0.97f
     const val FabPressScale = 0.95f
@@ -53,6 +57,18 @@ object OpenCultMotion {
 
     fun <T> telemetryGlide(reducedMotion: Boolean): FiniteAnimationSpec<T> =
         if (reducedMotion) snap() else spring(dampingRatio = 0.90f, stiffness = 280f)
+
+    fun <T> cadPoseGlide(reducedMotion: Boolean): FiniteAnimationSpec<T> =
+        if (reducedMotion) snap() else spring(dampingRatio = 0.76f, stiffness = 240f)
+
+    fun heartBeatCycleMs(bpm: Int?): Int =
+        ((60_000f / (bpm ?: 68)).toInt()).coerceIn(380, 1200)
+
+    fun heartBeatHalfCycleSpec(bpm: Int?): androidx.compose.animation.core.DurationBasedAnimationSpec<Float> =
+        tween(
+            durationMillis = (heartBeatCycleMs(bpm) / 2).coerceAtLeast(180),
+            easing = androidx.compose.animation.core.LinearEasing,
+        )
 
     fun <T> sheetEnter(reducedMotion: Boolean): FiniteAnimationSpec<T> =
         if (reducedMotion) snap() else tween(durationMillis = SheetEnterMs, easing = SheetEnterEasing)

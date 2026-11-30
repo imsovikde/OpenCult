@@ -1,0 +1,49 @@
+name: Scale Hardware Support Request
+description: Submit BLE service/characteristic captures to add support for a new Cult or OEM smart scale revision
+title: "[Hardware]: "
+labels: ["hardware", "enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        OpenCult follows a strict hardware-truth policy (`INV-01`, `INV-02`): we only add decoders backed by real Bluetooth captures.
+        Please strip any real Bluetooth MAC addresses from logs before attaching them.
+  - type: input
+    id: model_name
+    attributes:
+      label: Commercial Model Name & SKU
+      placeholder: "e.g., Cult Smart Scale Neo / OEM Model XYZ"
+    validations:
+      required: true
+  - type: dropdown
+    id: electrode_count
+    attributes:
+      label: Electrode Configuration
+      options:
+        - 4-Electrode (feet only)
+        - 8-Electrode (feet + retractable handle)
+        - Weight-only / Unsure
+    validations:
+      required: true
+  - type: input
+    id: gatt_services
+    attributes:
+      label: Advertised Name Prefix & Primary GATT UUIDs
+      placeholder: "e.g., Advertised 'CULT_...', Service 0xFFF0 / Notify 0xFFF4 / Write 0xFFF1"
+    validations:
+      required: true
+  - type: textarea
+    id: packet_logs
+    attributes:
+      label: Anonymized Packet Samples or btsnoop Summary
+      description: Paste hex notifications captured during barefoot settling, locked weight, impedance, and heart-rate phases.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy_check
+    attributes:
+      label: Privacy Check
+      options:
+        - label: I removed personal MAC addresses and private account details from all logs above.
+          required: true

@@ -18,10 +18,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.opencult.scale.core.bia.isProScaleAdvertisedName
 import org.opencult.scale.core.audio.OpenCultSoundCue
 import org.opencult.scale.core.audio.OpenCultSoundEngine
 import org.opencult.scale.core.bia.ScaleCapabilityMode
@@ -69,11 +71,16 @@ class MainViewModel @Inject constructor(
     private val commitCoordinator: WeighInCommitCoordinator,
 ) : ViewModel() {
 
-    private val _themeMode = MutableStateFlow(parseThemeMode(vault.getThemeModePreference()))
-    val themeMode: StateFlow<OpenCultThemeMode> = _themeMode.asStateFlow()
-
     private val _isOnboarded = MutableStateFlow(vault.isOnboardingCompleted())
     val isOnboarded: StateFlow<Boolean> = _isOnboarded.asStateFlow()
+
+    val themeMode: StateFlow<OpenCultThemeMode> = activeMemberSession.themeModeName
+        .combine(_isOnboarded) { name, _ -> parseThemeMode(name) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = parseThemeMode(vault.getThemeModePreference()),
+        )
 
     private val _bleGranted = MutableStateFlow(checkBleGranted())
     val bleGranted: StateFlow<Boolean> = _bleGranted.asStateFlow()
@@ -115,6 +122,7 @@ class MainViewModel @Inject constructor(
     val autoCommitResult: StateFlow<WeighInCommitResult?> = _autoCommitResult.asStateFlow()
 
     private val appForegroundFlow = MutableStateFlow(false)
+    private val deviceRepairCompleted = MutableStateFlow(false)
     private var autoOpenedCurrentSession = false
     private var lastAutoCommittedKey: String? = null
 
@@ -142,7 +150,15 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
 
         viewModelScope.launch {
-            repository.repairMisclassifiedBf01Devices(syncEngine.currentAccountIdOrGuest())
+            val accountId = syncEngine.currentAccountIdOrGuest()
+            val repaired = repository.repairMisclassifiedBf01Devices(accountId)
+            val devicesAfterRepair = repository.observeDevices().first()
+            if (devicesAfterRepair.isNotEmpty() && devicesAfterRepair.none { it.modelTier == "cult_pro_8e" }) {
+                if (activeMemberSession.preferredScaleModel.value != ScaleTier.CULT_BF01_4E.name || repaired > 0) {
+                    activeMemberSession.setPreferredScaleModel(ScaleTier.CULT_BF01_4E.name)
+                }
+            }
+            deviceRepairCompleted.value = true
             validateOrRepairActiveMember()
         }
 
@@ -154,13 +170,23 @@ class MainViewModel @Inject constructor(
             repository.observeDevices(),
         ) { fg, onboarded, bleOk, btOn, devices ->
             AppPassiveBleGate(fg, onboarded, bleOk, btOn, devices)
-        }.onEach { gate ->
-            if (gate.shouldMonitor) {
+        }.combine(deviceRepairCompleted) { gate, repairDone ->
+            gate to repairDone
+        }.onEach { (gate, repairDone) ->
+            if (gate.shouldMonitor && repairDone) {
                 val targets = gate.devices.map { dev ->
+                    val resolvedTier = if (
+                        dev.modelTier == "cult_bf01_4e" ||
+                        (dev.modelTier == "cult_pro_8e" && !isProScaleAdvertisedName(dev.advertisedName))
+                    ) {
+                        ScaleTier.CULT_BF01_4E
+                    } else {
+                        ScaleTier.CULT_PRO_8E
+                    }
                     SavedScaleTarget(
                         address = dev.bleMacOrId,
                         advertisedName = dev.advertisedName,
-                        tier = if (dev.modelTier == "cult_bf01_4e") ScaleTier.CULT_BF01_4E else ScaleTier.CULT_PRO_8E,
+                        tier = resolvedTier,
                     )
                 }
                 bleController.startPassiveAutoReconnect(targets) {
@@ -191,14 +217,7 @@ class MainViewModel @Inject constructor(
                 }
                 if (_isOnboarded.value && appForegroundFlow.value && isRealScaleSession) {
                     val coolingDown = bleController.isMacInPostCommitCooldown(snap.deviceMac)
-                    val wakeupPhase = snap.phase in setOf(
-                        WeighInPhase.STEP_ON,
-                        WeighInPhase.WEIGHING_SETTLING,
-                        WeighInPhase.MEASURING_BODY_COMPOSITION,
-                        WeighInPhase.HOLD_HANDLES_BIA,
-                        WeighInPhase.MEASURING_HEART_RATE,
-                        WeighInPhase.WEIGHT_ONLY_LOCKED,
-                    )
+                    val wakeupPhase = shouldAutoOpenWeighIn(snap.phase, snap.liveWeightKg)
                     if (wakeupPhase && !coolingDown && !autoOpenedCurrentSession) {
                         autoOpenedCurrentSession = true
                         _autoOpenWeighInRequests.tryEmit(Unit)
@@ -244,7 +263,9 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
 
         refreshRuntimePermissions()
-        syncEngine.client
+        if (syncEngine.isCloudSyncActive) {
+            syncEngine.client
+        }
     }
 
     private suspend fun validateOrRepairActiveMember() = run {
@@ -344,12 +365,11 @@ class MainViewModel @Inject constructor(
     }
 
     fun setThemeMode(mode: OpenCultThemeMode) {
-        _themeMode.value = mode
-        vault.setThemeModePreference(mode.name)
+        activeMemberSession.setThemeModePreference(mode.name)
     }
 
     fun markOnboarded() {
-        activeMemberSession.syncPreferredScaleModelFromVault()
+        activeMemberSession.syncAllFromVault()
         vault.setOnboardingCompleted(true)
         _isOnboarded.value = true
     }
@@ -372,6 +392,22 @@ class MainViewModel @Inject constructor(
 
     private fun parseThemeMode(raw: String): OpenCultThemeMode =
         runCatching { OpenCultThemeMode.valueOf(raw) }.getOrDefault(OpenCultThemeMode.DAYLIGHT)
+
+    companion object {
+        internal fun shouldAutoOpenWeighIn(
+            phase: WeighInPhase,
+            liveWeightKg: Double?,
+        ): Boolean {
+            if ((liveWeightKg ?: 0.0) < 2.0) return false
+            return phase in setOf(
+                WeighInPhase.WEIGHING_SETTLING,
+                WeighInPhase.MEASURING_BODY_COMPOSITION,
+                WeighInPhase.HOLD_HANDLES_BIA,
+                WeighInPhase.MEASURING_HEART_RATE,
+                WeighInPhase.WEIGHT_ONLY_LOCKED,
+            )
+        }
+    }
 
     private data class AppPassiveBleGate(
         val appInForeground: Boolean,

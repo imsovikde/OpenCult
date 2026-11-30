@@ -71,17 +71,6 @@
             <intent-filter>
                 <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
             </intent-filter>
-
-            <!-- Supabase OAuth redirect (sanitized inside MainActivity via IntentSanitizer) -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:host="auth"
-                    android:pathPrefix="/callback"
-                    android:scheme="opencult" />
-            </intent-filter>
         </activity>
 
         <!-- Health Connect permissions usage entry point (Android 14+) -->

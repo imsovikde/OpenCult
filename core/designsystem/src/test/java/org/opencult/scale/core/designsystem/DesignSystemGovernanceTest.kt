@@ -40,6 +40,11 @@ import org.opencult.scale.core.designsystem.components.OpenCultDestination
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultTextField
 import org.opencult.scale.core.designsystem.components.RecoveryReadinessGaugeCanvas
+import org.opencult.scale.core.designsystem.components.Scale3dCadVisualizer
+import org.opencult.scale.core.designsystem.components.ScaleCadModel
+import org.opencult.scale.core.designsystem.components.ScaleCadSegment
+import org.opencult.scale.core.designsystem.components.ScaleCadStage
+import org.opencult.scale.core.designsystem.components.ScaleCadUiState
 import org.opencult.scale.core.designsystem.components.SegmentTier
 import org.opencult.scale.core.designsystem.components.SleepStageSegment
 import org.opencult.scale.core.designsystem.components.SleepStagesBreakdownBar
@@ -289,5 +294,76 @@ class DesignSystemGovernanceTest {
         assertThat(selectedFg).isEqualTo(ObsidianColors.canvas)
         assertThat(selectedBg).isNotEqualTo(unselectedBg)
         assertThat(unselectedFg).isEqualTo(ObsidianColors.textPrimary)
+    }
+
+    @Test
+    fun scale_3d_cad_visualizer_renders_all_models_stages_at_0dp_40dp_and_reduced_motion() {
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                Column(modifier = Modifier.width(0.dp)) {
+                    Scale3dCadVisualizer(
+                        state = ScaleCadUiState(
+                            model = ScaleCadModel.STANDARD_4E,
+                            stage = ScaleCadStage.DETECTING_SCAN,
+                        ),
+                    )
+                }
+            }
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = false) {
+                Column(modifier = Modifier.width(40.dp)) {
+                    Scale3dCadVisualizer(
+                        state = ScaleCadUiState(
+                            model = ScaleCadModel.PRO_8E,
+                            stage = ScaleCadStage.ELECTRODE_WARNING,
+                            liveWeightKg = 78.15,
+                            faultSegments = setOf(ScaleCadSegment.LEFT_HANDLE),
+                            activeSegments = setOf(
+                                ScaleCadSegment.LEFT_FOOT_PAD,
+                                ScaleCadSegment.RIGHT_FOOT_PAD,
+                            ),
+                        ),
+                        modifier = Modifier.width(40.dp).height(40.dp),
+                    )
+                    Scale3dCadVisualizer(
+                        state = ScaleCadUiState(
+                            model = ScaleCadModel.STANDARD_4E,
+                            stage = ScaleCadStage.MEASURING_HEART_RATE,
+                            footCircuitClosed = true,
+                            liveWeightKg = 78.15,
+                            heartRateBpm = 72,
+                        ),
+                        modifier = Modifier.width(40.dp).height(40.dp),
+                    )
+                }
+            }
+        }
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.onNodeWithContentDescription("Interactive hardware model scanning for your scale").assertExists()
+        composeRule.onNodeWithContentDescription("Hardware model showing open electrode contact warning").assertExists()
+        composeRule.onNodeWithContentDescription("Hardware model pulsing heart rate wave at 72 beats per minute").assertExists()
+    }
+
+    @Test
+    fun scale_3d_cad_visualizer_supports_partial_contact_warning_in_both_themes() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                Scale3dCadVisualizer(
+                    state = ScaleCadUiState(
+                        model = ScaleCadModel.STANDARD_4E,
+                        stage = ScaleCadStage.ELECTRODE_WARNING,
+                        deviceDetected = true,
+                        footCircuitClosed = false,
+                        isPartialContact = true,
+                        liveWeightKg = 78.15,
+                        faultSegments = setOf(ScaleCadSegment.LEFT_FOOT_PAD, ScaleCadSegment.RIGHT_FOOT_PAD),
+                    ),
+                    modifier = Modifier.width(200.dp).height(200.dp),
+                )
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("Hardware model showing open electrode contact warning").assertExists()
     }
 }

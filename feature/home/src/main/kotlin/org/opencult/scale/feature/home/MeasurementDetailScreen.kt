@@ -403,7 +403,13 @@ fun MeasurementDetailScreen(
                         color = colors.textPrimary,
                     )
                     OpenCultStatusChip(
-                        label = if (hasMeasuredBia) "$activeCount parameters" else "Weight Only ($activeCount measurements)",
+                        label = if (hasMeasuredBia) {
+                            "$activeCount parameters"
+                        } else if (activeCount == 1) {
+                            "Weight Only (1 measurement)"
+                        } else {
+                            "Weight Only ($activeCount measurements)"
+                        },
                         containerColor = if (activeCount == allItems.size) colors.bentoSageSurface else colors.cobaltSubtle,
                         contentColor = if (activeCount == allItems.size) colors.bentoSageMuted else colors.brandCobalt,
                     )

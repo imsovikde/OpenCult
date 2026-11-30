@@ -11,6 +11,7 @@ import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
+import javax.inject.Qualifier
 import javax.inject.Singleton
 import org.opencult.scale.core.database.dao.HealthConnectLedgerDao
 import org.opencult.scale.core.database.dao.HouseholdProfileDao
@@ -26,6 +27,10 @@ import org.opencult.scale.core.database.entity.RawBlePacketEntity
 import org.opencult.scale.core.database.entity.SamsungHealthSyncLedgerEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.database.entity.SyncOutboxEntity
+
+@Qualifier
+@Retention(AnnotationRetention.BINARY)
+annotation class CloudOutboxEnabled
 
 @Database(
     entities = [
@@ -135,5 +140,10 @@ object DatabaseModule {
     @Provides fun provideMeasurementDao(db: OpenCultDatabase): MeasurementDao = db.measurementDao()
     @Provides fun provideRawBlePacketDao(db: OpenCultDatabase): RawBlePacketDao = db.rawBlePacketDao()
     @Provides fun provideHealthConnectLedgerDao(db: OpenCultDatabase): HealthConnectLedgerDao = db.healthConnectLedgerDao()
+    @Provides fun provideSamsungHealthLedgerDao(db: OpenCultDatabase): SamsungHealthLedgerDao = db.samsungHealthLedgerDao()
     @Provides fun provideSyncOutboxDao(db: OpenCultDatabase): SyncOutboxDao = db.syncOutboxDao()
+
+    @Provides
+    @CloudOutboxEnabled
+    fun provideCloudOutboxEnabled(): Boolean = false
 }

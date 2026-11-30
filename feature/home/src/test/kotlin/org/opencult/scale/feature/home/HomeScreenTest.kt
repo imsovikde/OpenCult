@@ -100,7 +100,7 @@ class HomeScreenTest {
         val primaryProfile = HouseholdProfileEntity(
             id = "p-rec",
             accountId = "acc",
-            displayName = "Souvik",
+            displayName = "Alex",
             avatarColor = "#2185F7",
             biologicalSex = "male",
             birthDate = "1995-01-01",
@@ -156,7 +156,7 @@ class HomeScreenTest {
         val profile = HouseholdProfileEntity(
             id = "p-home",
             accountId = "acc",
-            displayName = "Souvik",
+            displayName = "Alex",
             avatarColor = "#2185F7",
             biologicalSex = "male",
             birthDate = "1995-01-01",
@@ -296,7 +296,7 @@ class HomeScreenTest {
         val profile = HouseholdProfileEntity(
             id = "p1",
             accountId = "acc",
-            displayName = "Souvik",
+            displayName = "Alex",
             avatarColor = "#2185F7",
             biologicalSex = "male",
             birthDate = "1995-05-14",

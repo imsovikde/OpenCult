@@ -1,7 +1,6 @@
 package org.opencult.scale.feature.onboarding
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,7 +24,7 @@ class OnboardingScreenTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun onboarding_carousel_traverses_4_steps_validates_zero_default_profile_and_saves_selected_sku() {
+    fun onboarding_carousel_traverses_3_steps_validates_zero_default_profile_and_saves_selected_sku() {
         var savedName: String? = null
         var savedHeight = 0.0
         var savedTier: ScaleTier? = null
@@ -46,21 +45,18 @@ class OnboardingScreenTest {
             }
         }
 
-        // Step 1: Welcome
+        // Step 1: Welcome (zero account step)
         composeRule.onNodeWithText("Own Every Metric.").assertIsDisplayed()
+        composeRule.onNodeWithText("Account & Sync").assertDoesNotExist()
         composeRule.onNodeWithText("Get Started").performScrollTo().performClick()
 
-        // Step 2: Account & Email Verification -> proceed offline
-        composeRule.onNodeWithText("Account & Sync").assertIsDisplayed()
-        composeRule.onNodeWithText("Continue Offline (Local Storage Only)").performScrollTo().performClick()
-
-        // Step 3: Clean Guided 2-Card Permissions (No Technical Schema Clutter)
+        // Step 2: Clean Guided 2-Card Permissions (No Technical Schema Clutter)
         composeRule.onNodeWithText("Bluetooth").assertIsDisplayed()
         composeRule.onNodeWithText("Health Connect").assertIsDisplayed()
         composeRule.onNodeWithText("8 Health Connect Schemas vs Full Scale Dataset").assertDoesNotExist()
         composeRule.onNodeWithText("Next: Scale & Profile").performScrollTo().performClick()
 
-        // Step 4: Plain Cult Model Names & Validation
+        // Step 3: Plain Cult Model Names & Validation
         composeRule.onNodeWithText("Cult Smart Scale Pro").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Cult Smart Scale").performScrollTo().assertIsDisplayed()
 
@@ -79,30 +75,25 @@ class OnboardingScreenTest {
     }
 
     @Test
-    fun onboarding_account_step_blocks_disposable_email_domain_inline() {
+    fun onboarding_welcome_displays_local_first_copy_and_restore_backup_trigger() {
+        var restoreClicked = false
         composeRule.setContent {
             OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
                 OnboardingContent(
                     bleGranted = false,
                     hcGrantedCount = 0,
-                    authState = OnboardingAuthState(
-                        backendConfigured = true,
-                        turnstileRequired = false,
-                    ),
                     onRequestBlePermissions = {},
                     onRequestHealthConnectPermissions = {},
+                    onRestoreBackupClick = { restoreClicked = true },
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 1,
+                    initialPage = 0,
                 )
             }
         }
 
-        composeRule.onNodeWithText("name@gmail.com").performTextInput("bot@mailinator.com")
-        composeRule.onNodeWithText("8+ chars, upper, lower, number").performTextInput("OpenCult2026")
-        composeRule.onNodeWithText("Temporary or disposable email addresses are blocked. Please use a permanent email address.")
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("Create Verified Account").assertIsNotEnabled()
+        composeRule.onNodeWithText("Zero Account Required").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Restore from Backup").performScrollTo().performClick()
+        assertThat(restoreClicked).isTrue()
     }
 
     @Test
@@ -126,7 +117,7 @@ class OnboardingScreenTest {
                     onRequestBlePermissions = {},
                     onRequestHealthConnectPermissions = {},
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 3,
+                    initialPage = 2,
                 )
             }
         }
@@ -161,7 +152,7 @@ class OnboardingScreenTest {
                     onRequestBlePermissions = {},
                     onRequestHealthConnectPermissions = {},
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 3,
+                    initialPage = 2,
                 )
             }
         }
@@ -199,7 +190,7 @@ class OnboardingScreenTest {
                     onRequestSamsungHealthPermissions = { consentRequested = true },
                     onResolveSamsungHealthError = { resolvedCode = it },
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 2,
+                    initialPage = 1,
                 )
             }
         }
@@ -234,7 +225,7 @@ class OnboardingScreenTest {
                     onRequestSamsungHealthPermissions = {},
                     onResolveSamsungHealthError = { resolvedCode = it },
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 2,
+                    initialPage = 1,
                 )
             }
         }
@@ -269,7 +260,7 @@ class OnboardingScreenTest {
                         )
                     },
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 3,
+                    initialPage = 2,
                 )
             }
         }
@@ -307,7 +298,7 @@ class OnboardingScreenTest {
                     onRequestHealthConnectPermissions = { hcRequested = true },
                     onRequestSamsungHealthPermissions = { shRequested = true },
                     onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-                    initialPage = 2,
+                    initialPage = 1,
                 )
             }
         }

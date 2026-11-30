@@ -77,7 +77,7 @@ class SupabaseSyncEngine @Inject constructor(
     private val vault: SecureVault,
     private val db: OpenCultDatabase,
     private val repository: OpenCultRepository,
-) {
+) : CloudSyncProvider {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var realtimeJob: Job? = null
@@ -87,10 +87,18 @@ class SupabaseSyncEngine @Inject constructor(
     private val _status = MutableStateFlow(
         SyncStatusSnapshot(
             backendConfigured = config.isConfigured,
+            backendKind = if (config.isConfigured) config.backendKind else ByodBackendKind.NONE,
+            byodReady = config.isConfigured,
             lastSyncedAtMs = vault.getLastSyncTimestampMs(),
         ),
     )
-    val status: StateFlow<SyncStatusSnapshot> = _status.asStateFlow()
+    override val status: StateFlow<SyncStatusSnapshot> = _status.asStateFlow()
+
+    override val backendKind: ByodBackendKind
+        get() = if (config.isConfigured) config.backendKind else ByodBackendKind.NONE
+
+    override val isCloudSyncActive: Boolean
+        get() = config.isConfigured
 
     internal var testHttpEngine: HttpClientEngine? = null
     internal var autoSyncOnAuth: Boolean = true
@@ -153,8 +161,12 @@ class SupabaseSyncEngine @Inject constructor(
         }
     }
 
-    fun currentAccountIdOrGuest(): String =
-        client?.auth?.currentUserOrNull()?.id ?: _status.value.accountId ?: GUEST_ACCOUNT_ID
+    override fun currentAccountIdOrGuest(): String =
+        if (!config.isConfigured) {
+            GUEST_ACCOUNT_ID
+        } else {
+            client?.auth?.currentUserOrNull()?.id ?: _status.value.accountId ?: GUEST_ACCOUNT_ID
+        }
 
     val backendTurnstileSiteKey: String
         get() = config.turnstileSiteKey.trim()
@@ -324,12 +336,19 @@ class SupabaseSyncEngine @Inject constructor(
         }
     }
 
+    override suspend fun disconnectAndClearCredentials() {
+        signOut()
+        vault.clearByodEndpointConfig()
+    }
+
     fun handleIncomingIntent(rawIntent: Intent?) {
+        if (!config.isConfigured) return
         val safeIntent = OAuthRedirectSanitizer.sanitizeCallbackIntent(rawIntent) ?: return
         client?.handleDeeplinks(safeIntent)
     }
 
-    fun enqueueOutboxDrain() {
+    override fun enqueueOutboxDrain() {
+        if (!config.isConfigured) return
         val req = OneTimeWorkRequestBuilder<OutboxSyncWorker>()
             .setConstraints(
                 Constraints.Builder()
@@ -346,6 +365,8 @@ class SupabaseSyncEngine @Inject constructor(
             )
         }
     }
+
+    override suspend fun pushPendingOutbox(): Result<Int> = drainOutboxNow()
 
     fun recordSelfMutationId(mutationId: String) {
         synchronized(recentLocalMutationIds) {
@@ -540,7 +561,7 @@ class SupabaseSyncEngine @Inject constructor(
         return collected
     }
 
-    suspend fun pullRemoteChanges(pageSize: Int = PULL_PAGE_SIZE): Result<Int> = pullMutex.withLock {
+    override suspend fun pullRemoteChanges(pageSize: Int): Result<Int> = pullMutex.withLock {
         runCatching {
             val sb = client ?: return@withLock Result.success(0)
             sb.auth.currentUserOrNull()?.id ?: return@withLock Result.success(0)

@@ -112,7 +112,7 @@ class HealthConnectGatewayTest {
         val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
         val now = 1_760_000_000_000L
         val profile = HouseholdProfileEntity(
-            id = "p1", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            id = "p1", accountId = "acc", displayName = "Alex", avatarColor = "#2185F7",
             biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
             activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
             createdAtMs = now, updatedAtMs = now,
@@ -151,7 +151,7 @@ class HealthConnectGatewayTest {
         val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
         val now = 1_760_000_000_000L
         val primary = HouseholdProfileEntity(
-            id = "p1", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            id = "p1", accountId = "acc", displayName = "Alex", avatarColor = "#2185F7",
             biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
             activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
             createdAtMs = now, updatedAtMs = now,
@@ -186,7 +186,7 @@ class HealthConnectGatewayTest {
         val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
         val now = 1_760_000_000_000L
         val primary = HouseholdProfileEntity(
-            id = "p-primary", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            id = "p-primary", accountId = "acc", displayName = "Alex", avatarColor = "#2185F7",
             biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
             activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
             createdAtMs = now, updatedAtMs = now,
@@ -238,7 +238,7 @@ class HealthConnectGatewayTest {
         val gw = HealthConnectGateway(ApplicationProvider.getApplicationContext(), fake, db, repo)
         val now = 1_760_000_000_000L
         val primary = HouseholdProfileEntity(
-            id = "p-rec", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            id = "p-rec", accountId = "acc", displayName = "Alex", avatarColor = "#2185F7",
             biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
             activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
             createdAtMs = now, updatedAtMs = now,
@@ -297,7 +297,7 @@ class HealthConnectGatewayTest {
         val primary = HouseholdProfileEntity(
             id = "p-hc-wo",
             accountId = "acc",
-            displayName = "Souvik",
+            displayName = "Alex",
             avatarColor = "#2185F7",
             biologicalSex = "male",
             birthDate = "1994-01-01",

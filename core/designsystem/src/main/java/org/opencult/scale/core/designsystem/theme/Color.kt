@@ -43,6 +43,15 @@ data class OpenCultColors(
     val coralAlert: Color,
     val heroSparkNeutral: Color,
     val scrim: Color,
+    val cadChassisTop: Color,
+    val cadChassisBevel: Color,
+    val cadGlassHighlight: Color,
+    val cadMetalBright: Color,
+    val cadMetalMid: Color,
+    val cadMetalShadow: Color,
+    val cadShadowAmbient: Color,
+    val cadLedOff: Color,
+    val cadLedActive: Color,
 )
 
 val DaylightColors = OpenCultColors(
@@ -80,6 +89,15 @@ val DaylightColors = OpenCultColors(
     coralAlert = Color(0xFFEF4444),
     heroSparkNeutral = Color(0xFF263238),
     scrim = Color(0x660F1115),
+    cadChassisTop = Color(0xFF141821),
+    cadChassisBevel = Color(0xFF0A0D13),
+    cadGlassHighlight = Color(0xFF273042),
+    cadMetalBright = Color(0xFFF2F5FA),
+    cadMetalMid = Color(0xFFC6CED9),
+    cadMetalShadow = Color(0xFF7B8494),
+    cadShadowAmbient = Color(0x2B0F1115),
+    cadLedOff = Color(0xFF252D3D),
+    cadLedActive = Color(0xFFF8FAFC),
 )
 
 val ObsidianColors = OpenCultColors(
@@ -117,4 +135,13 @@ val ObsidianColors = OpenCultColors(
     coralAlert = Color(0xFFF87171),
     heroSparkNeutral = Color(0xFF94A3B8),
     scrim = Color(0x88000000),
+    cadChassisTop = Color(0xFF1A2130),
+    cadChassisBevel = Color(0xFF0C1018),
+    cadGlassHighlight = Color(0xFF303B52),
+    cadMetalBright = Color(0xFFF5F7FB),
+    cadMetalMid = Color(0xFFBAC4D4),
+    cadMetalShadow = Color(0xFF6B7485),
+    cadShadowAmbient = Color(0x5A000000),
+    cadLedOff = Color(0xFF293245),
+    cadLedActive = Color(0xFFF8FAFC),
 )

@@ -53,9 +53,10 @@ jobs:
             echo "SAMSUNG_HEALTH_SDK_AAR_BASE64 not configured; building with sdkStub source set."
           fi
 
-      - name: Verify release versioning & notes generators
+      - name: Verify repository hygiene, release versioning & notes generators
         run: |
-          python -m py_compile scripts/bump_version.py scripts/generate_release_notes.py
+          python -m py_compile scripts/audit_repo_hygiene.py scripts/bump_version.py scripts/generate_release_notes.py
+          python scripts/audit_repo_hygiene.py
           python scripts/bump_version.py
           python scripts/generate_release_notes.py --version "${GITHUB_REF_NAME:-main}" --output release_notes.md
 

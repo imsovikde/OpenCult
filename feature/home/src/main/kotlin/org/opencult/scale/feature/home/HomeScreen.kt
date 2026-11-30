@@ -80,6 +80,7 @@ import org.opencult.scale.core.bia.ScaleCapabilityMode
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.UserAnthropometry
 import org.opencult.scale.core.bia.filterForCapability
+import org.opencult.scale.core.database.HouseholdMatcher
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.MeasurementEntity
@@ -132,6 +133,7 @@ data class HomeDashboardUiState(
     val measurements: List<MeasurementEntity> = emptyList(),
     val latestReport: FullBodyCompositionReport? = null,
     val pendingReviewMeasurements: List<MeasurementEntity> = emptyList(),
+    val recentConfirmedWeightByProfileId: Map<String, Double> = emptyMap(),
     val datesWithMeasurements: Set<LocalDate> = emptySet(),
     val savedDevices: List<ScaleDeviceEntity> = emptyList(),
     val dailyHealthContext: DailyHealthContext = DailyHealthContext(LocalDate.now(), null, null, null),
@@ -175,6 +177,20 @@ class HomeViewModel @Inject constructor(
             emptyList()
         }
         val pendingReview = allMeasurements.filter { it.assignmentState == "pending_review" }
+        val nowMs = System.currentTimeMillis()
+        val recentConfirmedByProfile = buildMap<String, Double> {
+            profiles.forEach { profile ->
+                val latestConfirmed = allMeasurements.firstOrNull {
+                    it.profileId == profile.id &&
+                        it.assignmentState == "confirmed" &&
+                        it.deletedAtMs == null &&
+                        (nowMs - it.measuredAtMs) in 0L..HouseholdMatcher.RECENT_WEIGHT_JUMP_WINDOW_MS
+                }
+                if (latestConfirmed != null) {
+                    put(profile.id, latestConfirmed.weightKg)
+                }
+            }
+        }
         val dates = forMember.mapNotNull { runCatching { LocalDate.parse(it.localDate) }.getOrNull() }.toSet()
         HomeDashboardUiState(
             profiles = profiles,
@@ -184,6 +200,7 @@ class HomeViewModel @Inject constructor(
             selectedDate = selDate,
             measurements = forMember,
             pendingReviewMeasurements = pendingReview,
+            recentConfirmedWeightByProfileId = recentConfirmedByProfile,
             datesWithMeasurements = dates,
         )
     }
@@ -542,8 +559,30 @@ fun HomeScreenContent(
             }
         }
 
-        // Pending Ambiguous Household Match Banner (INV-09)
+        // Pending Ambiguous Household Match / Weight-Jump Confirmation Banner (INV-09)
         state.pendingReviewMeasurements.firstOrNull()?.let { pending ->
+            val proposedProfile = state.profiles.firstOrNull { it.id == pending.profileId }
+            val recentConfirmedKg = state.recentConfirmedWeightByProfileId[pending.profileId]
+            val deltaKg = recentConfirmedKg?.let { pending.weightKg - it }
+            val isWeightJump = proposedProfile != null &&
+                deltaKg != null &&
+                abs(deltaKg) > HouseholdMatcher.RECENT_WEIGHT_JUMP_CONFIRM_KG
+            val bannerTitle = if (isWeightJump) {
+                "Is this really ${proposedProfile.displayName}'s weight?"
+            } else {
+                "Confirm Weigh-In Member"
+            }
+            val bannerSubtitle = if (isWeightJump && deltaKg != null) {
+                String.format(
+                    Locale.US,
+                    "%.2f kilograms (%+.2f kg vs recent %.2f kg). Tap to confirm.",
+                    pending.weightKg,
+                    deltaKg,
+                    recentConfirmedKg,
+                )
+            } else {
+                String.format(Locale.US, "%.2f kilograms needs member confirmation", pending.weightKg)
+            }
             OpenCultBentoCard(
                 modifier = Modifier.fillMaxWidth(),
                 containerColor = colors.cobaltSubtle,
@@ -557,17 +596,17 @@ fun HomeScreenContent(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Confirm Weigh-In Member",
+                            text = bannerTitle,
                             style = OpenCultTheme.typography.sectionTitle,
                             color = colors.brandCobalt,
                         )
                         Text(
-                            text = String.format(Locale.US, "%.2f kilograms needs member confirmation", pending.weightKg),
+                            text = bannerSubtitle,
                             style = OpenCultTheme.typography.body,
                             color = colors.textPrimary,
                         )
                     }
-                    OpenCultStatusChip(label = "Assign")
+                    OpenCultStatusChip(label = if (isWeightJump) "Confirm" else "Assign")
                 }
             }
         }
@@ -1419,15 +1458,44 @@ fun HomeScreenContent(
 
     val assignTarget = pendingAssignTarget
     if (assignTarget != null && state.profiles.isNotEmpty()) {
+        val proposedProfile = state.profiles.firstOrNull { it.id == assignTarget.profileId }
+        val recentConfirmedKg = state.recentConfirmedWeightByProfileId[assignTarget.profileId]
+        val deltaKg = recentConfirmedKg?.let { assignTarget.weightKg - it }
+        val isWeightJump = proposedProfile != null &&
+            deltaKg != null &&
+            abs(deltaKg) > HouseholdMatcher.RECENT_WEIGHT_JUMP_CONFIRM_KG
+        val sheetTitle = if (isWeightJump) {
+            "Is this really ${proposedProfile.displayName}'s weight?"
+        } else {
+            String.format(Locale.US, "Assign %.2f kilograms to Member", assignTarget.weightKg)
+        }
         OpenCultPillSelectorSheet(
-            title = String.format(Locale.US, "Assign %.2f kilograms to Member", assignTarget.weightKg),
+            title = sheetTitle,
             options = state.profiles.map { p ->
-                PillOption(p.id, p.displayName, if (p.isPrimaryHcUser) "Primary Health Connect user" else null)
+                val optionLabel = if (isWeightJump && p.id == assignTarget.profileId) {
+                    "Yes, this is ${p.displayName}"
+                } else {
+                    p.displayName
+                }
+                val optionSub = when {
+                    isWeightJump && p.id == assignTarget.profileId && deltaKg != null ->
+                        String.format(
+                            Locale.US,
+                            "%.2f kg vs recent %.2f kg (%+.2f kg)",
+                            assignTarget.weightKg,
+                            recentConfirmedKg,
+                            deltaKg,
+                        )
+                    p.isPrimaryHcUser -> "Primary Health Connect user"
+                    else -> null
+                }
+                PillOption(p.id, optionLabel, optionSub)
             }.toImmutableList(),
             selected = assignTarget.profileId,
             onSelect = { chosenProfileId ->
                 scope.launch {
                     onReassignPending(assignTarget.id, chosenProfileId)
+                    pendingAssignTarget = null
                 }
             },
             onDismiss = { pendingAssignTarget = null },
@@ -1663,7 +1731,7 @@ private fun HomeStandardFullMatrixPreview() {
     val profile = HouseholdProfileEntity(
         id = "p-std",
         accountId = "acc",
-        displayName = "Souvik",
+        displayName = "Alex",
         avatarColor = "#2185F7",
         biologicalSex = "male",
         birthDate = "1995-01-01",

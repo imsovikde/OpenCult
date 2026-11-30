@@ -175,7 +175,7 @@ class SamsungHealthGateway @Inject constructor(
                 MetricProvenance.DERIVED_4E_BIA.name
             }
         } else {
-            MetricProvenance.ANTHROPOMETRIC_ESTIMATE.name
+            MetricProvenance.DIRECT_HARDWARE.name
         }
 
         val ledgerDao = db.samsungHealthLedgerDao()

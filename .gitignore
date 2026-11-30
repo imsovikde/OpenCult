@@ -1,6 +1,8 @@
-# Local reverse-engineering reference clones (never commit)
+# Local reverse-engineering reference clones and scratch prompt logs (never commit)
 Both/
 Both/**
+prompts/
+prompts/**
 
 # Proprietary Samsung Health SDK binaries (never commit)
 core/samsunghealth/libs/*.aar
@@ -18,13 +20,15 @@ keystore.properties
 google-services.json
 .scratch/
 
-# Supabase local CLI state
+# Supabase & Cloudflare local CLI state
 supabase/.temp/
 supabase/.branches/
+.wrangler/
 .vercel/
 
-# Android, Gradle, and IDE build outputs
+# Android, Gradle, Kotlin, and IDE build outputs
 .gradle/
+.kotlin/
 build/
 */build/
 .idea/

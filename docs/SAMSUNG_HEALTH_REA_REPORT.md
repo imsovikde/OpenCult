@@ -2,7 +2,7 @@
 
 ## 1. Scope and Provenance
 
-This report documents the static and device-backed inspection of Samsung Health Data SDK (`com.samsung.android.sdk.health.data`, `v1.1.0`) surfaces inside the official Samsung Health APK pulled from the connected test handset (`SM_S721B`, Android `17` SDK `37`) and maps them to OpenCult's `:core:samsunghealth` integration.
+This report documents the static and device-backed inspection of Samsung Health Data SDK (`com.samsung.android.sdk.health.data`, `v1.1.0`) surfaces inside the official Samsung Health APK pulled from a reference Android 17 (SDK `37`) test handset and maps them to OpenCult's `:core:samsunghealth` integration.
 
 - Package inspected: `com.sec.android.app.shealth` (`versionName = 7.1.4.003`, `versionCode = 7014003`, `minSdk = 29`, `targetSdk = 36`)
 - APK SHA-256: `32a77680dcffe34c86c6fc7d496196086023a3a50108c5a7be7634b40bd67640`

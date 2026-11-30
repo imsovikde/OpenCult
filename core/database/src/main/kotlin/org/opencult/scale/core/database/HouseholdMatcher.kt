@@ -20,14 +20,41 @@ sealed interface HouseholdMatchOutcome {
     }
 }
 
+data class WeightJumpCheck(
+    val profile: HouseholdProfileEntity,
+    val recentConfirmedWeightKg: Double,
+    val deltaKg: Double,
+)
+
 /**
  * Household weigh-in auto-matcher (INV-09).
  * Confirms automatically ONLY when exactly 1 active profile's rolling baseline weight
- * falls within its `autoMatchWindowKg` (default `2.50 kg`). Zero or 2+ matches mark
- * `pending_review` so the interactive member chooser opens cleanly.
+ * falls within its `autoMatchWindowKg` (default `2.50 kg`) AND any recent confirmed
+ * reading differs by at most `RECENT_WEIGHT_JUMP_CONFIRM_KG` (`1.0 kg`).
  */
 object HouseholdMatcher {
     const val MAX_HOUSEHOLD_PROFILES = 10
+    const val RECENT_WEIGHT_JUMP_CONFIRM_KG = 1.0
+    const val RECENT_WEIGHT_JUMP_WINDOW_MS = 7L * 24L * 60L * 60L * 1000L
+
+    fun detectRecentWeightJump(
+        measuredWeightKg: Double,
+        candidateProfile: HouseholdProfileEntity,
+        recentConfirmedWeightKg: Double?,
+        maxDeltaKg: Double = RECENT_WEIGHT_JUMP_CONFIRM_KG,
+    ): WeightJumpCheck? {
+        recentConfirmedWeightKg ?: return null
+        val delta = measuredWeightKg - recentConfirmedWeightKg
+        return if (abs(delta) > maxDeltaKg) {
+            WeightJumpCheck(
+                profile = candidateProfile,
+                recentConfirmedWeightKg = recentConfirmedWeightKg,
+                deltaKg = delta,
+            )
+        } else {
+            null
+        }
+    }
 
     fun matchProfile(
         measuredWeightKg: Double,

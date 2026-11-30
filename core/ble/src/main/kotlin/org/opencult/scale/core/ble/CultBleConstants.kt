@@ -46,7 +46,7 @@ object CultBleConstants {
     const val HANDSHAKE_SETTLE_DELAY_MS = 3000L
     const val IDLE_AFTER_LOCK_TIMEOUT_MS = 6_000L
     const val WEIGHT_ONLY_GRACE_MS = 4_000L
-    const val MAX_POST_LOCK_SESSION_MS = 45_000L
+    const val MAX_POST_LOCK_SESSION_MS = 60_000L
     const val POST_COMMIT_MAC_COOLDOWN_MS = 25_000L
     const val CONNECT_REPLAY_GUARD_MS = 2_000L
     const val STATIC_PRELOCK_MIN_FRAMES = 4

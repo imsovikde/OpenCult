@@ -227,15 +227,15 @@ class CultBleControllerTest {
         val baseContext: Context = ApplicationProvider.getApplicationContext()
         val controller = CultBleController(baseContext)
         val target = SavedScaleTarget(
-            address = "CF:EA:06:10:52:42",
+            address = "00:11:22:33:44:01",
             advertisedName = "Cult Smart Scale",
             tier = ScaleTier.CULT_BF01_4E,
         )
 
         val t0 = 100_000L
-        controller.recordPostCommitCooldown("cf:ea:06:10:52:42", nowMs = t0)
+        controller.recordPostCommitCooldown("00:11:22:33:44:01", nowMs = t0)
 
-        assertThat(controller.isMacInPostCommitCooldown("CF:EA:06:10:52:42", nowMs = t0 + 10_000L)).isTrue()
+        assertThat(controller.isMacInPostCommitCooldown("00:11:22:33:44:01", nowMs = t0 + 10_000L)).isTrue()
         assertThat(
             controller.isPassiveTargetCoolingDown(
                 discoveredAddress = "6E:99:12:34:56:78",
@@ -245,7 +245,7 @@ class CultBleControllerTest {
         ).isTrue()
         assertThat(
             controller.isMacInPostCommitCooldown(
-                mac = "CF:EA:06:10:52:42",
+                mac = "00:11:22:33:44:01",
                 nowMs = t0 + CultBleConstants.POST_COMMIT_MAC_COOLDOWN_MS,
             ),
         ).isFalse()

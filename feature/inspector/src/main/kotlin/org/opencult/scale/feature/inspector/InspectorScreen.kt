@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -31,8 +30,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
@@ -61,7 +58,6 @@ import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
-import org.opencult.scale.core.designsystem.components.OpenCultTextField
 import org.opencult.scale.core.designsystem.components.PillOption
 import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
@@ -72,8 +68,8 @@ import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
 import org.opencult.scale.core.samsunghealth.SamsungHealthErrorSpec
 import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.sync.ActiveMemberSession
+import org.opencult.scale.core.sync.CloudSyncProvider
 import org.opencult.scale.core.sync.SecureVault
-import org.opencult.scale.core.sync.SupabaseSyncEngine
 import org.opencult.scale.core.sync.SyncStatusSnapshot
 import javax.inject.Inject
 
@@ -81,7 +77,7 @@ enum class InspectorTab(val label: String) {
     PACKETS("BLE Hex"),
     HEALTH_CONNECT("Health Connect"),
     SAMSUNG_HEALTH("Samsung Health"),
-    SUPABASE("Cloud Sync"),
+    BYOD_BACKUP("Backup & BYOD"),
 }
 
 data class InspectorUiState(
@@ -95,6 +91,9 @@ data class InspectorUiState(
     val restingHrOptIn: Boolean = false,
     val backgroundHcRead: Boolean = false,
     val bleSession: ScaleSessionSnapshot = ScaleSessionSnapshot(),
+    val activeProfileCount: Int = 0,
+    val activeDeviceCount: Int = 0,
+    val totalMeasurementCount: Int = 0,
 )
 
 @HiltViewModel
@@ -105,7 +104,7 @@ class InspectorViewModel @Inject constructor(
     private val healthConnectGateway: HealthConnectGateway,
     private val samsungHealthGateway: SamsungHealthGateway,
     private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
-    private val syncEngine: SupabaseSyncEngine,
+    private val cloudSyncProvider: CloudSyncProvider,
     private val vault: SecureVault,
     private val activeMemberSession: ActiveMemberSession,
 ) : ViewModel() {
@@ -114,7 +113,7 @@ class InspectorViewModel @Inject constructor(
         repository.observeLatestRawPackets(40),
         repository.observeHealthConnectLedger(40),
         repository.observePendingOutboxCount(),
-        syncEngine.status,
+        cloudSyncProvider.status,
         bleController.state,
     ) { packets, ledger, outbox, sync, ble ->
         InspectorUiState(
@@ -134,6 +133,12 @@ class InspectorViewModel @Inject constructor(
         state.copy(shConsentState = shConsent)
     }.combine(samsungHealthGateway.lastErrorSpec) { state, errSpec ->
         state.copy(shLastError = errSpec)
+    }.combine(repository.observeActiveProfiles()) { state, profiles ->
+        state.copy(activeProfileCount = profiles.size)
+    }.combine(repository.observeDevices()) { state, devices ->
+        state.copy(activeDeviceCount = devices.size)
+    }.combine(repository.observeAllMeasurements()) { state, measurements ->
+        state.copy(totalMeasurementCount = measurements.size)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), InspectorUiState())
 
     fun hcAvailability(): HealthConnectAvailability = healthConnectGateway.availability()
@@ -155,33 +160,15 @@ class InspectorViewModel @Inject constructor(
         activeMemberSession.setBackgroundHcReadEnabled(enabled)
     }
 
-    suspend fun signIn(email: String, pass: String): Result<Unit> =
-        syncEngine.signInWithEmail(email, pass)
-
-    suspend fun signUp(email: String, pass: String): Result<org.opencult.scale.core.sync.AuthActionOutcome> =
-        syncEngine.signUpWithEmail(email, pass)
-
-    suspend fun signOut() {
-        syncEngine.signOut()
-    }
-
-    suspend fun drainOutboxNow(): Result<Int> = syncEngine.drainOutboxNow()
-
-    suspend fun fullCloudSyncNow(): Result<Pair<Int, Int>> = runCatching {
-        val pushed = syncEngine.drainOutboxNow().getOrThrow()
-        val pulled = syncEngine.pullRemoteChanges().getOrThrow()
-        pushed to pulled
-    }
-
     suspend fun pollAndImportExternalHc(): String {
         val result = healthConnectGateway.pollAndImportExternalWeights(
             currentToken = vault.getHealthConnectToken(),
-            accountId = syncEngine.currentAccountIdOrGuest(),
+            accountId = cloudSyncProvider.currentAccountIdOrGuest(),
         ) ?: return "Health Connect unavailable"
         if (result.nextToken.isNotBlank()) {
             vault.setHealthConnectToken(result.nextToken)
         }
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
         return "Imported ${result.importedCount} external weights, soft-deleted ${result.deletedCount}."
     }
 
@@ -202,10 +189,10 @@ class InspectorViewModel @Inject constructor(
 
     suspend fun pullSamsungHealthChanges(): String {
         val result = samsungHealthGateway.pullExternalBodyCompositionChanges(
-            accountId = syncEngine.currentAccountIdOrGuest(),
+            accountId = cloudSyncProvider.currentAccountIdOrGuest(),
             sinceToken = null,
         ) ?: return "Samsung Health changes unavailable or no single primary member active."
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
         return "Samsung Health imported ${result.second} external body composition changes."
     }
 
@@ -217,7 +204,7 @@ class InspectorViewModel @Inject constructor(
     /** QA-only deterministic byte fixture replay relocated cleanly from the live Weigh-In screen. */
     fun replaySimulatedFixture(tier: ScaleTier) {
         viewModelScope.launch {
-            val accountId = syncEngine.currentAccountIdOrGuest()
+            val accountId = cloudSyncProvider.currentAccountIdOrGuest()
             val profiles = db.householdProfileDao().getActiveProfiles()
             val activeId = activeMemberSession.activeProfileId.value
             val chosen = profiles.firstOrNull { it.id == activeId }
@@ -284,7 +271,7 @@ class InspectorViewModel @Inject constructor(
     suspend fun commitSimulatedReplayToDb(): String {
         val snap = bleController.state.value.session
         val report = snap.completedReport ?: return "Run a simulated fixture until locked first."
-        val accountId = syncEngine.currentAccountIdOrGuest()
+        val accountId = cloudSyncProvider.currentAccountIdOrGuest()
         val profiles = db.householdProfileDao().getActiveProfiles()
         val activeId = activeMemberSession.activeProfileId.value
         val target = profiles.firstOrNull { it.id == activeId }
@@ -357,8 +344,6 @@ fun InspectorScreen(
 
     var tab by remember { mutableStateOf(InspectorTab.PACKETS) }
     var grantedHcCount by remember { mutableIntStateOf(0) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
     var feedback by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.restingHrOptIn, state.backgroundHcRead) {
@@ -401,7 +386,7 @@ fun InspectorScreen(
                 PillOption(InspectorTab.PACKETS, "BLE Hex"),
                 PillOption(InspectorTab.HEALTH_CONNECT, "Health Connect"),
                 PillOption(InspectorTab.SAMSUNG_HEALTH, "Samsung Health"),
-                PillOption(InspectorTab.SUPABASE, "Supabase Cloud"),
+                PillOption(InspectorTab.BYOD_BACKUP, "Backup & BYOD"),
             ),
             selected = tab,
             onSelect = { tab = it },
@@ -705,107 +690,41 @@ fun InspectorScreen(
                 }
             }
 
-            InspectorTab.SUPABASE -> {
+            InspectorTab.BYOD_BACKUP -> {
                 OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        text = if (!state.syncStatus.backendConfigured) {
-                            "Supabase URL / Key Not Configured"
-                        } else if (state.syncStatus.isSignedIn) {
-                            "Signed in: ${state.syncStatus.userEmail ?: state.syncStatus.accountId}"
-                        } else {
-                            "Offline-First Guest Mode (Ready to Sign In)"
-                        },
+                        text = "Local-First Storage Active (Zero Maintainer Cloud)",
                         style = OpenCultTheme.typography.sectionTitle,
                         color = colors.textPrimary,
                     )
+                    Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "Pending outbox items: ${state.outboxCount}  |  Realtime: ${if (state.syncStatus.realtimeConnected) "Connected" else "Idle"}",
+                        text = "Cloud Sync Mode: ${state.syncStatus.backendKind.displayName}",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
-                    state.syncStatus.lastError?.let { err ->
-                        Spacer(Modifier.height(4.dp))
-                        Text("Last error: $err", style = OpenCultTheme.typography.body, color = colors.coralAlert)
-                    }
+                    Text(
+                        text = "Pending outbox items: ${state.outboxCount}  |  Profiles: ${state.activeProfileCount}  |  Scales: ${state.activeDeviceCount}",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                    Text(
+                        text = "Stored weigh-ins: ${state.totalMeasurementCount}  |  Raw BLE frames cached: ${state.packets.size}",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
                     Spacer(Modifier.height(10.dp))
-
-                    if (!state.syncStatus.isSignedIn) {
-                        OpenCultTextField(
-                            value = email,
-                            onValueChange = { email = it },
-                            label = "Email",
-                            placeholder = "you@example.com",
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(10.dp))
-                        OpenCultTextField(
-                            value = password,
-                            onValueChange = { password = it },
-                            label = "Password",
-                            placeholder = "Password",
-                            visualTransformation = PasswordVisualTransformation(),
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OpenCultPrimaryButton(
-                                text = "Sign In",
-                                onClick = {
-                                    scope.launch {
-                                        viewModel.signIn(email, password)
-                                            .onSuccess { feedback = "Signed in to Supabase." }
-                                            .onFailure { feedback = it.message }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            OpenCultSecondaryButton(
-                                text = "Create Account",
-                                onClick = {
-                                    scope.launch {
-                                        viewModel.signUp(email, password)
-                                            .onSuccess { outcome ->
-                                                feedback = when (outcome) {
-                                                    is org.opencult.scale.core.sync.AuthActionOutcome.SignedIn ->
-                                                        "Account created and signed in."
-                                                    is org.opencult.scale.core.sync.AuthActionOutcome.VerificationEmailSent ->
-                                                        "Confirmation email sent to ${outcome.email}."
-                                                }
-                                            }
-                                            .onFailure { feedback = it.message }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    } else {
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OpenCultPrimaryButton(
-                                text = "Sync Push+Pull",
-                                onClick = {
-                                    scope.launch {
-                                        viewModel.fullCloudSyncNow()
-                                            .onSuccess { (pushed, pulled) ->
-                                                feedback = "Synced: pushed $pushed, pulled $pulled records."
-                                            }
-                                            .onFailure { feedback = it.message }
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                            OpenCultSecondaryButton(
-                                text = "Sign Out",
-                                onClick = {
-                                    scope.launch {
-                                        viewModel.signOut()
-                                        feedback = "Signed out."
-                                    }
-                                },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
+                    OpenCultStatusChip(
+                        label = "BYOD Targets Ready: Self-Hosted Supabase RLS | Cloudflare Workers + D1",
+                        containerColor = colors.cobaltSubtle,
+                        contentColor = colors.brandCobalt,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "No cloud account or maintainer database keys are compiled into this build. Use Settings -> Backup & Data Portability for encrypted .opencult export and restore.",
+                        style = OpenCultTheme.typography.microLabel,
+                        color = colors.textMuted,
+                    )
                 }
             }
         }

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1120 440" width="1120" height="440" role="img" aria-labelledby="hwTitle hwDesc">
+  <title id="hwTitle">OpenCult Scale Hardware Protocol Matrix</title>
+  <desc id="hwDesc">Comparison between Cult Smart Scale CS-BF01 4-electrode and Cult Smart Scale Pro 8-electrode BLE GATT capabilities and computed body composition metrics.</desc>
+
+  <rect width="1120" height="440" rx="24" fill="#0E1219"/>
+  <rect x="1" y="1" width="1118" height="438" rx="23" fill="none" stroke="#242E40" stroke-width="2"/>
+
+  <text x="40" y="46" fill="#F8FAFC" font-family="'Inter', system-ui, sans-serif" font-size="22" font-weight="700">Supported Cult Hardware Tiers &amp; Telemetry Truth</text>
+  <text x="40" y="70" fill="#94A3B8" font-family="'Inter', system-ui, sans-serif" font-size="13.5">OpenCult adapts tabs, segmental maps, and Health Connect writes honestly to your scale tier.</text>
+
+  <!-- Card 1: CS-BF01 -->
+  <g transform="translate(40, 96)">
+    <rect width="504" height="304" rx="20" fill="#141B26" stroke="#2A3950" stroke-width="1.5"/>
+    <rect x="24" y="22" width="124" height="28" rx="14" fill="#162922" stroke="#245743"/>
+    <text x="86" y="40" text-anchor="middle" fill="#86EFAC" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">4-ELECTRODE</text>
+    <text x="24" y="80" fill="#F8FAFC" font-family="'Inter', sans-serif" font-size="20" font-weight="700">Cult Smart Scale (CS-BF01)</text>
+    <text x="24" y="104" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="13">Standard single-frequency footplate bioimpedance deck</text>
+
+    <line x1="24" y1="122" x2="480" y2="122" stroke="#222D3D"/>
+
+    <text x="24" y="150" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Wire frames: <tspan fill="#93C5FD" font-family="'JetBrains Mono', monospace">0xCF</tspan> weight + BH11 24-bit 50 kHz impedance</text>
+    <text x="24" y="178" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Phase 2 optical/ECG heart rate confirmation (status <tspan fill="#93C5FD" font-family="'JetBrains Mono', monospace">0xC0</tspan>)</text>
+    <text x="24" y="206" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Outputs: 25 consumer whole-body metrics + Health Connect sync</text>
+    <text x="24" y="234" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Honest UI: hides 5-segment handle Body Map tab &amp; segmental rows</text>
+    <text x="24" y="262" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Anti-fabrication: off-electrode sessions stay weight-only (null BIA)</text>
+  </g>
+
+  <!-- Card 2: Cult Smart Scale Pro -->
+  <g transform="translate(576, 96)">
+    <rect width="504" height="304" rx="20" fill="#171A2B" stroke="#3B426B" stroke-width="1.5"/>
+    <rect x="24" y="22" width="124" height="28" rx="14" fill="#1F2442" stroke="#454E85"/>
+    <text x="86" y="40" text-anchor="middle" fill="#C7D2FE" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">8-ELECTRODE</text>
+    <text x="24" y="80" fill="#F8FAFC" font-family="'Inter', sans-serif" font-size="20" font-weight="700">Cult Smart Scale Pro (8E)</text>
+    <text x="24" y="104" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="13">Dual-frequency footplate + retractable 4-electrode handle</text>
+
+    <line x1="24" y1="122" x2="480" y2="122" stroke="#282E4A"/>
+
+    <text x="24" y="150" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Wire frames: <tspan fill="#A5B4FC" font-family="'JetBrains Mono', monospace">0xCF</tspan>, <tspan fill="#A5B4FC" font-family="'JetBrains Mono', monospace">0xBE</tspan> (10 channels / 2 freqs), <tspan fill="#A5B4FC" font-family="'JetBrains Mono', monospace">0xDF</tspan></text>
+    <text x="24" y="178" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Frequency bands: 20 kHz / 50 kHz / 100 kHz ECW &amp; ICW sweeps</text>
+    <text x="24" y="206" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Outputs: 5-segment muscle &amp; fat distribution (75-metric catalog)</text>
+    <text x="24" y="234" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Per-limb fault diagnostics across L/R Arm, Trunk, L/R Leg</text>
+    <text x="24" y="262" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="13.5">- Feet-only fallback recalculates 4E metrics cleanly if handle stowed</text>
+  </g>
+</svg>

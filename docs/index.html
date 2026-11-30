@@ -1,0 +1,244 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpenCult | Open-Source Local-First Android App for Cult Smart Scale &amp; Pro (8E)</title>
+  <meta name="description" content="OpenCult is an unofficial open-source, zero-account, offline-first Android companion for Cult Smart Scale (CS-BF01) and Cult Smart Scale Pro (8E) with 75 metrics, Health Connect sync, and AES-256-GCM backups.">
+  <meta name="keywords" content="Cult Smart Scale app, Cult Smart Scale CS-BF01 Android, Cult Smart Scale Pro 8-electrode app, open source Cult fit scale companion, Health Connect smart scale sync, offline body composition Android app">
+  <link rel="canonical" href="https://imsovikde.github.io/OpenCult/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="OpenCult | Open-Source Android Companion for Cult Smart Scale &amp; Pro">
+  <meta property="og:description" content="Zero-account, offline-first Android companion for Cult Smart Scale (CS-BF01) &amp; Cult Smart Scale Pro (8E). Raw BLE telemetry, 75 metrics, Health Connect sync, and encrypted .opencult backups.">
+  <meta property="og:url" content="https://imsovikde.github.io/OpenCult/">
+  <meta property="og:image" content="https://imsovikde.github.io/OpenCult/assets/social-preview.png">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="OpenCult | Local-First Android Companion for Cult Smart Scales">
+  <meta name="twitter:description" content="Connect Cult Smart Scale CS-BF01 and Pro 8E directly over BLE without accounts or cloud lock-in.">
+  <meta name="twitter:image" content="https://imsovikde.github.io/OpenCult/assets/social-preview.png">
+  <link rel="stylesheet" href="styles.css">
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "SoftwareApplication",
+        "name": "OpenCult",
+        "applicationCategory": "HealthApplication",
+        "operatingSystem": "Android 12+ (API 31-36)",
+        "softwareVersion": "0.6.0",
+        "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+        "isAccessibleForFree": true,
+        "codeRepository": "https://github.com/imsovikde/OpenCult",
+        "url": "https://imsovikde.github.io/OpenCult/",
+        "description": "Unofficial open-source, zero-account, local-first Android companion application for Cult Smart Scale (CS-BF01, 4-electrode) and Cult Smart Scale Pro (8E, 8-electrode), providing raw BLE telemetry decoding, up to 75 body composition metrics, two-way Health Connect sync, and passphrase-encrypted AES-256-GCM offline backups.",
+        "featureList": [
+          "Direct Bluetooth Low Energy (BLE) connection without GPS location permission",
+          "Supports Cult Smart Scale CS-BF01 (4-electrode) and Cult Smart Scale Pro (8-electrode dual-frequency)",
+          "Zero-account local-first Room SQLite persistence with dormant BYOD boundaries",
+          "Passphrase-encrypted AES-256-GCM .opencult export and fresh-install Smart Merge restore",
+          "Strict Primary-only Google Health Connect and optional Samsung Health synchronization",
+          "Up to 10 isolated household member profiles with weight-window auto-matching"
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does OpenCult work with Cult Smart Scale CS-BF01 and Cult Smart Scale Pro without a cloud account?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. OpenCult operates 100% local-first on your Android device. Official builds set CLOUD_SYNC_ENABLED to false, include zero login or account registration screens, and keep all measurements, profiles, and raw BLE packets inside local Room SQLite storage."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Which body composition scales does OpenCult support?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "OpenCult supports the Cult Smart Scale (CS-BF01, 4-electrode single-frequency with Phase 2 heart rate) and the Cult Smart Scale Pro (8E, 8-electrode dual-frequency with retractable handle and 5-segment analysis), plus graceful feet-only fallback."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I move my OpenCult measurements and household profiles to another Android phone?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Export a portable passphrase-encrypted .opencult archive from Settings -> Backup and Data Portability using Android's native file picker. On your new phone, tap Restore from Backup directly from Onboarding Step 1 and enter your passphrase to restore all household members, paired scales, weigh-ins, raw sensor frames, and preferences."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does OpenCult leak family members' weights into Google Health Connect or Samsung Health?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. You can add up to 10 household profiles on one device, and only one explicit Primary Member syncs with Google Health Connect or Samsung Health. Switching Primary Member atomically purges non-primary external health ledger records."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Does OpenCult fabricate body fat percentage when stepping on the scale with socks?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. OpenCult enforces a zero-fabrication hardware truth invariant: when valid bioelectrical impedance is absent, it records your measured weight (and hardware heart rate if present) while keeping bioimpedance metrics null rather than guessing with height/weight-only formulas."
+            }
+          }
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap">
+      <nav class="nav-pill" aria-label="Primary navigation">
+        <a class="brand" href="#top"><span class="brand-dot" aria-hidden="true"></span><span>OpenCult</span></a>
+        <div class="nav-links">
+          <a href="#hardware">Scales</a>
+          <a href="#privacy">Local-First &amp; Backups</a>
+          <a href="#faq">FAQ</a>
+          <a href="llms.txt">llms.txt</a>
+          <a class="nav-cta" href="https://github.com/imsovikde/OpenCult">GitHub Repo</a>
+        </div>
+      </nav>
+    </div>
+  </header>
+
+  <main id="top" class="wrap">
+    <section class="hero">
+      <div class="hero-card">
+        <span class="chip">GPL-3.0  |  ANDROID 12+  |  ZERO ACCOUNT REQUIRED</span>
+        <h1>Own Every Metric From Your Cult Smart Scale.</h1>
+        <p class="lead">
+          OpenCult is an unofficial open-source, local-first Android companion for the
+          <strong>Cult Smart Scale (CS-BF01)</strong> and <strong>Cult Smart Scale Pro (8E)</strong>.
+          Decode raw Bluetooth Low Energy frames directly on-device, track up to 75 body composition metrics,
+          sync cleanly with Health Connect, and keep encrypted offline backups without any developer cloud dependency.
+        </p>
+        <div class="cta-row">
+          <a class="btn btn-primary" href="https://github.com/imsovikde/OpenCult/releases">Download APK</a>
+          <a class="btn" href="https://github.com/imsovikde/OpenCult">Browse Source Code</a>
+          <a class="btn" href="https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Home.md">Read Wiki Docs</a>
+        </div>
+        <img class="hero-visual" src="assets/hero-banner.svg" alt="OpenCult dashboard and isometric scale hardware preview">
+      </div>
+    </section>
+
+    <section id="privacy">
+      <h2>Local-First Design &amp; Hardware Honesty</h2>
+      <p class="section-sub">Engineered around strict hardware verification invariants, zero cloud lock-in, and portable cryptography.</p>
+      <div class="grid-3">
+        <article class="card lavender">
+          <h3>Zero Account, Zero Cloud Quota</h3>
+          <p>No email sign-up, no captcha prompts, and no remote tracking. Official APKs compile with maintainer cloud sync disabled (<code>CLOUD_SYNC_ENABLED = false</code>) while keeping self-hosted BYOD templates ready for Supabase or Cloudflare D1.</p>
+        </article>
+        <article class="card sage">
+          <h3>1-Tap Encrypted Portability</h3>
+          <p>Export all 6 Room database tables (members, paired scales, measurements, raw BLE hex packets, health ledgers) plus app settings into a portable AES-256-GCM <code>.opencult</code> archive protected by 310,000 PBKDF2 iterations.</p>
+        </article>
+        <article class="card peach">
+          <h3>Zero Synthetic BIA Fabrication</h3>
+          <p>Step on wearing socks or lift feet early and OpenCult honestly saves weight-only readings with null bioimpedance instead of falling back to height/age guesswork or single-brush spikes.</p>
+        </article>
+      </div>
+    </section>
+
+    <section id="screenshots">
+      <h2>Daylight &amp; Obsidian Interface</h2>
+      <p class="section-sub">Rendered Jetpack Compose Canvas charts, 3D hardware contact diagnostics, and the Detached Obsidian Pill Dock.</p>
+      <div class="screen-grid">
+        <figure class="screen-card">
+          <img src="assets/screenshots/dashboard-daylight.png" alt="OpenCult Daylight Clinical Pastel dashboard with body fat trend, arc gauge, and stippled bar chart">
+          <figcaption>Daylight Trends &amp; Gauges</figcaption>
+        </figure>
+        <figure class="screen-card">
+          <img src="assets/screenshots/weighin-hr-daylight.png" alt="Live weigh-in screen showing closed 4-pad foot circuit and Phase 2 heart rate measurement">
+          <figcaption>Live Phase 2 Heart Rate</figcaption>
+        </figure>
+        <figure class="screen-card">
+          <img src="assets/screenshots/weighin-partial-obsidian.png" alt="Obsidian Night live weigh-in displaying partial corner pad contact guidance">
+          <figcaption>Obsidian Partial-Contact Truth</figcaption>
+        </figure>
+        <figure class="screen-card">
+          <img src="assets/screenshots/bodymap-obsidian.png" alt="Obsidian Night 5-segment anatomical body map for Cult Smart Scale Pro">
+          <figcaption>Pro 8E Segmental Body Map</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <section id="hardware">
+      <h2>Supported Smart Scales</h2>
+      <p class="section-sub">Automatic tier adaptation keeps every chart, body map, and Health Connect write truthful to your hardware.</p>
+      <img class="hero-visual" src="assets/hardware-matrix.svg" alt="Hardware protocol comparison matrix between CS-BF01 4-electrode and Cult Smart Scale Pro 8-electrode" style="margin-bottom: 18px;">
+      <table>
+        <thead>
+          <tr>
+            <th>Capability</th>
+            <th>Cult Smart Scale (CS-BF01)</th>
+            <th>Cult Smart Scale Pro (8E)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Electrode Layout</td>
+            <td>4 ITO footplate sensors</td>
+            <td>4 foot sensors + 4 retractable handle sensors</td>
+          </tr>
+          <tr>
+            <td>GATT Frames Decoded</td>
+            <td><code>0xCF</code> weight + BH11 24-bit 50 kHz Z + <code>0xC0</code> HR</td>
+            <td><code>0xCF</code> + <code>0xBE</code> dual-freq 10-ch (<code>20/100 kHz</code>) + <code>0xDF</code></td>
+          </tr>
+          <tr>
+            <td>Computed Metrics</td>
+            <td>25 whole-body consumer metrics (<code>STANDARD</code>)</td>
+            <td>75-metric catalog including 5-segment limbs (<code>PRO</code>)</td>
+          </tr>
+          <tr>
+            <td>Household Profiles &amp; Sync</td>
+            <td>Up to 10 isolated members; Primary-only Health Connect</td>
+            <td>Up to 10 isolated members; Primary-only Health Connect</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section id="architecture">
+      <h2>System Architecture</h2>
+      <p class="section-sub">Single-source-of-truth local persistence with optional self-hosted Bring-Your-Own-Database templates.</p>
+      <img class="hero-visual" src="assets/architecture.svg" alt="OpenCult 15-module local-first and BYOD architecture diagram">
+    </section>
+
+    <section id="faq">
+      <h2>Frequently Asked Questions</h2>
+      <div class="faq-list">
+        <article class="faq-item">
+          <h3>Does OpenCult require an account, internet connection, or location permission?</h3>
+          <p>No. OpenCult works completely offline, displays zero login screens, and declares <code>neverForLocation</code> on Android 12+ <code>BLUETOOTH_SCAN</code> so you never grant GPS access to step on a scale.</p>
+        </article>
+        <article class="faq-item">
+          <h3>How do I restore my data on a new phone?</h3>
+          <p>Tap <strong>Export Encrypted Backup</strong> inside Settings to save a <code>.opencult</code> file via Android's native file picker. On a fresh install, tap <strong>Restore from Backup</strong> on Onboarding Step 1 and enter your passphrase; Smart Merge replaces the empty default placeholder automatically.</p>
+        </article>
+        <article class="faq-item">
+          <h3>Can I inspect or export raw spreadsheets?</h3>
+          <p>Yes. Alongside <code>.opencult</code> encrypted archives, Settings offers SHA-256-verified plain JSON exports (developer-friendly and backward-compatible with v1 bundles) plus RFC-4180 formula-safe CSV spreadsheets.</p>
+        </article>
+        <article class="faq-item">
+          <h3>Is OpenCult official Cult.fit software?</h3>
+          <p>No. OpenCult is an independent GPL-3.0-or-later interoperability project built for device owners and contributors, with zero affiliation with Curefit Healthcare Pvt. Ltd., Cult.fit, or Cultsport.</p>
+        </article>
+      </div>
+    </section>
+
+    <footer>
+      <p>
+        <strong>OpenCult</strong> is free software licensed under <strong>GPL-3.0-or-later</strong>.
+        Contribute on <a href="https://github.com/imsovikde/OpenCult">GitHub</a>, browse <a href="llms-full.txt">llms-full.txt</a>, or read the <a href="https://github.com/imsovikde/OpenCult/blob/main/SECURITY.md">Security Policy</a>.
+      </p>
+    </footer>
+  </main>
+</body>
+</html>

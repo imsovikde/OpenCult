@@ -7,19 +7,26 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
 
 data class SupabaseConfig(
-    val url: String,
-    val anonKey: String,
+    val url: String = "",
+    val anonKey: String = "",
     val turnstileSiteKey: String = "",
+    val backendKind: ByodBackendKind = ByodBackendKind.NONE,
 ) {
     val isConfigured: Boolean
         get() = url.startsWith("https://") && anonKey.isNotBlank()
 
     val turnstileEnabled: Boolean
         get() = isConfigured && turnstileSiteKey.isNotBlank()
+
+    companion object {
+        val Dormant = SupabaseConfig()
+    }
 }
 
 data class SyncStatusSnapshot(
     val backendConfigured: Boolean = false,
+    val backendKind: ByodBackendKind = ByodBackendKind.NONE,
+    val byodReady: Boolean = false,
     val isSignedIn: Boolean = false,
     val accountId: String? = null,
     val userEmail: String? = null,

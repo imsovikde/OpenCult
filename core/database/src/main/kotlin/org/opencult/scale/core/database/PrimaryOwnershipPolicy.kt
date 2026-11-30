@@ -62,7 +62,7 @@ object PrimaryOwnershipPolicy {
         db: OpenCultDatabase,
         accountId: String? = null,
         nowMs: Long = System.currentTimeMillis(),
-        enqueueOutbox: Boolean = true,
+        enqueueOutbox: Boolean = false,
     ): HouseholdProfileEntity? = db.withTransaction {
         val active = db.householdProfileDao().getActiveProfiles()
             .filter { accountId == null || it.accountId == accountId }

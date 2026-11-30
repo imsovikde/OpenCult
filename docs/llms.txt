@@ -1,0 +1,16 @@
+# OpenCult
+
+> Unofficial open-source, zero-account, local-first Android companion application for Cult Smart Scale (CS-BF01, 4-electrode) and Cult Smart Scale Pro (8E, 8-electrode) smart body composition scales, licensed under GPL-3.0-or-later.
+
+OpenCult reads raw Bluetooth Low Energy (`0xCF`, `0xBE`, `0xDF`) telemetry directly on-device, computes up to 75 bioelectrical impedance analysis (BIA) body composition metrics offline, syncs primary member readings two-way with Google Health Connect (and optional Samsung Health), isolates up to 10 household profiles on one device, and exports 100% lossless passphrase-encrypted `.opencult` (`PBKDF2WithHmacSHA256` + `AES-256-GCM`) backups without touching maintainer cloud infrastructure.
+
+## Key Links
+
+- [Source Code & Releases](https://github.com/imsovikde/OpenCult): GitHub repository, APK releases, and source code across 15 Gradle modules.
+- [Wiki Home](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Home.md): Documentation overview covering protocols, BIA math, Health Connect, encrypted backups, and BYOD templates.
+- [Supported Scales & BLE Protocols](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Supported-Scales-and-BLE-Protocols.md): GATT UUIDs (`0xFFF0`/`0xFFF4`/`0xFFF1`), BH11 24-bit `0xCF` impedance decoding, and `0xBE` 10-channel frames.
+- [Body Composition Math & 75 Metrics](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Body-Composition-Math-and-75-Metrics.md): Whole-body (`STANDARD`, 25 metrics) vs segmental (`PRO`, 75 metrics) calculation rules and zero-fabrication contract.
+- [Health Connect & Samsung Health Sync](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Health-Connect-and-Samsung-Health.md): Primary Member isolation rules and dual-flavor (`sdkStub` / `sdkEnabled`) Samsung Health architecture.
+- [Encrypted Backup & Restore](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Encrypted-Backup-and-Restore.md): `.opencult` cryptography (`PBKDF2WithHmacSHA256` 310k + `AES-256-GCM`), verified JSON, safe CSV, and Smart Merge fresh-install restore.
+- [BYOD Architecture](https://github.com/imsovikde/OpenCult/blob/main/docs/BYOD_ARCHITECTURE.md): Self-hosted Supabase Postgres (RLS) and Cloudflare Workers + D1 templates.
+- [Full Technical Reference (llms-full.txt)](https://imsovikde.github.io/OpenCult/llms-full.txt): Complete hardware, protocol, encryption, and database schema facts in one plain-text document.

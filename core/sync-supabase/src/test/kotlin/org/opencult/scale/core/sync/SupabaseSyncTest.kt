@@ -277,7 +277,7 @@ class SupabaseSyncTest {
             [{
               "id": "p-sync-1",
               "account_id": "$accountId",
-              "display_name": "Souvik",
+              "display_name": "Alex",
               "avatar_color": "#2185F7",
               "biological_sex": "male",
               "birth_date": "1995-05-14",

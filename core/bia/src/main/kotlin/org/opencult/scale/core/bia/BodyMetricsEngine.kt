@@ -190,21 +190,17 @@ object BodyMetricsEngine {
 
         val heightM = anthropometry.heightCm / 100.0
         val sexCode = if (anthropometry.sex == BiologicalSex.MALE) 1.0 else 0.0
-        val bmi = weightKg / (heightM * heightM)
-        val (bmiCategoryCode, bmiCategoryLabel) = whoBmiCategory(bmi)
+        val rawBmi = weightKg / (heightM * heightM)
+        val (rawBmiCategoryCode, rawBmiCategoryLabel) = whoBmiCategory(rawBmi)
 
         // Devine (1974) Ideal Body Weight (M-04)
         val heightInches = anthropometry.heightCm / 2.54
         val devineBase = if (anthropometry.sex == BiologicalSex.MALE) 50.0 else 45.5
-        val idealWeightKg = (devineBase + 2.3 * (heightInches - 60.0)).coerceIn(35.0, 140.0)
-        val weightDeltaToTarget = weightKg - (anthropometry.targetWeightKg ?: idealWeightKg)
-        val obesityDegreePct = ((weightKg - idealWeightKg) / idealWeightKg) * 100.0
+        val rawIdealWeightKg = (devineBase + 2.3 * (heightInches - 60.0)).coerceIn(35.0, 140.0)
+        val rawWeightDeltaToTarget = weightKg - (anthropometry.targetWeightKg ?: rawIdealWeightKg)
+        val rawObesityDegreePct = ((weightKg - rawIdealWeightKg) / rawIdealWeightKg) * 100.0
 
         val validHr = heartRateBpm?.takeIf { it in 25..240 }
-        val cardiacIndexScore = validHr?.let { hr ->
-            val idealHr = if (anthropometry.athleteMode) 56.0 else 66.0
-            (100.0 - abs(hr - idealHr) * 1.15).roundToInt().coerceIn(30, 99)
-        }
 
         val z50 = when (tier) {
             ScaleTier.CULT_PRO_8E -> dualFreqImpedance!!.wholeBody50KhzEquivalentOhm
@@ -237,12 +233,32 @@ object BodyMetricsEngine {
             coleRinf = null
         }
 
-        val standardWeightKg = (22.0 * heightM * heightM).coerceIn(35.0, 140.0)
+        val rawStandardWeightKg = (22.0 * heightM * heightM).coerceIn(35.0, 140.0)
         val hasBia = z50 != null && tier != ScaleTier.MANUAL_OR_IMPORT
+        val bmi: Double? = if (hasBia) rawBmi else null
+        val bmiCategoryCode: Double? = if (hasBia) rawBmiCategoryCode else null
+        val bmiCategoryLabel: String? = if (hasBia) rawBmiCategoryLabel else null
+        val idealWeightKg: Double? = if (hasBia) rawIdealWeightKg else null
+        val weightDeltaToTarget: Double? = if (hasBia) rawWeightDeltaToTarget else null
+        val obesityDegreePct: Double? = if (hasBia) rawObesityDegreePct else null
+        val standardWeightKg: Double? = if (hasBia) rawStandardWeightKg else null
+        val cardiacIndexScore: Int? = if (hasBia) {
+            validHr?.let { hr ->
+                val idealHr = if (anthropometry.athleteMode) 56.0 else 66.0
+                (100.0 - abs(hr - idealHr) * 1.15).roundToInt().coerceIn(30, 99)
+            }
+        } else {
+            null
+        }
         val compositionProvenance = when {
             tier == ScaleTier.CULT_PRO_8E -> MetricProvenance.DERIVED_8E_BIA
             hasBia -> MetricProvenance.DERIVED_4E_BIA
             else -> MetricProvenance.UNAVAILABLE_ON_TIER
+        }
+        val estimateProvenance = if (hasBia) {
+            MetricProvenance.ANTHROPOMETRIC_ESTIMATE
+        } else {
+            MetricProvenance.UNAVAILABLE_ON_TIER
         }
         val noBiaStatus = "Electrodes Not Touched"
         val isMale = anthropometry.sex == BiologicalSex.MALE
@@ -329,7 +345,7 @@ object BodyMetricsEngine {
             fmi = fm / (heightM * heightM)
             ffmi = ffm / (heightM * heightM)
 
-            val vf = ((bf * 0.32) + (bmi * 0.18) + (if (isMale) 1.2 else 0.4) - 4.5).coerceIn(1.0, 30.0)
+            val vf = ((bf * 0.32) + (rawBmi * 0.18) + (if (isMale) 1.2 else 0.4) - 4.5).coerceIn(1.0, 30.0)
             val vfKg = fm * (0.06 + vf * 0.008).coerceIn(0.05, 0.28)
             visceralFatIndex = vf
             visceralFatMassKg = vfKg
@@ -395,12 +411,12 @@ object BodyMetricsEngine {
             val compScore = (
                 100.0 -
                     abs(bf - idealBf) * 1.4 -
-                    abs(bmi - 22.0) * 1.6 -
+                    abs(rawBmi - 22.0) * 1.6 -
                     (vf - 8.0).coerceAtLeast(0.0) * 1.5
                 ).roundToInt().coerceIn(25, 99)
             score = compScore
 
-            val targetWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
+            val targetWeight = (anthropometry.targetWeightKg ?: rawIdealWeightKg).coerceIn(30.0, 220.0)
             val wControl = targetWeight - weightKg
             weightControlKgVal = wControl
             fatControlKgVal = (weightKg * (idealBf / 100.0)) - fm
@@ -452,7 +468,7 @@ object BodyMetricsEngine {
             waistHipRatioVal = (
                 (if (isMale) 0.84 else 0.75) +
                     (vf - 6.0) * 0.011 +
-                    (bmi - 22.0) * 0.004
+                    (rawBmi - 22.0) * 0.004
                 ).coerceIn(0.68, 1.15)
 
             if (tier == ScaleTier.CULT_PRO_8E && dualFreqImpedance != null) {
@@ -622,7 +638,7 @@ object BodyMetricsEngine {
             )
         }
 
-        val targetGoalWeight = (anthropometry.targetWeightKg ?: idealWeightKg).coerceIn(30.0, 220.0)
+        val targetGoalWeight = (anthropometry.targetWeightKg ?: rawIdealWeightKg).coerceIn(30.0, 220.0)
         val bfLowPct = if (isMale) 10.0 else 18.0
         val bfHighPct = if (isMale) 20.0 else 28.0
         val tbwLowPct = if (isMale) 52.0 else 47.0
@@ -636,36 +652,44 @@ object BodyMetricsEngine {
             item(
                 "M-01", "weight_kg", "Weight", weightKg, "kilograms", MetricCategory.CORE_WEIGHT,
                 MetricProvenance.DIRECT_HARDWARE, "Measured", 2,
-                referenceRange = MetricReferenceRange(
-                    min = (idealWeightKg * 0.72).coerceAtLeast(30.0),
-                    lowOptimal = (idealWeightKg * 0.90).coerceAtLeast(35.0),
-                    highOptimal = (idealWeightKg * 1.10),
-                    max = (idealWeightKg * 1.45),
-                ),
+                referenceRange = if (hasBia) {
+                    MetricReferenceRange(
+                        min = (rawIdealWeightKg * 0.72).coerceAtLeast(30.0),
+                        lowOptimal = (rawIdealWeightKg * 0.90).coerceAtLeast(35.0),
+                        highOptimal = (rawIdealWeightKg * 1.10),
+                        max = (rawIdealWeightKg * 1.45),
+                    )
+                } else {
+                    null
+                },
                 description = "Total body weight measured directly on the scale.",
             ),
             item(
                 "M-02", "bmi", "Body Mass Index", bmi, "kilograms per square meter", MetricCategory.CORE_WEIGHT,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                when {
-                    bmi < 18.5 -> "Low"
-                    bmi <= 24.9 -> "Healthy"
-                    bmi < 30.0 -> "Above Target"
-                    else -> "High"
-                },
+                estimateProvenance,
+                bmi?.let {
+                    when {
+                        it < 18.5 -> "Low"
+                        it <= 24.9 -> "Healthy"
+                        it < 30.0 -> "Above Target"
+                        else -> "High"
+                    }
+                } ?: noBiaStatus,
                 1,
-                referenceRange = MetricReferenceRange(14.0, 18.5, 24.9, 40.0),
+                referenceRange = if (hasBia) MetricReferenceRange(14.0, 18.5, 24.9, 40.0) else null,
                 description = "Body weight relative to your height squared, used as a broad screening reference.",
             ),
             item(
                 "M-03", "who_bmi_category", "Body Mass Category", bmiCategoryCode, "", MetricCategory.CORE_WEIGHT,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE, bmiCategoryLabel, 0, bmiCategoryLabel,
+                estimateProvenance, bmiCategoryLabel ?: noBiaStatus, 0, bmiCategoryLabel ?: "--",
                 description = "Standard weight category derived from your height and weight.",
             ),
             item(
                 "M-04", "ideal_weight_kg", "Healthy Target Weight", idealWeightKg, "kilograms", MetricCategory.CORE_WEIGHT,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE, "Reference Band", 1,
-                referenceRange = MetricReferenceRange(idealWeightKg * 0.75, idealWeightKg * 0.92, idealWeightKg * 1.08, idealWeightKg * 1.35),
+                estimateProvenance, if (idealWeightKg != null) "Reference Band" else noBiaStatus, 1,
+                referenceRange = idealWeightKg?.let {
+                    MetricReferenceRange(it * 0.75, it * 0.92, it * 1.08, it * 1.35)
+                },
                 description = "Reference healthy weight estimated from your height and biological sex.",
             ),
             item(
@@ -675,12 +699,12 @@ object BodyMetricsEngine {
                 weightDeltaToTarget,
                 "kilograms",
                 MetricCategory.CORE_WEIGHT,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                if (abs(weightDeltaToTarget) <= 1.5) "On Target" else "Goal Difference",
+                estimateProvenance,
+                weightDeltaToTarget?.let { if (abs(it) <= 1.5) "On Target" else "Goal Difference" } ?: noBiaStatus,
                 1,
-                String.format(Locale.US, "%+.1f", weightDeltaToTarget),
+                weightDeltaToTarget?.let { String.format(Locale.US, "%+.1f", it) },
                 standardConsumerVisible = false,
-                referenceRange = MetricReferenceRange(-20.0, -1.5, 1.5, 20.0),
+                referenceRange = if (hasBia) MetricReferenceRange(-20.0, -1.5, 1.5, 20.0) else null,
                 description = "Difference between today's weight and your saved goal weight.",
             ),
 
@@ -696,9 +720,9 @@ object BodyMetricsEngine {
             item(
                 "M-07", "cardiac_index_score", "Heart Health Score", cardiacIndexScore?.toDouble(), "out of 100", MetricCategory.CORE_WEIGHT,
                 if (cardiacIndexScore != null) MetricProvenance.DERIVED_4E_BIA else MetricProvenance.UNAVAILABLE_ON_TIER,
-                if (cardiacIndexScore != null) (if (cardiacIndexScore >= 75) "Strong" else "Keep Watching") else "Not Measured",
+                if (cardiacIndexScore != null) (if (cardiacIndexScore >= 75) "Strong" else "Keep Watching") else if (hasBia) "Not Measured" else noBiaStatus,
                 0,
-                referenceRange = MetricReferenceRange(30.0, 75.0, 99.0, 100.0),
+                referenceRange = if (hasBia) MetricReferenceRange(30.0, 75.0, 99.0, 100.0) else null,
                 description = "Pulse readiness score comparing your measured standing pulse with typical resting norms.",
             ),
 
@@ -815,8 +839,10 @@ object BodyMetricsEngine {
             ),
             item(
                 "M-20", "obesity_degree_pct", "Weight Variation vs Ideal", obesityDegreePct, "percent", MetricCategory.ADIPOSITY,
-                MetricProvenance.ANTHROPOMETRIC_ESTIMATE, if (obesityDegreePct in -10.0..10.0) "Balanced" else "Compared to Ideal", 1,
-                referenceRange = MetricReferenceRange(-30.0, -10.0, 10.0, 50.0),
+                estimateProvenance,
+                obesityDegreePct?.let { if (it in -10.0..10.0) "Balanced" else "Compared to Ideal" } ?: noBiaStatus,
+                1,
+                referenceRange = if (hasBia) MetricReferenceRange(-30.0, -10.0, 10.0, 50.0) else null,
                 description = "Percentage difference above or below your healthy reference weight.",
             ),
 
@@ -1181,10 +1207,12 @@ object BodyMetricsEngine {
                     standardWeightKg,
                     "kilograms",
                     MetricCategory.CORE_WEIGHT,
-                    MetricProvenance.ANTHROPOMETRIC_ESTIMATE,
-                    if (abs(weightKg - standardWeightKg) <= standardWeightKg * 0.08) "Balanced" else "Reference Point",
+                    estimateProvenance,
+                    standardWeightKg?.let {
+                        if (abs(weightKg - it) <= it * 0.08) "Balanced" else "Reference Point"
+                    } ?: noBiaStatus,
                     1,
-                    referenceRange = MetricReferenceRange(18.5 * heightM * heightM, 20.0 * heightM * heightM, 24.0 * heightM * heightM, 29.9 * heightM * heightM),
+                    referenceRange = if (hasBia) MetricReferenceRange(18.5 * heightM * heightM, 20.0 * heightM * heightM, 24.0 * heightM * heightM, 29.9 * heightM * heightM) else null,
                     description = "Standard healthy body weight for your height based on an adult body mass target of twenty-two.",
                 ),
                 item(

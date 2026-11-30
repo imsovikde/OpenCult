@@ -408,6 +408,6 @@ fun BodyMapContent(
 @Composable
 private fun BodyMapLockedPreview() {
     OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
-        BodyMapContent(BodyMapUiState(memberName = "Souvik"))
+        BodyMapContent(BodyMapUiState(memberName = "Alex"))
     }
 }

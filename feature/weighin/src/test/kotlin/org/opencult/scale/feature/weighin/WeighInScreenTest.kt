@@ -176,7 +176,7 @@ class WeighInScreenTest {
         var switchedTo: String? = null
         var viewedId: String? = null
         val p1 = HouseholdProfileEntity(
-            id = "p1", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            id = "p1", accountId = "acc", displayName = "Alex", avatarColor = "#2185F7",
             biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
             activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
             createdAtMs = 1L, updatedAtMs = 1L,
@@ -213,7 +213,7 @@ class WeighInScreenTest {
                         isCommitting = false,
                         commitResult = WeighInCommitResult(
                             measurementId = "m-99",
-                            assignedProfileName = "Souvik",
+                            assignedProfileName = "Alex",
                             isAmbiguous = false,
                             ambiguousCandidates = emptyList(),
                             hcWrittenRecords = 8,
@@ -239,7 +239,7 @@ class WeighInScreenTest {
         composeRule.onNodeWithText("View Full Report").performScrollTo().performClick()
         assertThat(viewedId).isEqualTo("m-99")
 
-        composeRule.onNodeWithText("Souvik  (Switch)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Alex  (Switch)").performScrollTo().performClick()
         composeRule.onNodeWithText("Anita").performClick()
         assertThat(switchedTo).isEqualTo("p2")
     }
@@ -323,5 +323,106 @@ class WeighInScreenTest {
 
         composeRule.onNodeWithText("Electrodes Not Touched").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Foot Sensors Active").assertDoesNotExist()
+        composeRule.onNodeWithTag("weighin_3d_visualizer").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Open bare-foot circuit. Ensure bare soles and heels touch all four silver pads; holding live connection until sensors close or the scale powers off.",
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun partial_contact_shows_honest_warning_chip_banner_and_3d_open_circuit_semantics() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                WeighInContent(
+                    bleState = BleHardwareUiState(
+                        hasPermissions = true,
+                        isBluetoothEnabled = true,
+                        session = ScaleSessionSnapshot(
+                            phase = WeighInPhase.MEASURING_BODY_COMPOSITION,
+                            detectedTier = ScaleTier.CULT_BF01_4E,
+                            liveWeightKg = 78.15,
+                            hasElectrodeContact = false,
+                            electrodeDiagnostics = org.opencult.scale.core.ble.ScaleElectrodeDiagnostics(
+                                status = org.opencult.scale.core.ble.ElectrodeContactStatus.PARTIAL_CONTACT,
+                                footCircuitClosed = false,
+                                faultSegments = setOf(
+                                    org.opencult.scale.core.ble.ElectrodeSegment.LEFT_FOOT_PAD,
+                                    org.opencult.scale.core.ble.ElectrodeSegment.RIGHT_FOOT_PAD,
+                                ),
+                            ),
+                        ),
+                    ),
+                    memberContext = WeighInMemberContext(memberLockEnabled = false),
+                    selectedTier = ScaleTier.CULT_BF01_4E,
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    isCommitting = false,
+                    onSelectTier = {},
+                    onToggleMemberLock = {},
+                    onScanOrGateClick = {},
+                    onRequestBlePermissions = {},
+                    onOpenAppSettings = {},
+                    onConnectDiscovered = {},
+                    onConfirmFeetOnly = {},
+                    onCommitMeasurement = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Partial Pad Contact").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Foot Sensors Active").assertDoesNotExist()
+        composeRule.onNodeWithText(
+            "Partial corner pad contact detected. Place both bare heels and forefeet evenly across all four corner metal pads.",
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun weight_jump_confirmation_sheet_asks_explicitly_is_this_really_members_weight() {
+        val alex = HouseholdProfileEntity(
+            id = "p-alex",
+            accountId = "acc-1",
+            displayName = "Alex",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1994-01-01",
+            heightCm = 176.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            sortOrder = 0,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+        val sam = alex.copy(id = "p-sam", displayName = "Sam", isPrimaryHcUser = false, sortOrder = 1)
+        var confirmedId: String? = null
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                WeighInMemberConfirmationSheet(
+                    result = WeighInCommitResult(
+                        measurementId = "m-jump-1",
+                        assignedProfileName = "Alex",
+                        isAmbiguous = true,
+                        ambiguousCandidates = listOf(alex, sam),
+                        hcWrittenRecords = 0,
+                        hcStatusNote = null,
+                        weightJumpConfirmationRequired = true,
+                        proposedProfileName = "Alex",
+                        previousConfirmedWeightKg = 74.80,
+                        weightDeltaKg = 1.65,
+                        measuredWeightKg = 76.45,
+                    ),
+                    onConfirmProfile = { confirmedId = it },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Is this really Alex's weight?").assertIsDisplayed()
+        composeRule.onNodeWithText("Yes, this is Alex").assertIsDisplayed()
+        composeRule.onNodeWithText("76.45 kg vs recent 74.80 kg (+1.65 kg)").assertIsDisplayed()
+        composeRule.onNodeWithText("No, assign to Sam").assertIsDisplayed()
+        composeRule.onNodeWithText("Yes, this is Alex").performClick()
+        assertThat(confirmedId).isEqualTo("p-alex")
     }
 }

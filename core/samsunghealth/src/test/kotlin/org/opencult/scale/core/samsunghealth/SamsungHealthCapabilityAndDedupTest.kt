@@ -46,11 +46,11 @@ class SamsungHealthCapabilityAndDedupTest {
 
     @Test
     fun switching_standard_to_pro_updates_capability_scope_and_hides_pro_items_under_standard() = runTest {
-        val stdSnap = gateway.inspectCapabilitySnapshot(ScaleCapabilityMode.STANDARD, "Souvik")
+        val stdSnap = gateway.inspectCapabilitySnapshot(ScaleCapabilityMode.STANDARD, "Alex")
         assertThat(stdSnap.scaleModelName).isEqualTo("Cult Smart Scale")
         assertThat(stdSnap.consumerParameters.any { it.isProOnly }).isFalse()
 
-        val proSnap = gateway.inspectCapabilitySnapshot(ScaleCapabilityMode.PRO, "Souvik")
+        val proSnap = gateway.inspectCapabilitySnapshot(ScaleCapabilityMode.PRO, "Alex")
         assertThat(proSnap.scaleModelName).isEqualTo("Cult Smart Scale Pro")
         assertThat(proSnap.consumerParameters.count { it.isProOnly }).isEqualTo(2)
     }

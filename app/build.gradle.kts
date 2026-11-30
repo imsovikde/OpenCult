@@ -1,4 +1,3 @@
-import java.io.File
 import java.util.Properties
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
@@ -8,44 +7,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
-}
-
-fun loadDotEnvPublicOnly(envFile: File): Map<String, String> {
-    if (!envFile.exists()) return emptyMap()
-    val allowedKeys = setOf(
-        "OPENCULT_SUPABASE_URL",
-        "OPENCULT_SUPABASE_ANON_KEY",
-        "OPENCULT_TURNSTILE_SITE_KEY",
-    )
-    val result = mutableMapOf<String, String>()
-    envFile.forEachLine { rawLine ->
-        val line = rawLine.trim()
-        if (line.isEmpty() || line.startsWith("#")) return@forEachLine
-        val eqIdx = line.indexOf('=')
-        if (eqIdx <= 0) return@forEachLine
-        val key = line.substring(0, eqIdx).trim()
-        if (key !in allowedKeys) return@forEachLine
-        var value = line.substring(eqIdx + 1).trim()
-        if ((value.startsWith("\"") && value.endsWith("\"")) ||
-            (value.startsWith("'") && value.endsWith("'"))
-        ) {
-            value = value.substring(1, value.length - 1)
-        }
-        result[key] = value
-    }
-    return result
-}
-
-fun escapeBuildConfig(raw: String): String =
-    raw.replace("\\", "\\\\").replace("\"", "\\\"")
-
-val dotEnv = loadDotEnvPublicOnly(rootProject.file(".env.local"))
-val supabaseUrl = (dotEnv["OPENCULT_SUPABASE_URL"] ?: System.getenv("OPENCULT_SUPABASE_URL") ?: "").trim()
-val supabaseAnonKey = (dotEnv["OPENCULT_SUPABASE_ANON_KEY"] ?: System.getenv("OPENCULT_SUPABASE_ANON_KEY") ?: "").trim()
-val turnstileSiteKey = (dotEnv["OPENCULT_TURNSTILE_SITE_KEY"] ?: System.getenv("OPENCULT_TURNSTILE_SITE_KEY") ?: "").trim()
-
-if (supabaseUrl.isNotEmpty() && !supabaseUrl.startsWith("https://")) {
-    throw GradleException("OPENCULT_SUPABASE_URL must use https:// (found non-HTTPS scheme)")
 }
 
 val keystorePropsFile = rootProject.file("keystore.properties")
@@ -99,9 +60,7 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "SUPABASE_URL", "\"${escapeBuildConfig(supabaseUrl)}\"")
-        buildConfigField("String", "SUPABASE_ANON_KEY", "\"${escapeBuildConfig(supabaseAnonKey)}\"")
-        buildConfigField("String", "TURNSTILE_SITE_KEY", "\"${escapeBuildConfig(turnstileSiteKey)}\"")
+        buildConfigField("Boolean", "CLOUD_SYNC_ENABLED", "false")
     }
 
     signingConfigs {
