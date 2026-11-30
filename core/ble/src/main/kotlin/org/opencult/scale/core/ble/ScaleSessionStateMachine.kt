@@ -361,10 +361,10 @@ class ScaleSessionStateMachine(
                         finalizeBf01OrFeetOnly(frame.weightKg, hrBpm)
                     } else {
                         // Scale emitted 0xC0 with zero/invalid BPM or incomplete pad circuit: never finalize early with fake contact.
-                        val livePhase = if (contactDetected) {
-                            WeighInPhase.MEASURING_HEART_RATE
-                        } else {
-                            WeighInPhase.WEIGHT_ONLY_LOCKED
+                        val livePhase = when {
+                            contactDetected -> WeighInPhase.MEASURING_HEART_RATE
+                            hasPartialUnstableContact -> WeighInPhase.MEASURING_BODY_COMPOSITION
+                            else -> WeighInPhase.WEIGHT_ONLY_LOCKED
                         }
                         val status = when {
                             contactDetected -> ElectrodeContactStatus.HEART_RATE_ACTIVE
@@ -551,7 +551,8 @@ class ScaleSessionStateMachine(
     }
 
     private fun finalizeBf01OrFeetOnly(weightKg: Double, hr: Int?) {
-        val verifiedZ = latestSingleFreqImp ?: csBf01ImpedanceCandidates.singleOrNull()
+        val verifiedZ = latestSingleFreqImp
+            ?: if (hr != null) csBf01ImpedanceCandidates.singleOrNull() else null
         val effectiveRequestedTier = if (verifiedZ != null) ScaleTier.CULT_BF01_4E else ScaleTier.CULT_PRO_FEET_ONLY
         val report = BodyMetricsEngine.calculate(
             anthropometry = anthropometry,

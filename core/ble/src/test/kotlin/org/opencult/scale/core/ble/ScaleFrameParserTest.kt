@@ -537,6 +537,15 @@ class ScaleFrameParserTest {
         assertThat(singleBrush.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.PARTIAL_CONTACT)
         assertThat(singleBrush.electrodeDiagnostics.footCircuitClosed).isFalse()
 
+        // Disconnecting / early save immediately after a single brushed packet must also refuse unverified BIA
+        val earlyBrushSm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        earlyBrushSm.markConnecting("Cult Smart Scale", "CF:EA:06:10:52:42").also { earlyBrushSm.markConnected(1_000L) }
+        earlyBrushSm.onRawPacket("fff4", withXor("cf0000401f0000000001"), timestampMs = 1_300L)
+        earlyBrushSm.onRawPacket("fff4", "cff094871eb4b70b00003a".hexToByteArray(), timestampMs = 1_600L)
+        val brushDisconnectSave = earlyBrushSm.confirmEarlySave()
+        assertThat(brushDisconnectSave.completedReport?.hasMeasuredBia).isFalse()
+        assertThat(brushDisconnectSave.completedReport?.z50KhzOhm).isNull()
+
         // 2 consecutive open-circuit frames (`2-2` pads / open tetrapolar loop) clear stale partial impedance
         sm.onRawPacket("fff4", withXor("cf0000871e0000000000"), timestampMs = 2_000L)
         val steadyOpen = sm.onRawPacket("fff4", withXor("cf0000871e0000000000"), timestampMs = 2_400L)
