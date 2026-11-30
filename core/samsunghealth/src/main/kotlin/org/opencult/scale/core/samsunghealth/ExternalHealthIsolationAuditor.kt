@@ -4,6 +4,7 @@ import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.opencult.scale.core.database.CloudOutboxEnabled
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.PrimaryOwnershipPolicy
 import org.opencult.scale.core.healthconnect.HealthConnectGateway
@@ -22,13 +23,20 @@ class ExternalHealthIsolationAuditor @Inject constructor(
     private val db: OpenCultDatabase,
     private val healthConnectGateway: HealthConnectGateway,
     private val samsungHealthGateway: SamsungHealthGateway,
+    @param:CloudOutboxEnabled private val cloudOutboxEnabled: Boolean,
 ) {
+    constructor(
+        db: OpenCultDatabase,
+        healthConnectGateway: HealthConnectGateway,
+        samsungHealthGateway: SamsungHealthGateway,
+    ) : this(db, healthConnectGateway, samsungHealthGateway, false)
+
     suspend fun purgeNonPrimarySyncedRecords(accountId: String? = null): IsolationPurgeReport =
         withContext(Dispatchers.IO) {
             val winner = PrimaryOwnershipPolicy.normalizeIfMultiplePrimaries(
                 db = db,
                 accountId = accountId,
-                enqueueOutbox = true,
+                enqueueOutbox = cloudOutboxEnabled,
             )
             val activeProfiles = db.householdProfileDao().getActiveProfiles()
                 .filter { accountId == null || it.accountId == accountId }
