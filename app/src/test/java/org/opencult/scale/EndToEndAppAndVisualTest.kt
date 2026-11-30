@@ -18,6 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -55,6 +58,11 @@ import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultDestination
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
 import org.opencult.scale.core.designsystem.components.OverviewWaveSparkline
+import org.opencult.scale.core.designsystem.components.Scale3dCadVisualizer
+import org.opencult.scale.core.designsystem.components.ScaleCadModel
+import org.opencult.scale.core.designsystem.components.ScaleCadSegment
+import org.opencult.scale.core.designsystem.components.ScaleCadStage
+import org.opencult.scale.core.designsystem.components.ScaleCadUiState
 import org.opencult.scale.core.designsystem.components.SegmentTier
 import org.opencult.scale.core.designsystem.components.SparkBarEntry
 import org.opencult.scale.core.designsystem.components.StippledBarChart
@@ -349,6 +357,112 @@ class EndToEndAppAndVisualTest {
         assertThat(
             MainViewModel.shouldAutoOpenWeighIn(org.opencult.scale.core.ble.WeighInPhase.MEASURING_HEART_RATE, 78.15),
         ).isTrue()
+    }
+
+    @Test
+    fun render_and_capture_3d_visualizer_states_daylight_and_obsidian() {
+        var rootView: View? = null
+
+        @Composable
+        fun CadHarness(mode: OpenCultThemeMode, cadState: ScaleCadUiState) {
+            OpenCultTheme(mode = mode, reducedMotionOverride = false) {
+                rootView = LocalView.current
+                val colors = OpenCultTheme.colors
+                Box(
+                    modifier = Modifier.fillMaxSize().background(colors.canvas).padding(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    OpenCultBentoCard(
+                        modifier = Modifier.fillMaxWidth().height(340.dp),
+                        containerColor = colors.elevatedSurface,
+                        shape = OpenCultTheme.shapes.heroSquircle,
+                    ) {
+                        Scale3dCadVisualizer(
+                            state = cadState,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+        }
+
+        var currentMode by mutableStateOf(OpenCultThemeMode.DAYLIGHT)
+        var currentCad by mutableStateOf(
+            ScaleCadUiState(
+                model = ScaleCadModel.STANDARD_4E,
+                stage = ScaleCadStage.ELECTRODE_WARNING,
+                deviceDetected = true,
+                footCircuitClosed = false,
+                isPartialContact = true,
+                liveWeightKg = 78.15,
+                faultSegments = setOf(ScaleCadSegment.LEFT_FOOT_PAD, ScaleCadSegment.RIGHT_FOOT_PAD),
+            ),
+        )
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent { CadHarness(currentMode, currentCad) }
+
+        val states = listOf(
+            "visual_3d_daylight_partial_2pad.png" to (
+                OpenCultThemeMode.DAYLIGHT to ScaleCadUiState(
+                    model = ScaleCadModel.STANDARD_4E,
+                    stage = ScaleCadStage.ELECTRODE_WARNING,
+                    deviceDetected = true,
+                    footCircuitClosed = false,
+                    isPartialContact = true,
+                    liveWeightKg = 78.15,
+                    faultSegments = setOf(ScaleCadSegment.LEFT_FOOT_PAD, ScaleCadSegment.RIGHT_FOOT_PAD),
+                )
+            ),
+            "visual_3d_daylight_hr_68bpm.png" to (
+                OpenCultThemeMode.DAYLIGHT to ScaleCadUiState(
+                    model = ScaleCadModel.STANDARD_4E,
+                    stage = ScaleCadStage.MEASURING_HEART_RATE,
+                    deviceDetected = true,
+                    footCircuitClosed = true,
+                    liveWeightKg = 78.15,
+                    heartRateBpm = 68,
+                    activeSegments = setOf(ScaleCadSegment.LEFT_FOOT_PAD, ScaleCadSegment.RIGHT_FOOT_PAD),
+                )
+            ),
+            "visual_3d_obsidian_bia_locked.png" to (
+                OpenCultThemeMode.OBSIDIAN to ScaleCadUiState(
+                    model = ScaleCadModel.STANDARD_4E,
+                    stage = ScaleCadStage.LOCKED_COMPLETE,
+                    deviceDetected = true,
+                    footCircuitClosed = true,
+                    liveWeightKg = 78.15,
+                    heartRateBpm = 68,
+                    activeSegments = setOf(ScaleCadSegment.LEFT_FOOT_PAD, ScaleCadSegment.RIGHT_FOOT_PAD),
+                )
+            ),
+            "visual_3d_daylight_pro8e_handles.png" to (
+                OpenCultThemeMode.DAYLIGHT to ScaleCadUiState(
+                    model = ScaleCadModel.PRO_8E,
+                    stage = ScaleCadStage.ELECTRODE_WARNING,
+                    deviceDetected = true,
+                    footCircuitClosed = true,
+                    handlebarCircuitClosed = false,
+                    liveWeightKg = 74.80,
+                    activeSegments = setOf(
+                        ScaleCadSegment.LEFT_FOOT_PAD,
+                        ScaleCadSegment.RIGHT_FOOT_PAD,
+                        ScaleCadSegment.RIGHT_HANDLE,
+                    ),
+                    faultSegments = setOf(ScaleCadSegment.LEFT_HANDLE),
+                )
+            ),
+        )
+
+        states.forEach { (filename, spec) ->
+            currentMode = spec.first
+            currentCad = spec.second
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.mainClock.advanceTimeBy(320L)
+            val outFile = File(screenshotDir, filename)
+            saveViewBitmap(rootView!!, outFile)
+            assertThat(outFile.length()).isGreaterThan(1000L)
+        }
     }
 
     private fun saveViewBitmap(view: View, dest: File) {
