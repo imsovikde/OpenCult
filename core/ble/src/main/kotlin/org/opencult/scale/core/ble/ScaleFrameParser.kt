@@ -337,7 +337,7 @@ object ScaleFrameParser {
         } else {
             null
         }
-        val phase2PlaintextDeciOhm = if (isMeasuringHeartRate && raw24 != 0) {
+        val phase2PlaintextDeciOhm = if (isMeasuringHeartRate) {
             ((((b2 and 0x3F) shl 8) or b1) / 10.0).takeIf { it in 150.0..1200.0 }
         } else {
             null

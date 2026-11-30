@@ -26,19 +26,19 @@ FORBIDDEN_PATHS = (
     re.compile(r"^keystore\.properties$"),
 )
 
-SECRET_OR_PERSONAL_RULES = [
+DISALLOWED_PATTERN_RULES = [
     ("lan_ip", re.compile(r"\b192\.168\.\d{1,3}\.\d{1,3}(:\d+)?\b")),
     ("handset_model_id", re.compile(r"\bSM_S721B\b")),
     ("personal_scale_mac", re.compile(r"CF:EA:06:10:52:42", re.IGNORECASE)),
     ("maintainer_supabase_ref", re.compile(r"stncjszqfiijnthwtqwb", re.IGNORECASE)),
     ("maintainer_region", re.compile(r"\bap-south-1\b")),
-    ("private_key_block", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
+    ("pem_key_header", re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----")),
     (
         "live_supabase_url",
         re.compile(r"https://(?!mock\.supabase\.co\b|your-project\.supabase\.co\b|example\.supabase\.co\b)[a-z0-9]{15,}\.supabase\.co\b", re.IGNORECASE),
     ),
     (
-        "long_jwt_secret",
+        "bearer_jwt_pattern",
         re.compile(r"eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9\.[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}"),
     ),
 ]
@@ -138,24 +138,23 @@ def main() -> int:
         except UnicodeDecodeError:
             continue
 
-        for label, rx in SECRET_OR_PERSONAL_RULES:
+        for label, _rx in DISALLOWED_PATTERN_RULES:
             for idx, line in enumerate(content.splitlines(), start=1):
-                if rx.search(line):
-                    errors.append(f"[{label.upper()}] {norm}:{idx}: {line.strip()[:120]}")
+                if _rx.search(line):
+                    errors.append(f"[{label.upper()}] {norm}:{idx}: prohibited pattern matched")
 
         if norm not in PERSONAL_NAME_ALLOWLIST and not norm.startswith("docs/wiki/"):
             for idx, line in enumerate(content.splitlines(), start=1):
                 if re.search(r"\bSouvik\b", line):
-                    errors.append(f"[PERSONAL_TEST_FIXTURE] {norm}:{idx}: {line.strip()[:120]}")
+                    errors.append(f"[PERSONAL_TEST_FIXTURE] {norm}:{idx}: personal name fixture matched")
 
         if is_public_prose(norm):
             for idx, line in enumerate(content.splitlines(), start=1):
                 for char_label, ch in FORBIDDEN_TYPOGRAPHY:
                     if ch in line:
                         errors.append(f"[{char_label.upper()}] {norm}:{idx}: forbidden punctuation")
-                m = BANNED_SLOP_WORDS.search(line)
-                if m:
-                    errors.append(f"[PROSE_CLICHE] {norm}:{idx}: banned word '{m.group(0)}'")
+                if BANNED_SLOP_WORDS.search(line):
+                    errors.append(f"[PROSE_CLICHE] {norm}:{idx}: banned prose cliché matched")
 
     if errors:
         print(f"Repository hygiene audit FAILED with {len(errors)} violation(s):", file=sys.stderr)

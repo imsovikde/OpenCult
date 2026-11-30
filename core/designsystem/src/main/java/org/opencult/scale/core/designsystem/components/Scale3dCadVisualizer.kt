@@ -462,8 +462,10 @@ private fun rememberRoundedSquareRing(z: Float, radius: Float): List<Vec3> {
         Triple(-edge, -edge, PI),
     )
     corners.forEach { (cx, cy, startAngle) ->
+        val quarterTurn = PI / 2.0
         for (i in 0..8) {
-            val a = startAngle + (PI / 2.0) * (i / 8.0)
+            val stepFraction = i / 8.0
+            val a = startAngle + (quarterTurn * stepFraction)
             pts.add(
                 Vec3(
                     x = cx + (radius * cos(a)).toFloat(),
