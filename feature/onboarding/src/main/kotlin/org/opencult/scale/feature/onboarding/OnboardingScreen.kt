@@ -1,6 +1,9 @@
 package org.opencult.scale.feature.onboarding
 
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas
@@ -26,7 +29,6 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -34,17 +36,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.MonitorHeart
-import androidx.compose.material.icons.rounded.VerifiedUser
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -57,23 +54,22 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.persistentSetOf
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.opencult.scale.core.bia.ActivityLevel
 import org.opencult.scale.core.bia.BiologicalSex
@@ -83,20 +79,25 @@ import org.opencult.scale.core.ble.CultBleConstants
 import org.opencult.scale.core.ble.CultBleController
 import org.opencult.scale.core.ble.DiscoveredScaleDevice
 import org.opencult.scale.core.database.OpenCultRepository
+import org.opencult.scale.core.database.backup.BackupImportMode
+import org.opencult.scale.core.database.backup.BackupImportResult
+import org.opencult.scale.core.database.backup.OpenCultFullBackupV2
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultCalendarSheet
+import org.opencult.scale.core.designsystem.components.OpenCultPassphraseSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
-import org.opencult.scale.core.designsystem.components.Scale3dCadVisualizer
-import org.opencult.scale.core.designsystem.components.ScaleCadModel
-import org.opencult.scale.core.designsystem.components.ScaleCadStage
-import org.opencult.scale.core.designsystem.components.ScaleCadUiState
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
+import org.opencult.scale.core.designsystem.components.OpenCultRestorePreviewSheet
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
 import org.opencult.scale.core.designsystem.components.OpenCultTextField
 import org.opencult.scale.core.designsystem.components.PillOption
+import org.opencult.scale.core.designsystem.components.Scale3dCadVisualizer
+import org.opencult.scale.core.designsystem.components.ScaleCadModel
+import org.opencult.scale.core.designsystem.components.ScaleCadStage
+import org.opencult.scale.core.designsystem.components.ScaleCadUiState
 import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
@@ -112,30 +113,13 @@ import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
 import org.opencult.scale.core.samsunghealth.SamsungHealthUserProfileSeed
 import org.opencult.scale.core.sync.ActiveMemberSession
-import org.opencult.scale.core.sync.AuthActionOutcome
-import org.opencult.scale.core.sync.EmailSecurityValidator
-import org.opencult.scale.core.sync.EmailValidationResult
-import org.opencult.scale.core.sync.PasswordValidationResult
+import org.opencult.scale.core.sync.BackupRestoreUiState
+import org.opencult.scale.core.sync.CloudSyncProvider
+import org.opencult.scale.core.sync.OpenCultBackupManager
 import org.opencult.scale.core.sync.SecureVault
-import org.opencult.scale.core.sync.SupabaseSyncEngine
-import org.opencult.scale.core.sync.SyncStatusSnapshot
 import java.time.LocalDate
 import java.util.UUID
 import javax.inject.Inject
-
-private enum class OnboardingAuthMode {
-    SIGN_UP,
-    SIGN_IN,
-}
-
-@Immutable
-data class OnboardingAuthState(
-    val backendConfigured: Boolean = false,
-    val isSignedIn: Boolean = false,
-    val signedInEmail: String? = null,
-    val turnstileRequired: Boolean = false,
-    val turnstileSiteKey: String = "",
-)
 
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
@@ -145,13 +129,38 @@ class OnboardingViewModel @Inject constructor(
     private val healthConnectGateway: HealthConnectGateway,
     private val samsungHealthGateway: SamsungHealthGateway,
     private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
-    private val syncEngine: SupabaseSyncEngine,
+    private val cloudSyncProvider: CloudSyncProvider,
+    private val backupManager: OpenCultBackupManager,
     private val bleController: CultBleController,
 ) : ViewModel() {
 
-    val syncStatus: StateFlow<SyncStatusSnapshot> = syncEngine.status
     val bleState = bleController.state
     val shConsentState = samsungHealthGateway.consentState
+
+    private val _restoreState = MutableStateFlow<BackupRestoreUiState>(BackupRestoreUiState.Idle)
+    val restoreState: StateFlow<BackupRestoreUiState> = _restoreState.asStateFlow()
+
+    fun inspectBackupUri(uri: Uri) {
+        viewModelScope.launch {
+            _restoreState.value = backupManager.inspectBackupUri(uri)
+        }
+    }
+
+    fun unlockBackup(rawEnvelopeText: String, passphrase: String, fileName: String?) {
+        viewModelScope.launch {
+            _restoreState.value = backupManager.unlockEncryptedBackup(rawEnvelopeText, passphrase, fileName)
+        }
+    }
+
+    suspend fun commitBackupRestore(bundle: OpenCultFullBackupV2): Result<BackupImportResult> =
+        backupManager.commitImport(bundle, BackupImportMode.SMART_MERGE).onSuccess {
+            vault.setOnboardingCompleted(true)
+            _restoreState.value = BackupRestoreUiState.Idle
+        }
+
+    fun dismissRestore() {
+        _restoreState.value = BackupRestoreUiState.Idle
+    }
 
     fun startPairingScan(preferredTier: ScaleTier) {
         bleController.startScan(
@@ -171,7 +180,7 @@ class OnboardingViewModel @Inject constructor(
     suspend fun pairScaleDevice(device: DiscoveredScaleDevice) {
         bleController.stopScan()
         val now = System.currentTimeMillis()
-        val accountId = syncEngine.currentAccountIdOrGuest()
+        val accountId = cloudSyncProvider.currentAccountIdOrGuest()
         repository.upsertScaleDevice(
             ScaleDeviceEntity(
                 id = UUID.randomUUID().toString(),
@@ -186,37 +195,13 @@ class OnboardingViewModel @Inject constructor(
             ),
         )
         activeMemberSession.setPreferredScaleModel(device.suggestedTier.name)
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
     }
-
-    val turnstileRequired: Boolean
-        get() = syncEngine.isTurnstileRequired
-
-    val turnstileSiteKey: String
-        get() = syncEngine.backendTurnstileSiteKey
 
     fun healthConnectAvailability(): HealthConnectAvailability = healthConnectGateway.availability()
 
     suspend fun readUserProfileFromSamsungHealth(isPrimaryContext: Boolean): SamsungHealthUserProfileSeed? =
         samsungHealthGateway.readUserProfileForPrimary(isPrimaryContext)
-
-    suspend fun signInWithEmail(
-        email: String,
-        password: String,
-        captchaToken: String?,
-    ): Result<Unit> = syncEngine.signInWithEmail(email, password, captchaToken)
-
-    suspend fun signUpWithEmail(
-        email: String,
-        password: String,
-        captchaToken: String?,
-    ): Result<AuthActionOutcome> = syncEngine.signUpWithEmail(email, password, captchaToken)
-
-    suspend fun verifyEmailOtp(email: String, code: String): Result<Unit> =
-        syncEngine.verifyEmailSignupOtp(email, code)
-
-    suspend fun resendConfirmation(email: String, captchaToken: String?): Result<Unit> =
-        syncEngine.resendSignUpConfirmation(email, captchaToken)
 
     suspend fun createInitialProfile(
         displayName: String,
@@ -232,7 +217,7 @@ class OnboardingViewModel @Inject constructor(
     ): String {
         val now = System.currentTimeMillis()
         val id = UUID.randomUUID().toString()
-        val accountId = syncEngine.currentAccountIdOrGuest()
+        val accountId = cloudSyncProvider.currentAccountIdOrGuest()
         val shGranted = shConsentState == SamsungHealthConsentState.CONNECTED ||
             shConsentState == SamsungHealthConsentState.PARTIAL_GRANT ||
             shConsentState == SamsungHealthConsentState.WRITE_APPROVAL_REQUIRED
@@ -260,7 +245,7 @@ class OnboardingViewModel @Inject constructor(
         activeMemberSession.selectActiveProfile(id)
         activeMemberSession.setPreferredScaleModel(preferredTier.name)
         vault.setOnboardingCompleted(true)
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
         return preferredTier.name
     }
 }
@@ -293,12 +278,20 @@ fun OnboardingScreen(
     onResolveSamsungHealthError: (Int) -> Unit = {},
     viewModel: OnboardingViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val syncStatus by viewModel.syncStatus.collectAsStateWithLifecycle()
     val bleState by viewModel.bleState.collectAsStateWithLifecycle()
     val shLiveConsent by viewModel.shConsentState.collectAsStateWithLifecycle()
+    val restoreState by viewModel.restoreState.collectAsStateWithLifecycle()
     var pairedScaleName by remember { mutableStateOf<String?>(null) }
+    var restoreBusy by remember { mutableStateOf(false) }
+
+    val backupPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.inspectBackupUri(uri)
+        }
+    }
 
     val effectiveShSnapshot = remember(shSnapshot, shLiveConsent) {
         if (shLiveConsent != SamsungHealthConsentState.UNAVAILABLE && shSnapshot.consentState == SamsungHealthConsentState.UNAVAILABLE) {
@@ -315,16 +308,14 @@ fun OnboardingScreen(
         hcPermissionSummary = hcPermissionSummary,
         hcAvailability = hcAvailability,
         shSnapshot = effectiveShSnapshot,
-        authState = OnboardingAuthState(
-            backendConfigured = syncStatus.backendConfigured,
-            isSignedIn = syncStatus.isSignedIn,
-            signedInEmail = syncStatus.userEmail,
-            turnstileRequired = viewModel.turnstileRequired,
-            turnstileSiteKey = viewModel.turnstileSiteKey,
-        ),
         discoveredScales = bleState.discoveredDevices,
         isScanningScales = bleState.isScanning,
         pairedScaleName = pairedScaleName,
+        restoreErrorMessage = (restoreState as? BackupRestoreUiState.Error)?.message,
+        onRestoreBackupClick = {
+            viewModel.dismissRestore()
+            backupPickerLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+        },
         onScanScaleForPairing = { tier ->
             if (bleState.isScanning) viewModel.stopPairingScan() else viewModel.startPairingScan(tier)
         },
@@ -347,19 +338,6 @@ fun OnboardingScreen(
         onFillFromSamsungHealth = { isPrimary ->
             viewModel.readUserProfileFromSamsungHealth(isPrimary)
         },
-        onSignIn = { email, pass, tok -> viewModel.signInWithEmail(email, pass, tok) },
-        onSignUp = { email, pass, tok -> viewModel.signUpWithEmail(email, pass, tok) },
-        onVerifyOtp = { email, code -> viewModel.verifyEmailOtp(email, code) },
-        onResendConfirmation = { email, tok -> viewModel.resendConfirmation(email, tok) },
-        onOpenEmailApp = {
-            runCatching {
-                val intent = Intent(Intent.ACTION_MAIN).apply {
-                    addCategory(Intent.CATEGORY_APP_EMAIL)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            }
-        },
         onSaveProfile = { name, sex, dob, heightCm, activity, athlete, targetKg, tier ->
             scope.launch {
                 viewModel.createInitialProfile(
@@ -379,6 +357,51 @@ fun OnboardingScreen(
         },
         modifier = modifier,
     )
+
+    when (val activeRestore = restoreState) {
+        is BackupRestoreUiState.NeedsPassphrase -> {
+            OpenCultPassphraseSheet(
+                title = "Unlock Encrypted Backup",
+                subtitle = "Enter the passphrase you used when exporting ${activeRestore.fileName ?: "this backup file"}.",
+                confirmLabel = "Unlock",
+                requireConfirmation = false,
+                errorText = activeRestore.errorMessage,
+                busy = restoreBusy,
+                onSubmit = { passphrase ->
+                    viewModel.unlockBackup(activeRestore.rawEnvelopeText, passphrase, activeRestore.fileName)
+                },
+                onDismiss = { viewModel.dismissRestore() },
+            )
+        }
+        is BackupRestoreUiState.ReadyPreview -> {
+            OpenCultRestorePreviewSheet(
+                fileName = activeRestore.fileName,
+                exportedAtIso = activeRestore.summary.exportedAtIso,
+                activeProfiles = activeRestore.summary.activeProfileCount,
+                activeDevices = activeRestore.summary.activeDeviceCount,
+                activeMeasurements = activeRestore.summary.activeMeasurementCount,
+                rawPacketCount = activeRestore.summary.rawPacketCount,
+                ledgerRowCount = activeRestore.summary.ledgerRowCount,
+                hasPreferences = activeRestore.summary.hasPreferences,
+                isEncrypted = activeRestore.isEncrypted,
+                isLegacyV1 = activeRestore.isLegacyV1,
+                allowReplaceAll = false,
+                busy = restoreBusy,
+                onConfirmRestore = {
+                    restoreBusy = true
+                    scope.launch {
+                        val res = viewModel.commitBackupRestore(activeRestore.bundle)
+                        restoreBusy = false
+                        if (res.isSuccess) {
+                            onCompleted()
+                        }
+                    }
+                },
+                onDismiss = { viewModel.dismissRestore() },
+            )
+        }
+        else -> Unit
+    }
 }
 
 @Composable
@@ -402,20 +425,14 @@ fun OnboardingContent(
     hcPermissionSummary: HealthConnectPermissionSummary? = null,
     hcAvailability: HealthConnectAvailability = HealthConnectAvailability.AVAILABLE,
     shSnapshot: SamsungHealthCapabilitySnapshot = defaultShSnapshot(),
-    authState: OnboardingAuthState = OnboardingAuthState(),
+    restoreErrorMessage: String? = null,
+    onRestoreBackupClick: () -> Unit = {},
     onEnableBluetooth: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onOpenHealthConnectSettings: () -> Unit = {},
     onRequestSamsungHealthPermissions: () -> Unit = {},
     onResolveSamsungHealthError: (Int) -> Unit = {},
     onFillFromSamsungHealth: (suspend (Boolean) -> SamsungHealthUserProfileSeed?)? = null,
-    onSignIn: suspend (String, String, String?) -> Result<Unit> = { _, _, _ -> Result.success(Unit) },
-    onSignUp: suspend (String, String, String?) -> Result<AuthActionOutcome> = { mail, _, _ ->
-        Result.success(AuthActionOutcome.VerificationEmailSent(mail))
-    },
-    onVerifyOtp: suspend (String, String) -> Result<Unit> = { _, _ -> Result.success(Unit) },
-    onResendConfirmation: suspend (String, String?) -> Result<Unit> = { _, _ -> Result.success(Unit) },
-    onOpenEmailApp: () -> Unit = {},
     discoveredScales: List<DiscoveredScaleDevice> = emptyList(),
     isScanningScales: Boolean = false,
     pairedScaleName: String? = null,
@@ -426,15 +443,15 @@ fun OnboardingContent(
     val colors = OpenCultTheme.colors
     val reducedMotion = OpenCultTheme.reducedMotion
     val scope = rememberCoroutineScope()
-    val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, 3), pageCount = { 4 })
+    val pagerState = rememberPagerState(initialPage = initialPage.coerceIn(0, 2), pageCount = { 3 })
 
     fun goToPage(target: Int) {
         scope.launch {
             if (reducedMotion) {
-                pagerState.scrollToPage(target.coerceIn(0, 3))
+                pagerState.scrollToPage(target.coerceIn(0, 2))
             } else {
                 pagerState.animateScrollToPage(
-                    page = target.coerceIn(0, 3),
+                    page = target.coerceIn(0, 2),
                     animationSpec = OpenCultMotion.spatialDefault(false),
                 )
             }
@@ -462,18 +479,11 @@ fun OnboardingContent(
                 0 -> OnboardingWelcomePage(
                     pagerState = pagerState,
                     reducedMotion = reducedMotion,
+                    restoreErrorMessage = restoreErrorMessage,
                     onGetStarted = { goToPage(1) },
+                    onRestoreBackupClick = onRestoreBackupClick,
                 )
-                1 -> OnboardingAccountSecurityPage(
-                    authState = authState,
-                    onSignIn = onSignIn,
-                    onSignUp = onSignUp,
-                    onVerifyOtp = onVerifyOtp,
-                    onResendConfirmation = onResendConfirmation,
-                    onOpenEmailApp = onOpenEmailApp,
-                    onContinueNext = { goToPage(2) },
-                )
-                2 -> OnboardingPermissionsPage(
+                1 -> OnboardingPermissionsPage(
                     bleGranted = bleGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     hcGrantedCount = hcGrantedCount,
@@ -487,10 +497,10 @@ fun OnboardingContent(
                     onOpenHealthConnectSettings = onOpenHealthConnectSettings,
                     onRequestSamsungHealthPermissions = onRequestSamsungHealthPermissions,
                     onResolveSamsungHealthError = onResolveSamsungHealthError,
-                    onContinueNext = { goToPage(3) },
+                    onContinueNext = { goToPage(2) },
                 )
                 else -> OnboardingProfileSetupPage(
-                    isCurrentPage = pagerState.currentPage == 3,
+                    isCurrentPage = pagerState.currentPage == 2,
                     bleGranted = bleGranted,
                     bluetoothEnabled = bluetoothEnabled,
                     discoveredScales = discoveredScales,
@@ -548,7 +558,7 @@ private fun OnboardingStepHeader(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            repeat(4) { idx ->
+            repeat(3) { idx ->
                 val isActive = idx == currentPage
                 val dotWidth by animateDpAsState(
                     targetValue = if (isActive) 26.dp else 8.dp,
@@ -566,7 +576,7 @@ private fun OnboardingStepHeader(
         }
 
         Text(
-            text = "${currentPage + 1} / 4",
+            text = "${currentPage + 1} / 3",
             style = OpenCultTheme.typography.monoHex,
             color = colors.textSecondary,
         )
@@ -577,7 +587,9 @@ private fun OnboardingStepHeader(
 private fun OnboardingWelcomePage(
     pagerState: PagerState,
     reducedMotion: Boolean,
+    restoreErrorMessage: String?,
     onGetStarted: () -> Unit,
+    onRestoreBackupClick: () -> Unit,
 ) {
     val colors = OpenCultTheme.colors
     val scroll = rememberScrollState()
@@ -617,7 +629,7 @@ private fun OnboardingWelcomePage(
                         color = colors.textPrimary,
                     )
                     Text(
-                        text = "Automatic Cult scale tracking, complete body composition trends, two-way Health Connect sync, and optional cloud backup.",
+                        text = "Automatic Cult scale tracking, complete body composition trends, two-way Health Connect sync, and encrypted local backups.",
                         style = OpenCultTheme.typography.body,
                         color = colors.textSecondary,
                     )
@@ -709,16 +721,30 @@ private fun OnboardingWelcomePage(
 
         OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "Two Honest Modes",
+                text = "Zero Account Required",
                 style = OpenCultTheme.typography.sectionTitle,
                 color = colors.textPrimary,
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Use OpenCult completely offline on this phone, or pair a verified email account to sync across devices.",
+                text = "Your household profiles, raw sensor readings, and trends stay strictly on your phone, with portable encrypted backups whenever you switch devices.",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
             )
+        }
+
+        if (!restoreErrorMessage.isNullOrBlank()) {
+            OpenCultBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = colors.bentoPeachSurface,
+                borderColor = colors.coralAlert,
+            ) {
+                Text(
+                    text = restoreErrorMessage,
+                    style = OpenCultTheme.typography.body,
+                    color = colors.coralAlert,
+                )
+            }
         }
 
         OpenCultPrimaryButton(
@@ -726,403 +752,10 @@ private fun OnboardingWelcomePage(
             onClick = onGetStarted,
             modifier = Modifier.fillMaxWidth(),
         )
-    }
-}
-
-@Composable
-private fun OnboardingAccountSecurityPage(
-    authState: OnboardingAuthState,
-    onSignIn: suspend (String, String, String?) -> Result<Unit>,
-    onSignUp: suspend (String, String, String?) -> Result<AuthActionOutcome>,
-    onVerifyOtp: suspend (String, String) -> Result<Unit>,
-    onResendConfirmation: suspend (String, String?) -> Result<Unit>,
-    onOpenEmailApp: () -> Unit,
-    onContinueNext: () -> Unit,
-) {
-    val colors = OpenCultTheme.colors
-    val scope = rememberCoroutineScope()
-    val scroll = rememberScrollState()
-
-    var mode by remember { mutableStateOf(OnboardingAuthMode.SIGN_UP) }
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var passwordVisible by remember { mutableStateOf(false) }
-    var emailTouched by remember { mutableStateOf(false) }
-    var passwordTouched by remember { mutableStateOf(false) }
-    var captchaToken by remember { mutableStateOf<String?>(null) }
-    var showTurnstileDialog by remember { mutableStateOf(false) }
-    var pendingOtpEmail by remember { mutableStateOf<String?>(null) }
-    var otpCode by remember { mutableStateOf("") }
-    var resendCooldownSec by remember { mutableIntStateOf(0) }
-    var feedbackError by remember { mutableStateOf<String?>(null) }
-    var feedbackInfo by remember { mutableStateOf<String?>(null) }
-    var busy by remember { mutableStateOf(false) }
-
-    LaunchedEffect(resendCooldownSec) {
-        if (resendCooldownSec > 0) {
-            delay(1000L)
-            resendCooldownSec--
-        }
-    }
-
-    val liveEmailCheck = remember(email) { EmailSecurityValidator.validateEmailForAuth(email) }
-    val emailError = when {
-        !emailTouched && email.isBlank() -> null
-        liveEmailCheck is EmailValidationResult.Invalid -> liveEmailCheck.reason
-        else -> null
-    }
-
-    val livePasswordCheck = remember(password, mode) {
-        if (mode == OnboardingAuthMode.SIGN_UP) {
-            EmailSecurityValidator.validatePasswordForAuth(password)
-        } else {
-            if (password.isEmpty()) PasswordValidationResult.Invalid("Enter your password.") else PasswordValidationResult.Valid
-        }
-    }
-    val passwordError = when {
-        !passwordTouched && password.isEmpty() -> null
-        livePasswordCheck is PasswordValidationResult.Invalid -> livePasswordCheck.reason
-        else -> null
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .verticalScroll(scroll)
-            .navigationBarsPadding()
-            .padding(horizontal = OpenCultTheme.spacing.screenHorizontal, vertical = 10.dp)
-            .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(OpenCultTheme.spacing.bentoGap),
-    ) {
-        Text(
-            text = "Account & Sync",
-            style = OpenCultTheme.typography.pageTitle,
-            color = colors.textPrimary,
-        )
-        Text(
-            text = "Sign in or verify a permanent email for encrypted cloud backup, or skip into Offline Local Mode.",
-            style = OpenCultTheme.typography.body,
-            color = colors.textSecondary,
-        )
-
-        if (authState.isSignedIn) {
-            OpenCultBentoCard(
-                modifier = Modifier.fillMaxWidth(),
-                containerColor = colors.bentoSageSurface,
-                borderColor = colors.bentoSageAccent,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = colors.bentoSageMuted)
-                    Column {
-                        Text(
-                            text = "Email Verified & Signed In",
-                            style = OpenCultTheme.typography.sectionTitle,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = authState.signedInEmail ?: "Authenticated Member",
-                            style = OpenCultTheme.typography.body,
-                            color = colors.textSecondary,
-                        )
-                    }
-                }
-            }
-            OpenCultPrimaryButton(
-                text = "Next: Hardware Permissions",
-                onClick = onContinueNext,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            return@Column
-        }
-
-        if (pendingOtpEmail != null) {
-            OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    text = "Confirm Your Email",
-                    style = OpenCultTheme.typography.sectionTitle,
-                    color = colors.textPrimary,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "Enter the 6-digit verification code sent to $pendingOtpEmail, or tap the confirmation link in your inbox.",
-                    style = OpenCultTheme.typography.body,
-                    color = colors.textSecondary,
-                )
-                Spacer(Modifier.height(12.dp))
-                OpenCultTextField(
-                    value = otpCode,
-                    onValueChange = { input ->
-                        otpCode = input.filter { ch -> ch.isDigit() }.take(8)
-                        feedbackError = null
-                    },
-                    label = "Verification Code",
-                    placeholder = "123456",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    errorText = feedbackError,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(12.dp))
-                OpenCultPrimaryButton(
-                    text = if (busy) "Verifying..." else "Verify Code",
-                    enabled = !busy && otpCode.length >= 6,
-                    onClick = {
-                        val targetEmail = pendingOtpEmail ?: return@OpenCultPrimaryButton
-                        busy = true
-                        feedbackError = null
-                        scope.launch {
-                            val res = onVerifyOtp(targetEmail, otpCode)
-                            busy = false
-                            res.onSuccess {
-                                pendingOtpEmail = null
-                                onContinueNext()
-                            }.onFailure { err ->
-                                feedbackError = err.message ?: "Verification code invalid or expired."
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    OpenCultSecondaryButton(
-                        text = if (resendCooldownSec > 0) "Resend (${resendCooldownSec}s)" else "Resend Code",
-                        enabled = !busy && resendCooldownSec == 0,
-                        onClick = {
-                            if (authState.turnstileRequired && captchaToken.isNullOrBlank()) {
-                                showTurnstileDialog = true
-                                return@OpenCultSecondaryButton
-                            }
-                            val targetEmail = pendingOtpEmail ?: return@OpenCultSecondaryButton
-                            busy = true
-                            scope.launch {
-                                val res = onResendConfirmation(targetEmail, captchaToken)
-                                busy = false
-                                res.onSuccess {
-                                    resendCooldownSec = 30
-                                    feedbackInfo = "Confirmation email resent to $targetEmail."
-                                }.onFailure { err ->
-                                    feedbackError = err.message
-                                }
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    OpenCultSecondaryButton(
-                        text = "Open Email App",
-                        onClick = onOpenEmailApp,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-                OpenCultSecondaryButton(
-                    text = "Use Different Email",
-                    onClick = {
-                        pendingOtpEmail = null
-                        otpCode = ""
-                        feedbackError = null
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        } else {
-            OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
-                OpenCultPillSelectorRow(
-                    options = persistentListOf(
-                        PillOption(OnboardingAuthMode.SIGN_UP, "Create Account"),
-                        PillOption(OnboardingAuthMode.SIGN_IN, "Sign In"),
-                    ),
-                    selected = mode,
-                    onSelect = {
-                        mode = it
-                        feedbackError = null
-                        feedbackInfo = null
-                    },
-                )
-                Spacer(Modifier.height(12.dp))
-                OpenCultTextField(
-                    value = email,
-                    onValueChange = {
-                        email = it
-                        emailTouched = true
-                        feedbackError = null
-                    },
-                    label = "Email Address",
-                    placeholder = "name@gmail.com",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
-                    errorText = emailError,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
-                OpenCultTextField(
-                    value = password,
-                    onValueChange = {
-                        password = it
-                        passwordTouched = true
-                        feedbackError = null
-                    },
-                    label = "Password",
-                    placeholder = if (mode == OnboardingAuthMode.SIGN_UP) "8+ chars, upper, lower, number" else "Password",
-                    visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
-                    errorText = passwordError,
-                    trailingContent = {
-                        Box(
-                            modifier = Modifier
-                                .size(48.dp)
-                                .clip(CircleShape)
-                                .openCultMicroPress(role = Role.Button) {
-                                    passwordVisible = !passwordVisible
-                                },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                imageVector = if (passwordVisible) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                contentDescription = if (passwordVisible) "Hide password" else "Show password",
-                                tint = colors.textSecondary,
-                            )
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                if (authState.turnstileRequired) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(OpenCultTheme.shapes.inputSquircle)
-                            .background(colors.subtlePillSurface)
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Cloudflare Turnstile",
-                                style = OpenCultTheme.typography.buttonLabel,
-                                color = colors.textPrimary,
-                            )
-                            Text(
-                                text = if (captchaToken != null) "Human check verified" else "Required before signup or sign in",
-                                style = OpenCultTheme.typography.microLabel,
-                                color = if (captchaToken != null) colors.bentoSageMuted else colors.textSecondary,
-                            )
-                        }
-                        if (captchaToken != null) {
-                            OpenCultStatusChip(
-                                label = "Verified",
-                                containerColor = colors.bentoSageSurface,
-                                contentColor = colors.bentoSageMuted,
-                            )
-                        } else {
-                            OpenCultSecondaryButton(
-                                text = "Verify",
-                                onClick = { showTurnstileDialog = true },
-                            )
-                        }
-                    }
-                }
-
-                AnimatedVisibility(visible = feedbackError != null || feedbackInfo != null) {
-                    Column {
-                        Spacer(Modifier.height(8.dp))
-                        feedbackError?.let { err ->
-                            Text(err, style = OpenCultTheme.typography.body, color = colors.coralAlert)
-                        }
-                        feedbackInfo?.let { info ->
-                            Text(info, style = OpenCultTheme.typography.body, color = colors.brandCobalt)
-                        }
-                    }
-                }
-
-                if (!authState.backendConfigured) {
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Cloud sync backend keys are not bundled in this build. You can verify email validation rules above or continue offline below.",
-                        style = OpenCultTheme.typography.microLabel,
-                        color = colors.textMuted,
-                    )
-                }
-
-                Spacer(Modifier.height(12.dp))
-                OpenCultPrimaryButton(
-                    text = when {
-                        busy -> "Please Wait..."
-                        mode == OnboardingAuthMode.SIGN_UP -> "Create Verified Account"
-                        else -> "Sign In"
-                    },
-                    enabled = !busy &&
-                        authState.backendConfigured &&
-                        liveEmailCheck is EmailValidationResult.Valid &&
-                        livePasswordCheck is PasswordValidationResult.Valid,
-                    onClick = {
-                        emailTouched = true
-                        passwordTouched = true
-                        feedbackError = null
-                        feedbackInfo = null
-                        if (liveEmailCheck !is EmailValidationResult.Valid || livePasswordCheck !is PasswordValidationResult.Valid) {
-                            return@OpenCultPrimaryButton
-                        }
-                        if (authState.turnstileRequired && captchaToken.isNullOrBlank()) {
-                            showTurnstileDialog = true
-                            return@OpenCultPrimaryButton
-                        }
-                        busy = true
-                        scope.launch {
-                            if (mode == OnboardingAuthMode.SIGN_UP) {
-                                val res = onSignUp(email, password, captchaToken)
-                                busy = false
-                                captchaToken = null
-                                res.onSuccess { outcome ->
-                                    when (outcome) {
-                                        is AuthActionOutcome.SignedIn -> onContinueNext()
-                                        is AuthActionOutcome.VerificationEmailSent -> {
-                                            pendingOtpEmail = outcome.email
-                                            resendCooldownSec = 30
-                                            feedbackInfo = "Verification email sent to ${outcome.email}."
-                                        }
-                                    }
-                                }.onFailure { err ->
-                                    feedbackError = err.message ?: "Account signup failed."
-                                }
-                            } else {
-                                val res = onSignIn(email, password, captchaToken)
-                                busy = false
-                                captchaToken = null
-                                res.onSuccess {
-                                    onContinueNext()
-                                }.onFailure { err ->
-                                    feedbackError = err.message ?: "Sign in failed."
-                                }
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        }
-
         OpenCultSecondaryButton(
-            text = "Continue Offline (Local Storage Only)",
-            onClick = onContinueNext,
+            text = "Restore from Backup",
+            onClick = onRestoreBackupClick,
             modifier = Modifier.fillMaxWidth(),
-        )
-    }
-
-    if (showTurnstileDialog && authState.turnstileSiteKey.isNotBlank()) {
-        TurnstileChallengeDialog(
-            siteKey = authState.turnstileSiteKey,
-            onTokenVerified = { token ->
-                captchaToken = token
-                showTurnstileDialog = false
-                feedbackError = null
-            },
-            onDismiss = { showTurnstileDialog = false },
         )
     }
 }
@@ -1851,7 +1484,7 @@ private fun OnboardingDaylightPreview() {
     }
 }
 
-@Preview(name = "Onboarding Step 3 Permissions 1.5x", widthDp = 360, heightDp = 800, fontScale = 1.5f, showBackground = true)
+@Preview(name = "Onboarding Step 2 Permissions 1.5x", widthDp = 360, heightDp = 800, fontScale = 1.5f, showBackground = true)
 @Composable
 private fun OnboardingPermissionsObsidianPreview() {
     OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
@@ -1862,32 +1495,12 @@ private fun OnboardingPermissionsObsidianPreview() {
             onRequestBlePermissions = {},
             onRequestHealthConnectPermissions = {},
             onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-            initialPage = 2,
-        )
-    }
-}
-
-@Preview(name = "Onboarding Step 2 Account", widthDp = 360, heightDp = 800, showBackground = true)
-@Composable
-private fun OnboardingAccountPreview() {
-    OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
-        OnboardingContent(
-            bleGranted = false,
-            hcGrantedCount = 0,
-            authState = OnboardingAuthState(
-                backendConfigured = true,
-                turnstileRequired = true,
-                turnstileSiteKey = "1x00000000000000000000AA",
-            ),
-            onRequestBlePermissions = {},
-            onRequestHealthConnectPermissions = {},
-            onSaveProfile = { _, _, _, _, _, _, _, _ -> },
             initialPage = 1,
         )
     }
 }
 
-@Preview(name = "Onboarding Step 4 Profile", widthDp = 360, heightDp = 800, showBackground = true)
+@Preview(name = "Onboarding Step 3 Profile", widthDp = 360, heightDp = 800, showBackground = true)
 @Composable
 private fun OnboardingProfilePreview() {
     OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
@@ -1897,7 +1510,7 @@ private fun OnboardingProfilePreview() {
             onRequestBlePermissions = {},
             onRequestHealthConnectPermissions = {},
             onSaveProfile = { _, _, _, _, _, _, _, _ -> },
-            initialPage = 3,
+            initialPage = 2,
         )
     }
 }

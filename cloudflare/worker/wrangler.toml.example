@@ -1,0 +1,11 @@
+name = "opencult-byod-worker"
+main = "src/index.ts"
+compatibility_date = "2026-11-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "opencult-byod"
+database_id = "REPLACE_WITH_YOUR_D1_DATABASE_ID"
+
+# Configure secrets via Wrangler CLI (never commit tokens):
+#   wrangler secret put OPENCULT_BYOD_TOKEN

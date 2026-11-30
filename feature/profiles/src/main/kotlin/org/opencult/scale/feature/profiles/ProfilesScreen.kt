@@ -1,7 +1,9 @@
 package org.opencult.scale.feature.profiles
 
-import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,16 +44,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.collections.immutable.persistentListOf
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
 import org.opencult.scale.core.audio.OpenCultSoundCue
 import org.opencult.scale.core.audio.OpenCultSoundEngine
 import org.opencult.scale.core.bia.BiologicalSex
@@ -60,13 +60,16 @@ import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.database.HouseholdMatcher
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
+import org.opencult.scale.core.database.backup.BackupImportMode
+import org.opencult.scale.core.database.backup.OpenCultFullBackupV2
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
-import org.opencult.scale.core.database.entity.MeasurementEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
+import org.opencult.scale.core.designsystem.components.OpenCultPassphraseSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
+import org.opencult.scale.core.designsystem.components.OpenCultRestorePreviewSheet
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSectionHeader
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
@@ -84,13 +87,12 @@ import org.opencult.scale.core.samsunghealth.SamsungHealthConsentState
 import org.opencult.scale.core.samsunghealth.SamsungHealthGateway
 import org.opencult.scale.core.samsunghealth.SamsungHealthPlatformStatus
 import org.opencult.scale.core.sync.ActiveMemberSession
-import org.opencult.scale.core.sync.SupabaseSyncEngine
+import org.opencult.scale.core.sync.BackupRestoreUiState
+import org.opencult.scale.core.sync.CloudSyncProvider
+import org.opencult.scale.core.sync.OpenCultBackupManager
 import java.io.File
-import java.time.Instant
 import java.util.UUID
 import javax.inject.Inject
-
-private val exportJsonFormat = Json { prettyPrint = true }
 
 @Serializable
 data class LosslessExportBundle(
@@ -146,8 +148,12 @@ class ProfilesViewModel @Inject constructor(
     private val healthConnectGateway: HealthConnectGateway,
     private val samsungHealthGateway: SamsungHealthGateway,
     private val externalHealthIsolationAuditor: ExternalHealthIsolationAuditor,
-    private val syncEngine: SupabaseSyncEngine,
+    private val cloudSyncProvider: CloudSyncProvider,
+    private val backupManager: OpenCultBackupManager,
 ) : ViewModel() {
+
+    private val _restoreState = MutableStateFlow<BackupRestoreUiState>(BackupRestoreUiState.Idle)
+    val restoreState: StateFlow<BackupRestoreUiState> = _restoreState.asStateFlow()
 
     val uiState: StateFlow<ProfilesUiState> = combine(
         repository.observeActiveProfiles(),
@@ -216,19 +222,19 @@ class ProfilesViewModel @Inject constructor(
         runCatching { healthConnectGateway.getGrantedPermissions().size }.getOrDefault(0)
 
     suspend fun setPrimaryMember(profileId: String): Result<String> = runCatching {
-        val accountId = syncEngine.currentAccountIdOrGuest()
+        val accountId = cloudSyncProvider.currentAccountIdOrGuest()
         repository.setPrimaryHealthProfile(accountId, profileId)
         externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
         val chosen = repository.getProfile(profileId)?.displayName ?: "Selected member"
         "$chosen is now linked to Health Connect and Samsung Health."
     }
 
     suspend fun clearPrimaryMember(): Result<String> = runCatching {
-        val accountId = syncEngine.currentAccountIdOrGuest()
+        val accountId = cloudSyncProvider.currentAccountIdOrGuest()
         repository.clearAllPrimaryHealthProfiles(accountId)
         externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
         "All members set to private local storage only."
     }
 
@@ -252,7 +258,7 @@ class ProfilesViewModel @Inject constructor(
         require(count < HouseholdMatcher.MAX_HOUSEHOLD_PROFILES) {
             "Maximum ${HouseholdMatcher.MAX_HOUSEHOLD_PROFILES} household members allowed."
         }
-        val accountId = syncEngine.currentAccountIdOrGuest()
+        val accountId = cloudSyncProvider.currentAccountIdOrGuest()
         val profile = HouseholdProfileEntity(
             id = UUID.randomUUID().toString(),
             accountId = accountId,
@@ -272,7 +278,7 @@ class ProfilesViewModel @Inject constructor(
         repository.createOrUpdateProfile(profile)
         externalHealthIsolationAuditor.purgeNonPrimarySyncedRecords(accountId)
         activeMemberSession.selectActiveProfile(profile.id)
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
     }
 
     suspend fun switchActiveScaleTier(tier: ScaleTier) {
@@ -291,7 +297,7 @@ class ProfilesViewModel @Inject constructor(
                 )
             }
         }
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
     }
 
     suspend fun removePairedScale(deviceId: String) {
@@ -300,46 +306,63 @@ class ProfilesViewModel @Inject constructor(
         if (remaining.isEmpty()) {
             activeMemberSession.setPreferredScaleModel(ScaleTier.CULT_BF01_4E.name)
         }
-        syncEngine.enqueueOutboxDrain()
+        cloudSyncProvider.enqueueOutboxDrain()
     }
 
-    suspend fun exportLosslessJsonToFile(context: Context): File = withContext(Dispatchers.IO) {
-        val profiles = db.householdProfileDao().getActiveProfiles()
-        val allMeasurements = profiles.flatMap { repository.getAllMeasurementsForProfile(it.id) }
+    suspend fun exportEncryptedToUri(
+        uri: Uri,
+        appVersion: String,
+        passphrase: String,
+    ): Result<String> = backupManager.exportEncryptedToUri(uri, appVersion, passphrase)
 
-        val bundle = LosslessExportBundle(
-            exportedAtIso = Instant.now().toString(),
-            profiles = profiles.map {
-                ExportProfileRow(
-                    id = it.id,
-                    displayName = it.displayName,
-                    biologicalSex = it.biologicalSex,
-                    birthDate = it.birthDate,
-                    heightCm = it.heightCm,
-                    activityLevel = it.activityLevel,
-                    autoMatchWindowKg = it.autoMatchWindowKg,
-                )
-            },
-            measurements = allMeasurements.map { m: MeasurementEntity ->
-                val rawHex = db.rawBlePacketDao().getForMeasurement(m.id).map { "${it.packetTypeHex}:${it.payloadHex}" }
-                ExportMeasurementRow(
-                    id = m.id,
-                    profileId = m.profileId,
-                    measuredAtMs = m.measuredAtMs,
-                    source = m.source,
-                    assignmentState = m.assignmentState,
-                    weightKg = m.weightKg,
-                    heartRateBpm = m.heartRateBpm,
-                    metricsJson = m.metricsJson,
-                    provenanceJson = m.provenanceJson,
-                    rawBlePacketsHex = rawHex,
-                )
-            },
-        )
-        val exportsDir = File(context.filesDir, "exports").apply { mkdirs() }
-        val file = File(exportsDir, "opencult-export-${System.currentTimeMillis()}.json")
-        file.writeText(exportJsonFormat.encodeToString(bundle))
-        file
+    suspend fun exportPlainJsonToUri(
+        uri: Uri,
+        appVersion: String,
+    ): Result<String> = backupManager.exportPlainJsonToUri(uri, appVersion)
+
+    suspend fun exportCsvToUri(uri: Uri): Result<String> = backupManager.exportCsvToUri(uri)
+
+    suspend fun createShareableEncryptedFile(
+        appVersion: String,
+        passphrase: String,
+    ): Result<File> = backupManager.createShareableEncryptedFile(appVersion, passphrase)
+
+    fun inspectBackupUri(uri: Uri) {
+        viewModelScope.launch {
+            _restoreState.value = backupManager.inspectBackupUri(uri)
+        }
+    }
+
+    fun unlockBackup(
+        rawEnvelopeText: String,
+        passphrase: String,
+        fileName: String?,
+    ) {
+        viewModelScope.launch {
+            _restoreState.value = backupManager.unlockEncryptedBackup(rawEnvelopeText, passphrase, fileName)
+        }
+    }
+
+    suspend fun commitBackupImport(
+        bundle: OpenCultFullBackupV2,
+        replaceAll: Boolean,
+    ): Result<String> {
+        val mode = if (replaceAll) BackupImportMode.REPLACE_ALL else BackupImportMode.SMART_MERGE
+        return backupManager.commitImport(bundle, mode).map { outcome ->
+            _restoreState.value = BackupRestoreUiState.Idle
+            buildString {
+                append("Restored ${outcome.profilesAdded} members, ")
+                append("${outcome.devicesAdded} scales, and ")
+                append("${outcome.measurementsAdded} weigh-ins.")
+                if (outcome.profilesSkippedDueToCap > 0) {
+                    append(" (${outcome.profilesSkippedDueToCap} skipped because of the household limit.)")
+                }
+            }
+        }
+    }
+
+    fun dismissRestore() {
+        _restoreState.value = BackupRestoreUiState.Idle
     }
 }
 
@@ -374,6 +397,7 @@ fun ProfilesScreen(
     viewModel: ProfilesViewModel = hiltViewModel(),
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val restoreState by viewModel.restoreState.collectAsStateWithLifecycle()
     val colors = OpenCultTheme.colors
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -382,6 +406,10 @@ fun ProfilesScreen(
     var showAddSheet by remember { mutableStateOf(false) }
     var showScaleActionSheet by remember { mutableStateOf(false) }
     var showPartnerSetupDetails by remember { mutableStateOf(false) }
+    var showExportPassphraseSheet by remember { mutableStateOf(false) }
+    var exportForShareSheet by remember { mutableStateOf(false) }
+    var pendingExportPassphrase by remember { mutableStateOf<String?>(null) }
+    var restoreBusy by remember { mutableStateOf(false) }
     var newName by remember { mutableStateOf("") }
     var newHeight by remember { mutableStateOf("170") }
     var newSex by remember { mutableStateOf(BiologicalSex.FEMALE) }
@@ -391,10 +419,76 @@ fun ProfilesScreen(
     var hcCount by remember { mutableIntStateOf(0) }
     var localHcSummary by remember { mutableStateOf<HealthConnectPermissionSummary?>(null) }
 
+    val encryptedSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri ->
+        val passphrase = pendingExportPassphrase
+        pendingExportPassphrase = null
+        if (uri != null && passphrase != null) {
+            scope.launch {
+                viewModel.exportEncryptedToUri(uri, appVersionLabel, passphrase)
+                    .onSuccess { savedName ->
+                        statusMessage = "Encrypted backup saved: $savedName"
+                    }
+                    .onFailure { err ->
+                        statusMessage = err.message ?: "Unable to save encrypted backup."
+                    }
+            }
+        }
+    }
+
+    val plainSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                viewModel.exportPlainJsonToUri(uri, appVersionLabel)
+                    .onSuccess { savedName ->
+                        statusMessage = "Plain backup saved: $savedName"
+                    }
+                    .onFailure { err ->
+                        statusMessage = err.message ?: "Unable to save backup file."
+                    }
+            }
+        }
+    }
+
+    val csvSaveLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("text/csv"),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                viewModel.exportCsvToUri(uri)
+                    .onSuccess { savedName ->
+                        statusMessage = "Spreadsheet saved: $savedName"
+                    }
+                    .onFailure { err ->
+                        statusMessage = err.message ?: "Unable to export spreadsheet."
+                    }
+            }
+        }
+    }
+
+    val backupOpenLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            viewModel.inspectBackupUri(uri)
+        }
+    }
+
     LaunchedEffect(state.restingHrOptInEnabled, state.backgroundHcReadEnabled) {
         val summary = viewModel.getHcPermissionSummary()
         localHcSummary = summary
         hcCount = summary.grantedCount
+    }
+
+    LaunchedEffect(restoreState) {
+        val error = restoreState as? BackupRestoreUiState.Error
+        if (error != null) {
+            statusMessage = error.message
+            viewModel.dismissRestore()
+        }
     }
 
     Column(
@@ -855,31 +949,78 @@ fun ProfilesScreen(
                 )
                 Spacer(Modifier.height(2.dp))
             }
+        }
 
+        OpenCultSectionHeader(title = "Backup & Data Portability")
+        OpenCultBentoCard(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                OpenCultStatusChip(
+                    label = "Local-First Storage",
+                    containerColor = colors.bentoSageSurface,
+                    contentColor = colors.bentoSageMuted,
+                )
+                OpenCultStatusChip(label = "${state.profiles.size} members on device")
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "Your household members, paired scales, weigh-ins, raw sensor frames, health sync history, and settings stay only on this phone unless you export a backup or attach your own storage later.",
+                style = OpenCultTheme.typography.body,
+                color = colors.textSecondary,
+            )
             Spacer(Modifier.height(10.dp))
-            OpenCultSecondaryButton(
-                text = "Save Personal Data Backup",
+            OpenCultPrimaryButton(
+                text = "Export Encrypted Backup",
                 onClick = {
-                    scope.launch {
-                        val file = viewModel.exportLosslessJsonToFile(context)
-                        val uri = FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            file,
-                        )
-                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                            type = "application/json"
-                            putExtra(Intent.EXTRA_STREAM, uri)
-                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                        }
-                        statusMessage = "Personal backup saved: ${file.name}"
-                        runCatching {
-                            context.startActivity(Intent.createChooser(shareIntent, "Save OpenCult Backup"))
-                        }
-                    }
+                    exportForShareSheet = false
+                    showExportPassphraseSheet = true
                 },
                 modifier = Modifier.fillMaxWidth(),
             )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpenCultSecondaryButton(
+                    text = "Restore Backup File",
+                    onClick = {
+                        viewModel.dismissRestore()
+                        backupOpenLauncher.launch(arrayOf("application/json", "application/octet-stream", "*/*"))
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCultSecondaryButton(
+                    text = "Plain File Export",
+                    onClick = {
+                        plainSaveLauncher.launch("opencult-backup-${System.currentTimeMillis()}.json")
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OpenCultSecondaryButton(
+                    text = "Export Spreadsheet",
+                    onClick = {
+                        csvSaveLauncher.launch("opencult-measurements-${System.currentTimeMillis()}.csv")
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                OpenCultSecondaryButton(
+                    text = "Share Encrypted",
+                    onClick = {
+                        exportForShareSheet = true
+                        showExportPassphraseSheet = true
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
         }
 
         OpenCultBentoCard(
@@ -1038,5 +1179,96 @@ fun ProfilesScreen(
             },
             onDismiss = { showScaleActionSheet = false },
         )
+    }
+
+    if (showExportPassphraseSheet) {
+        OpenCultPassphraseSheet(
+            title = "Encrypt Personal Backup",
+            subtitle = "Protect every household member, paired scale, weigh-in, raw sensor frame, and app preference with a passphrase you choose. Keep this passphrase safe because lost passphrases cannot be recovered.",
+            confirmLabel = if (exportForShareSheet) "Create Shareable Backup" else "Choose Save Location",
+            requireConfirmation = true,
+            onSubmit = { passphrase ->
+                showExportPassphraseSheet = false
+                if (exportForShareSheet) {
+                    scope.launch {
+                        viewModel.createShareableEncryptedFile(appVersionLabel, passphrase)
+                            .onSuccess { file ->
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${context.packageName}.fileprovider",
+                                    file,
+                                )
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "application/octet-stream"
+                                    putExtra(Intent.EXTRA_STREAM, uri)
+                                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                statusMessage = "Encrypted backup ready to share: ${file.name}"
+                                runCatching {
+                                    context.startActivity(Intent.createChooser(shareIntent, "Share Encrypted OpenCult Backup"))
+                                }
+                            }
+                            .onFailure { err ->
+                                statusMessage = err.message ?: "Unable to create shareable backup."
+                            }
+                    }
+                } else {
+                    pendingExportPassphrase = passphrase
+                    encryptedSaveLauncher.launch("opencult-backup-${System.currentTimeMillis()}.opencult")
+                }
+            },
+            onDismiss = {
+                showExportPassphraseSheet = false
+                pendingExportPassphrase = null
+            },
+        )
+    }
+
+    when (val activeRestore = restoreState) {
+        is BackupRestoreUiState.NeedsPassphrase -> {
+            OpenCultPassphraseSheet(
+                title = "Unlock Encrypted Backup",
+                subtitle = "Enter the passphrase used to encrypt ${activeRestore.fileName ?: "this backup file"}.",
+                confirmLabel = "Unlock",
+                requireConfirmation = false,
+                errorText = activeRestore.errorMessage,
+                busy = restoreBusy,
+                onSubmit = { passphrase ->
+                    viewModel.unlockBackup(activeRestore.rawEnvelopeText, passphrase, activeRestore.fileName)
+                },
+                onDismiss = { viewModel.dismissRestore() },
+            )
+        }
+        is BackupRestoreUiState.ReadyPreview -> {
+            OpenCultRestorePreviewSheet(
+                fileName = activeRestore.fileName,
+                exportedAtIso = activeRestore.summary.exportedAtIso,
+                activeProfiles = activeRestore.summary.activeProfileCount,
+                activeDevices = activeRestore.summary.activeDeviceCount,
+                activeMeasurements = activeRestore.summary.activeMeasurementCount,
+                rawPacketCount = activeRestore.summary.rawPacketCount,
+                ledgerRowCount = activeRestore.summary.ledgerRowCount,
+                hasPreferences = activeRestore.summary.hasPreferences,
+                isEncrypted = activeRestore.isEncrypted,
+                isLegacyV1 = activeRestore.isLegacyV1,
+                allowReplaceAll = true,
+                busy = restoreBusy,
+                onConfirmRestore = { replaceAll ->
+                    restoreBusy = true
+                    scope.launch {
+                        val res = viewModel.commitBackupImport(activeRestore.bundle, replaceAll)
+                        restoreBusy = false
+                        res.onSuccess { summaryText ->
+                            statusMessage = summaryText
+                            onPrimaryOwnershipChanged()
+                        }.onFailure { err ->
+                            statusMessage = err.message ?: "Unable to restore backup."
+                        }
+                    }
+                },
+                onDismiss = { viewModel.dismissRestore() },
+            )
+        }
+        else -> Unit
     }
 }

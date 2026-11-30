@@ -13,6 +13,8 @@ class InspectorScreenTest {
         assertThat(state.backgroundHcRead).isFalse()
         assertThat(InspectorTab.entries).hasSize(4)
         assertThat(InspectorTab.entries).contains(InspectorTab.SAMSUNG_HEALTH)
+        assertThat(InspectorTab.entries).contains(InspectorTab.BYOD_BACKUP)
+        assertThat(InspectorTab.entries.map { it.name }).doesNotContain("SUPABASE")
 
         val base = HealthConnectGateway.requestedPermissions(includeRestingHr = false, includeBackgroundRead = false)
         val withRhr = HealthConnectGateway.requestedPermissions(includeRestingHr = true, includeBackgroundRead = false)

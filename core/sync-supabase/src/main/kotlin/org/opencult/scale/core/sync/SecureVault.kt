@@ -20,6 +20,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.serialization.encodeToString
+import org.opencult.scale.core.database.backup.BackupPreferencesRecord
 
 /**
  * Hardware-backed Android Keystore AES-256-GCM vault storing sensitive Supabase session tokens,
@@ -146,6 +148,47 @@ class SecureVault @Inject constructor(
         prefs.edit().putLong(KEY_LAST_SYNC_MS, ts).apply()
     }
 
+    fun getByodEndpointConfig(): ByodEndpointConfig {
+        val raw = getEncryptedString(KEY_BYOD_ENDPOINT_CONFIG) ?: return ByodEndpointConfig()
+        return runCatching { json.decodeFromString(ByodEndpointConfig.serializer(), raw) }
+            .getOrDefault(ByodEndpointConfig())
+    }
+
+    fun setByodEndpointConfig(config: ByodEndpointConfig) {
+        putEncryptedString(KEY_BYOD_ENDPOINT_CONFIG, json.encodeToString(config))
+    }
+
+    fun clearByodEndpointConfig() {
+        putEncryptedString(KEY_BYOD_ENDPOINT_CONFIG, null)
+    }
+
+    fun exportPortablePreferences(): BackupPreferencesRecord = BackupPreferencesRecord(
+        themeMode = getThemeModePreference(),
+        activeProfileId = getActiveProfileId(),
+        memberLockEnabled = isMemberLockEnabled(),
+        soundFeedbackEnabled = isSoundFeedbackEnabled(),
+        restingHrOptInEnabled = isRestingHrOptInEnabled(),
+        backgroundHcReadEnabled = isBackgroundHcReadEnabled(),
+        preferredScaleModel = getPreferredScaleModel(),
+        onboardingCompleted = isOnboardingCompleted(),
+    )
+
+    fun restorePortablePreferences(
+        prefsRecord: BackupPreferencesRecord,
+        resolvedActiveProfileId: String? = prefsRecord.activeProfileId,
+    ) {
+        setThemeModePreference(prefsRecord.themeMode)
+        resolvedActiveProfileId?.let { setActiveProfileId(it) }
+        setMemberLockEnabled(prefsRecord.memberLockEnabled)
+        setSoundFeedbackEnabled(prefsRecord.soundFeedbackEnabled)
+        setRestingHrOptInEnabled(prefsRecord.restingHrOptInEnabled)
+        setBackgroundHcReadEnabled(prefsRecord.backgroundHcReadEnabled)
+        prefsRecord.preferredScaleModel?.let { setPreferredScaleModel(it) }
+        if (prefsRecord.onboardingCompleted) {
+            setOnboardingCompleted(true)
+        }
+    }
+
     override suspend fun saveSession(session: UserSession) {
         withContext(Dispatchers.IO) {
             putEncryptedString(KEY_SUPABASE_SESSION, json.encodeToString(UserSession.serializer(), session))
@@ -203,5 +246,6 @@ class SecureVault @Inject constructor(
         private const val KEY_PREFERRED_SCALE_MODEL = "preferred_scale_model"
         private const val KEY_HC_CHANGES_TOKEN = "hc_changes_token"
         private const val KEY_LAST_SYNC_MS = "last_sync_ms"
+        private const val KEY_BYOD_ENDPOINT_CONFIG = "byod_endpoint_config_json"
     }
 }

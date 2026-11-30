@@ -268,6 +268,23 @@ class PrimaryIsolationCoordinatorTest {
         assertThat(repo.getMeasurement(result.measurementId)?.profileId).isEqualTo(secondary.id)
         assertThat(db.samsungHealthLedgerDao().getForMeasurement(result.measurementId)).isEmpty()
         assertThat(db.healthConnectLedgerDao().getForMeasurement(result.measurementId)).isEmpty()
+        // Dormant local-first default leaves sync_outbox empty until a BYOD endpoint is attached.
+        assertThat(db.syncOutboxDao().getReadyBatch()).isEmpty()
+
+        val byodRepo = OpenCultRepository(db, cloudOutboxEnabled = true)
+        val byodCoordinator = WeighInCommitCoordinator(byodRepo, db, hcGateway, shGateway, syncEngine, activeSession)
+        byodCoordinator.commitWeighIn(
+            input = WeighInCommitInput(
+                deviceName = "Cult Smart Scale Pro",
+                deviceMac = "AA:BB:CC:DD:EE:02",
+                detectedTier = ScaleTier.CULT_PRO_8E,
+                batteryPct = 88,
+                report = sampleProReport(68.2),
+                rawPackets = emptyList(),
+                sessionFingerprint = "fp-sec-byod-1",
+            ),
+            overrideProfileId = secondary.id,
+        )
         assertThat(db.syncOutboxDao().getReadyBatch()).isNotEmpty()
     }
 
@@ -411,9 +428,9 @@ class PrimaryIsolationCoordinatorTest {
         activeSession.selectActiveProfile(primary.id)
         repo.upsertScaleDevice(
             org.opencult.scale.core.database.entity.ScaleDeviceEntity(
-                id = "CF:EA:06:10:52:42",
+                id = "00:11:22:33:44:01",
                 accountId = SupabaseSyncEngine.GUEST_ACCOUNT_ID,
-                bleMacOrId = "CF:EA:06:10:52:42",
+                bleMacOrId = "00:11:22:33:44:01",
                 advertisedName = "Cult Smart Scale",
                 modelTier = "cult_bf01_4e",
                 electrodeCount = 4,
@@ -426,14 +443,14 @@ class PrimaryIsolationCoordinatorTest {
         val feetOnlyReport = BodyMetricsEngine.calculate(
             anthropometry = UserAnthropometry(BiologicalSex.MALE, 32, 177.0),
             requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
-            weightKg = 78.15,
+            weightKg = 74.6,
             heartRateBpm = 68,
             singleFreq50KhzOhm = 538.0,
         )
         val sessionId = "session-uuid-cf-001"
         val input = WeighInCommitInput(
             deviceName = "Cult Smart Scale",
-            deviceMac = "CF:EA:06:10:52:42",
+            deviceMac = "00:11:22:33:44:01",
             detectedTier = ScaleTier.CULT_PRO_FEET_ONLY,
             batteryPct = 92,
             report = feetOnlyReport,
@@ -453,7 +470,7 @@ class PrimaryIsolationCoordinatorTest {
         assertThat(thirdAfterClear.measurementId).isEqualTo(first.measurementId)
         assertThat(repo.getAllMeasurementsForProfile(primary.id)).hasSize(1)
 
-        val device = db.scaleDeviceDao().getById("CF:EA:06:10:52:42")!!
+        val device = db.scaleDeviceDao().getById("00:11:22:33:44:01")!!
         assertThat(device.modelTier).isEqualTo("cult_bf01_4e")
         assertThat(device.electrodeCount).isEqualTo(4)
     }

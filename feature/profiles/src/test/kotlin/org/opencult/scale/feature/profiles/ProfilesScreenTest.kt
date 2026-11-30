@@ -13,7 +13,7 @@ class ProfilesScreenTest {
             profiles = listOf(
                 ExportProfileRow(
                     id = "prof-1",
-                    displayName = "Souvik",
+                    displayName = "Alex",
                     biologicalSex = "male",
                     birthDate = "1995-05-14",
                     heightCm = 176.0,

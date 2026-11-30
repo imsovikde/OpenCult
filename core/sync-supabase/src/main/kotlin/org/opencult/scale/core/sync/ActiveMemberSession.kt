@@ -8,7 +8,7 @@ import javax.inject.Singleton
 
 /**
  * Shared reactive singleton broadcasting active household member selection, Member Lock state,
- * clinical sound feedback setting, and opt-in Health Connect read modes across all feature screens.
+ * clinical sound feedback setting, theme mode, and opt-in Health Connect read modes across all screens.
  */
 @Singleton
 class ActiveMemberSession @Inject constructor(
@@ -31,6 +31,9 @@ class ActiveMemberSession @Inject constructor(
 
     private val _preferredScaleModel = MutableStateFlow(vault.getPreferredScaleModel())
     val preferredScaleModel: StateFlow<String?> = _preferredScaleModel.asStateFlow()
+
+    private val _themeModeName = MutableStateFlow(vault.getThemeModePreference())
+    val themeModeName: StateFlow<String> = _themeModeName.asStateFlow()
 
     fun selectActiveProfile(profileId: String?) {
         vault.setActiveProfileId(profileId)
@@ -62,7 +65,22 @@ class ActiveMemberSession @Inject constructor(
         _preferredScaleModel.value = modelKey
     }
 
+    fun setThemeModePreference(modeName: String) {
+        vault.setThemeModePreference(modeName)
+        _themeModeName.value = modeName
+    }
+
     fun syncPreferredScaleModelFromVault() {
         _preferredScaleModel.value = vault.getPreferredScaleModel()
+    }
+
+    fun syncAllFromVault() {
+        _activeProfileId.value = vault.getActiveProfileId()
+        _memberLockEnabled.value = vault.isMemberLockEnabled()
+        _soundFeedbackEnabled.value = vault.isSoundFeedbackEnabled()
+        _restingHrOptInEnabled.value = vault.isRestingHrOptInEnabled()
+        _backgroundHcReadEnabled.value = vault.isBackgroundHcReadEnabled()
+        _preferredScaleModel.value = vault.getPreferredScaleModel()
+        _themeModeName.value = vault.getThemeModePreference()
     }
 }

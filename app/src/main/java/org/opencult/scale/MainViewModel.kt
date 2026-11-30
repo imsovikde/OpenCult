@@ -71,11 +71,16 @@ class MainViewModel @Inject constructor(
     private val commitCoordinator: WeighInCommitCoordinator,
 ) : ViewModel() {
 
-    private val _themeMode = MutableStateFlow(parseThemeMode(vault.getThemeModePreference()))
-    val themeMode: StateFlow<OpenCultThemeMode> = _themeMode.asStateFlow()
-
     private val _isOnboarded = MutableStateFlow(vault.isOnboardingCompleted())
     val isOnboarded: StateFlow<Boolean> = _isOnboarded.asStateFlow()
+
+    val themeMode: StateFlow<OpenCultThemeMode> = activeMemberSession.themeModeName
+        .combine(_isOnboarded) { name, _ -> parseThemeMode(name) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.Eagerly,
+            initialValue = parseThemeMode(vault.getThemeModePreference()),
+        )
 
     private val _bleGranted = MutableStateFlow(checkBleGranted())
     val bleGranted: StateFlow<Boolean> = _bleGranted.asStateFlow()
@@ -258,7 +263,9 @@ class MainViewModel @Inject constructor(
             .launchIn(viewModelScope)
 
         refreshRuntimePermissions()
-        syncEngine.client
+        if (syncEngine.isCloudSyncActive) {
+            syncEngine.client
+        }
     }
 
     private suspend fun validateOrRepairActiveMember() = run {
@@ -358,12 +365,11 @@ class MainViewModel @Inject constructor(
     }
 
     fun setThemeMode(mode: OpenCultThemeMode) {
-        _themeMode.value = mode
-        vault.setThemeModePreference(mode.name)
+        activeMemberSession.setThemeModePreference(mode.name)
     }
 
     fun markOnboarded() {
-        activeMemberSession.syncPreferredScaleModelFromVault()
+        activeMemberSession.syncAllFromVault()
         vault.setOnboardingCompleted(true)
         _isOnboarded.value = true
     }
