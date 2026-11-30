@@ -116,6 +116,13 @@ interface MeasurementDao {
     )
     suspend fun getRecentForProfile(profileId: String, limit: Int = 30): List<MeasurementEntity>
 
+    @Query(
+        "SELECT * FROM measurements " +
+            "WHERE profile_id = :profileId AND deleted_at_ms IS NULL AND assignment_state = 'confirmed' " +
+            "ORDER BY measured_at_ms DESC LIMIT :limit",
+    )
+    suspend fun getRecentConfirmedForProfile(profileId: String, limit: Int = 5): List<MeasurementEntity>
+
     @Query("SELECT * FROM measurements WHERE deleted_at_ms IS NULL ORDER BY measured_at_ms DESC")
     fun observeAllActive(): Flow<List<MeasurementEntity>>
 

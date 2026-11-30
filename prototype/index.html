@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>OpenCult — Smart Scale Companion</title>
+  <title>OpenCult - Smart Scale Companion</title>
   <script>
     try {
       var qs = new URLSearchParams(location.search);
@@ -20,7 +20,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
   <style>
-    /* OD-LAYOUT-PRIMITIVES v1 — structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
+    /* OD-LAYOUT-PRIMITIVES v1 - structure only: display, flex/grid, overflow, wrapping, ratio, geometry.
        Put this @layer first; product CSS outside the layer wins ordinary layout rules.
        Native hidden and closed-dialog states take precedence over component display rules. */
     @layer od-layout {
@@ -38,7 +38,7 @@
       .od-fixed   { flex: none; }
       .od-grid    { display: grid; gap: var(--od-gap, 12px); grid-template-columns: repeat(var(--od-cols, 3), minmax(0, 1fr)); }
 
-      /* stacked information: each piece is its own line — never sibling inline spans */
+      /* stacked information: each piece is its own line - never sibling inline spans */
       .od-stat, .od-field, .od-cell { display: grid; gap: var(--od-gap, 2px); }
       :where(.od-stat,.od-field,.od-cell) > :where(*) { display: block; }
       .od-tile { display: grid; grid-template-rows: auto 1fr; }
@@ -48,14 +48,14 @@
          cover by accident. height:auto lets the ratio win over an <img height="…">
          attribute. Cropping to a uniform box is an explicit opt-in: set --od-ratio
          AND add .od-media-cover together (per the core rule, only where a crop is
-         deliberate — tile thumbs, decorative fills — never on full-frame content). */
+         deliberate - tile thumbs, decorative fills - never on full-frame content). */
       .od-media { display: block; width: 100%; height: auto; aspect-ratio: var(--od-ratio, auto); }
       .od-media-cover { object-fit: cover; }
 
       /* functional inline SVG icons opt into bounded geometry; content SVGs keep their own */
       .od-icon { display: inline-block; inline-size: var(--od-icon-size, 1em); block-size: var(--od-icon-size, 1em); flex: none; }
 
-      /* data text only — authored copy is rewritten to its budget instead */
+      /* data text only - authored copy is rewritten to its budget instead */
       .od-truncate { display: block; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
       .od-clamp-2, .od-clamp-3 { display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
       .od-clamp-2 { -webkit-line-clamp: 2; }
@@ -64,7 +64,7 @@
       .od-nowrap  { white-space: nowrap; }           /* 数字+单位 · 价格+起 · 日期+星期 */
       .od-keep    { word-break: keep-all; overflow-wrap: anywhere; } /* CJK labels break at spaces / <wbr> first */
 
-      /* screen skeleton (optional): bars take their own space, the middle scrolls — no padding guessed for chrome */
+      /* screen skeleton (optional): bars take their own space, the middle scrolls - no padding guessed for chrome */
       .od-screen { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; height: 100%; }
       .od-scroll { overflow-y: auto; overscroll-behavior: contain; min-height: 0; }
 
@@ -733,7 +733,7 @@
                 <span class="badge mint" id="zdBadge">Optimal</span>
               </div>
               <div class="pbar"><span class="pbar-opt" style="left:22%;width:52%"></span><span class="pbar-mark" style="left:56%"></span></div>
-              <span class="zd-foot">Reference 18.0–28.0 kg · 8E BIA</span>
+              <span class="zd-foot">Reference 18.0-28.0 kg · 8E BIA</span>
             </div>
 
             <div class="balance">
@@ -767,7 +767,7 @@
             <div id="paramGroups"></div>
             <div class="empty" id="paramEmpty" hidden>
               <strong>No parameter found</strong>
-              <span>Try “water”, “visceral” or a segment name.</span>
+              <span>Try "water", "visceral" or a segment name.</span>
             </div>
           </article>
         </section>
@@ -1089,7 +1089,7 @@
                 </div>
               </div>
               <div class="pick-wrap" id="wiPickWrap" hidden>
-                <span class="eyebrow">Two profiles within 2.5 kg — choose member</span>
+                <span class="eyebrow">Two profiles within 2.5 kg - choose member</span>
                 <div class="pick-list" id="wiPickList"></div>
               </div>
               <div class="done-list">
@@ -1143,7 +1143,7 @@
               <div class="field">
                 <label for="amAge">Age</label>
                 <input id="amAge" type="number" inputmode="numeric" placeholder="28">
-                <span class="err" id="errAge" hidden>Age must be 2–110.</span>
+                <span class="err" id="errAge" hidden>Age must be 2-110.</span>
               </div>
               <div class="field">
                 <label for="amSex">Sex</label>
@@ -1154,12 +1154,12 @@
               <div class="field">
                 <label for="amHeight">Height (cm)</label>
                 <input id="amHeight" type="number" inputmode="numeric" placeholder="170">
-                <span class="err" id="errHeight" hidden>Height must be 80–230 cm.</span>
+                <span class="err" id="errHeight" hidden>Height must be 80-230 cm.</span>
               </div>
               <div class="field">
                 <label for="amTarget">Target weight (kg)</label>
                 <input id="amTarget" type="number" inputmode="decimal" placeholder="65.0">
-                <span class="err" id="errTarget" hidden>Target must be 20–300 kg.</span>
+                <span class="err" id="errTarget" hidden>Target must be 20-300 kg.</span>
               </div>
             </div>
             <p class="form-note">Recognition window is ±2.5 kg around the last reading.</p>

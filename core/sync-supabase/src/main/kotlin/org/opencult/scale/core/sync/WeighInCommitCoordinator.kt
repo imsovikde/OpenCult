@@ -6,6 +6,7 @@ import org.opencult.scale.core.bia.FullBodyCompositionReport
 import org.opencult.scale.core.bia.ScaleTier
 import org.opencult.scale.core.bia.isProScaleAdvertisedName
 import org.opencult.scale.core.database.HouseholdMatchOutcome
+import org.opencult.scale.core.database.HouseholdMatcher
 import org.opencult.scale.core.database.OpenCultDatabase
 import org.opencult.scale.core.database.OpenCultRepository
 import org.opencult.scale.core.database.RawPacketDraft
@@ -37,6 +38,11 @@ data class WeighInCommitResult(
     val hcStatusNote: String?,
     val shWrittenRecords: Int = 0,
     val shStatusNote: String? = null,
+    val weightJumpConfirmationRequired: Boolean = false,
+    val proposedProfileName: String? = null,
+    val previousConfirmedWeightKg: Double? = null,
+    val weightDeltaKg: Double? = null,
+    val measuredWeightKg: Double? = null,
 )
 
 /**
@@ -145,13 +151,40 @@ class WeighInCommitCoordinator @Inject constructor(
             null
         }
 
-        val outcome = when {
+        val baseOutcome = when {
             overrideProfileId != null -> {
                 val chosen = db.householdProfileDao().getById(overrideProfileId)
                 if (chosen != null) HouseholdMatchOutcome.Unique(chosen) else repository.evaluateMatchForWeight(input.report.weightKg)
             }
             lockedProfile != null -> HouseholdMatchOutcome.Unique(lockedProfile)
             else -> repository.evaluateMatchForWeight(input.report.weightKg)
+        }
+
+        val weightJump = if (overrideProfileId == null && baseOutcome is HouseholdMatchOutcome.Unique) {
+            val recentKg = repository.findRecentConfirmedWeightKg(
+                profileId = baseOutcome.profile.id,
+                referenceNowMs = now,
+            )
+            HouseholdMatcher.detectRecentWeightJump(
+                measuredWeightKg = input.report.weightKg,
+                candidateProfile = baseOutcome.profile,
+                recentConfirmedWeightKg = recentKg,
+            )
+        } else {
+            null
+        }
+
+        val outcome = if (weightJump != null) {
+            val orderedCandidates = buildList {
+                add(weightJump.profile)
+                profiles.filter { it.id != weightJump.profile.id }.forEach { add(it) }
+            }
+            HouseholdMatchOutcome.Ambiguous(
+                candidateProfiles = orderedCandidates,
+                fallbackProfile = weightJump.profile,
+            )
+        } else {
+            baseOutcome
         }
 
         val targetProfile = when (outcome) {
@@ -202,6 +235,11 @@ class WeighInCommitCoordinator @Inject constructor(
             hcStatusNote = hcNote,
             shWrittenRecords = shWritten,
             shStatusNote = shNote,
+            weightJumpConfirmationRequired = weightJump != null,
+            proposedProfileName = weightJump?.profile?.displayName,
+            previousConfirmedWeightKg = weightJump?.recentConfirmedWeightKg,
+            weightDeltaKg = weightJump?.deltaKg,
+            measuredWeightKg = input.report.weightKg,
         )
         lastCommittedFingerprint = fingerprint
         lastCommittedResult = result

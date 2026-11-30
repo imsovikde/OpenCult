@@ -85,6 +85,7 @@ data class ScaleSessionSnapshot(
 class ScaleSessionStateMachine(
     private val anthropometry: UserAnthropometry,
     private val requestedTier: ScaleTier,
+    private val requireLiveMotionBeforeStaticLock: Boolean = false,
 ) {
     private var snapshot = ScaleSessionSnapshot(
         phase = WeighInPhase.STEP_ON,
@@ -235,6 +236,11 @@ class ScaleSessionStateMachine(
             hasObservedLiveMotionOrSettling = true
             staticPreLockedStreak = 0
         } else if (!hasObservedLiveMotionOrSettling) {
+            if (requireLiveMotionBeforeStaticLock) {
+                lastStaticPreLockedWeightKg = null
+                staticPreLockedStreak = 0
+                return
+            }
             val elapsedMs = timestampMs - (connectedAtMs ?: timestampMs)
             if (elapsedMs < CultBleConstants.CONNECT_REPLAY_GUARD_MS) {
                 lastStaticPreLockedWeightKg = null

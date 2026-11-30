@@ -404,6 +404,7 @@ class CultBleController @Inject constructor(
         address: String,
         anthropometry: UserAnthropometry,
         tier: ScaleTier,
+        fromPassiveAutoReconnect: Boolean = false,
     ) {
         val peripheral = peripheralCache[address] ?: return
         val mgr = ensureCentralManager() ?: return
@@ -439,7 +440,11 @@ class CultBleController @Inject constructor(
             tier
         }
         val displayModelName = CultBleConstants.consumerDiscoveryName(resolvedRawName, effectiveTier)
-        val sm = ScaleSessionStateMachine(anthropometry, effectiveTier).also { stateMachine = it }
+        val sm = ScaleSessionStateMachine(
+            anthropometry = anthropometry,
+            requestedTier = effectiveTier,
+            requireLiveMotionBeforeStaticLock = fromPassiveAutoReconnect,
+        ).also { stateMachine = it }
         val snap = sm.markConnecting(resolvedRawName, address)
         _state.update {
             it.copy(
@@ -702,7 +707,12 @@ class CultBleController @Inject constructor(
                 val provider = passiveAnthropometryProvider ?: return
                 scope.launch {
                     val anthro = provider()
-                    connectToDeviceOnBleLooper(peripheral.address, anthro, matchedTarget.tier)
+                    connectToDeviceOnBleLooper(
+                        address = peripheral.address,
+                        anthropometry = anthro,
+                        tier = matchedTarget.tier,
+                        fromPassiveAutoReconnect = true,
+                    )
                 }
             }
         }

@@ -36,13 +36,14 @@ When connecting (`INV-57`), OpenCult waits for descriptor activation and dispatc
 
 - **`0xCF` Frames (11 bytes live; 18+ bytes history):**
   - `bytes[3..4]`: Little-endian `uint16 / 100.0` weight in kilograms (`kg`).
-  - `bytes[5..7]`: BH11 24-bit encrypted single-frequency impedance (`decodeBh11Impedance24Bit`) alongside 14-bit deci-ohm impedance in `bytes[1..2]` during barefoot contact.
+  - `bytes[5..7]`: BH11 24-bit encrypted single-frequency `50 kHz` whole-body impedance (`decodeBh11Impedance24Bit`, verified against `libbh1BodyComposition.so` `Bh11DecodeImpedance` at `0xadc..0xb14`) alongside 14-bit deci-ohm impedance in `bytes[1..2]` during barefoot contact. On 4-electrode `CS-BF01`, this frame carries one 2-leg circuit impedance with zero per-corner (`FL`/`FR`/`RL`/`RR`) pad bitmask or socks-vs-2-pad distinction.
   - `(bytes[2] & 0xC0) == 0x80`: Indicates Phase 2 heart-rate measurement is active (`heartRateBpm = null` so impedance low bytes are never misread as pulse rate).
   - `bytes[9]`: Status/phase byte (`0x01` settling, `0x00` stable, `0x05` / `0x08` multi-electrode BIA active).
   - `bytes[10]`: XOR checksum across `bytes[0..9]`.
 - **`0xBE` Frames (13 bytes x 2 packets):**
   - `bytes[1] == 0x00` (Set A) and `0x01` (Set B), carrying 5 x `uint16_le` values per packet for 10 dual-frequency whole-body and segmental impedance channels.
-- **Anti-Noise Protections (`INV-53`, `INV-58`, `INV-59`):**
-  - Buffered history packets (`>= 18` bytes) and pre-settling connect-time cached frames are isolated from live sessions.
+- **Anti-Noise & Member-Safety Protections (`INV-53`, `INV-58`, `INV-59`, `INV-63`):**
+  - Buffered history packets (`>= 18` bytes) and passive static `0x00`/`0xA0` replay frames prior to live `0x01` settling are isolated from live session auto-launches.
   - Two-pad or brushed foot contact keeps partial-contact state without locking single transient brushes as valid body composition when heart rate did not lock.
+  - Weigh-ins shifting by `> 1.0 kg` from a member's confirmed weight within the last `7 days` pause in `pending_review` (`"Is this really <Name>'s weight?"`) before Health Connect or Samsung Health sync.
   - Every raw hex notification is preserved in Room `raw_ble_packets` (`INV-01`) so future calibration improvements can deterministically recalculate historical sessions.

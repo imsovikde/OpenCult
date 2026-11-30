@@ -18,7 +18,7 @@ All body composition math lives in the pure-Kotlin JVM module `:core:bia` (`Body
 
 ## Strict Zero-Fabrication Contract (`INV-54`)
 
-- If you step on the scale wearing socks, step off before bioimpedance settles, or press Early Save before valid contact stabilizes (`hasMeasuredBia == false`), OpenCult records your **measured weight (and confirmed hardware heart rate if present)** while marking every bioimpedance metric `null` (`MetricProvenance.UNAVAILABLE_ON_TIER`).
+- If you step on the scale wearing socks, step off before bioimpedance settles, or press Early Save before valid contact stabilizes (`hasMeasuredBia == false`), OpenCult records only your **measured weight (and confirmed hardware heart rate if present)** while leaving BMI, WHO category, ideal weight, standard weight, obesity degree, cardiac index score, and every bioimpedance metric `null` (`MetricProvenance.UNAVAILABLE_ON_TIER`, `INV-63`).
 - OpenCult **never falls back** to synthetic anthropometric regressions (height/age-only formulas) when bioimpedance is absent.
 - Period analytics (`PeriodAnalyticsEngine`) automatically filter out weight-only rows when computing body fat, skeletal muscle, and hydration trends so gaps never skew moving averages.
 

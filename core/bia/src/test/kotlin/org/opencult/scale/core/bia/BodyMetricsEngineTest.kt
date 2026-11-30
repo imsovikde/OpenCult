@@ -149,15 +149,37 @@ class BodyMetricsEngineTest {
 
         assertThat(lightWeightOnly.hasMeasuredBia).isFalse()
         assertThat(lightWeightOnly.weightKg).isWithin(0.01).of(42.0)
-        assertThat(lightWeightOnly.bmi).isGreaterThan(15.0)
+        assertThat(lightWeightOnly.bmi).isNull()
+        assertThat(lightWeightOnly.whoBmiCategory).isNull()
+        assertThat(lightWeightOnly.idealWeightKg).isNull()
+        assertThat(lightWeightOnly.weightDeltaToTargetKg).isNull()
+        assertThat(lightWeightOnly.standardWeightKg).isNull()
+        assertThat(lightWeightOnly.obesityDegreePct).isNull()
+        assertThat(lightWeightOnly.cardiacIndexScore).isNull()
         assertThat(lightWeightOnly.bodyFatPct).isNull()
         assertThat(lightWeightOnly.skeletalMuscleMassKg).isNull()
         assertThat(lightWeightOnly.tbwKg).isNull()
         assertThat(lightWeightOnly.boneMassKg).isNull()
         assertThat(lightWeightOnly.proteinKg).isNull()
         assertThat(lightWeightOnly.bmrKcal).isNull()
+        assertThat(lightWeightOnly.metrics.filter { it.value != null }.map { it.id })
+            .containsExactly("weight_kg")
         assertThat(lightWeightOnly.metrics.first { it.id == "body_fat_pct" }.statusLabel)
             .isEqualTo("Electrodes Not Touched")
+
+        // Hardware HR on socks/off-electrode never calculates synthetic cardiac score or BMI
+        val weightWithHardwareHrOnly = BodyMetricsEngine.calculate(
+            anthropometry = defaultUser,
+            requestedTier = ScaleTier.CULT_PRO_FEET_ONLY,
+            weightKg = 74.8,
+            heartRateBpm = 70,
+            singleFreq50KhzOhm = null,
+        )
+        assertThat(weightWithHardwareHrOnly.hasMeasuredBia).isFalse()
+        assertThat(weightWithHardwareHrOnly.bmi).isNull()
+        assertThat(weightWithHardwareHrOnly.cardiacIndexScore).isNull()
+        assertThat(weightWithHardwareHrOnly.metrics.filter { it.value != null }.map { it.id })
+            .containsExactly("weight_kg", "heart_rate_bpm")
 
         assertThat(heavyMeasured.hasMeasuredBia).isTrue()
         assertThat(heavyMeasured.bodyFatPct).isIn(com.google.common.collect.Range.closed(5.0, 58.0))
@@ -184,7 +206,7 @@ class BodyMetricsEngineTest {
         )
 
         assertThat(femaleReport.bodyFatPct!!).isGreaterThan(maleReport.bodyFatPct!!)
-        assertThat(femaleReport.idealWeightKg).isLessThan(maleReport.idealWeightKg)
+        assertThat(femaleReport.idealWeightKg!!).isLessThan(maleReport.idealWeightKg!!)
     }
 
     @Test

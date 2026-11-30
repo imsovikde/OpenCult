@@ -640,12 +640,22 @@ class OpenCultRepository @Inject constructor(
         val profiles = db.householdProfileDao().getActiveProfiles()
         val baselines = mutableMapOf<String, Double>()
         profiles.forEach { profile ->
-            val recent = db.measurementDao().getRecentForProfile(profile.id, limit = 5)
+            val recent = db.measurementDao().getRecentConfirmedForProfile(profile.id, limit = 5)
             if (recent.isNotEmpty()) {
                 baselines[profile.id] = recent.map { it.weightKg }.average()
             }
         }
         return HouseholdMatcher.matchProfile(weightKg, profiles, baselines)
+    }
+
+    suspend fun findRecentConfirmedWeightKg(
+        profileId: String,
+        referenceNowMs: Long = System.currentTimeMillis(),
+        lookbackMs: Long = HouseholdMatcher.RECENT_WEIGHT_JUMP_WINDOW_MS,
+    ): Double? {
+        val latest = db.measurementDao().getRecentConfirmedForProfile(profileId, limit = 1).firstOrNull() ?: return null
+        val ageMs = referenceNowMs - latest.measuredAtMs
+        return if (ageMs in 0L..lookbackMs) latest.weightKg else null
     }
 
     suspend fun bindLocalDataToSignedInAccount(newAccountId: String) {
@@ -714,14 +724,7 @@ class OpenCultRepository @Inject constructor(
     companion object {
         private val NON_BIA_METRIC_IDS: Set<String> = setOf(
             "weight_kg",
-            "bmi",
-            "who_bmi_category",
-            "standard_weight_kg",
-            "weight_control_kg",
-            "degree_of_obesity_pct",
             "heart_rate_bpm",
-            "heart_index",
-            "ideal_weight_kg",
         )
 
         fun externalImportUuid(externalRecordId: String): String =

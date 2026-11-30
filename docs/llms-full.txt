@@ -12,8 +12,8 @@
 1. **Cult Smart Scale (`CS-BF01`, 4-electrode):**
    - GATT service `0xFFF0`, write `0xFFF1`, notify `0xFFF4` (CCCD `0x2902`), battery `0x180F`/`0x2A19`.
    - Serialized initialization handshake on connect: `FD 37`, `F1`, `FE 01` (when applicable), `F2 00` dispatched sequentially via `writeCharacteristic` callbacks.
-   - `0xCF` live frame decoding extracts little-endian `uint16 / 100.0` weight (`kg`), BH11 24-bit encrypted `50 kHz` impedance (`decodeBh11Impedance24Bit` on `bytes[5..7]`), Phase 2 optical/ECG heart rate gating (`(bytes[2] & 0xC0) == 0x80` keeps `heartRateBpm = null` until stabilized `0xC0` confirmation), and XOR checksum (`bytes[10]`).
-   - Buffered history frames (`>= 18` bytes) and pre-motion cached replay frames are isolated from live weigh-in sessions.
+   - `0xCF` live frame decoding extracts little-endian `uint16 / 100.0` weight (`kg`), single whole-body BH11 24-bit encrypted `50 kHz` impedance (`decodeBh11Impedance24Bit` on `bytes[5..7]`, with no per-corner pad bitmask on `CS-BF01`), Phase 2 optical/ECG heart rate gating (`(bytes[2] & 0xC0) == 0x80` keeps `heartRateBpm = null` until stabilized `0xC0` confirmation), and XOR checksum (`bytes[10]`).
+   - Buffered history frames (`>= 18` bytes) and passive static `0x00`/`0xA0` replay frames prior to live `0x01` settling are isolated from live weigh-in launches (`INV-63`).
    - Open-electrode / partial brushed contact (`PARTIAL_CONTACT`) never locks unverified single-sample impedance if heart rate did not lock.
 2. **Cult Smart Scale Pro (`8E`, 8-electrode):**
    - Adds `0xBE` dual-frequency 13-byte packet pairs (`SetA` / `SetB`) carrying 10 impedance channels across `20 kHz` / `50 kHz` / `100 kHz`, plus `0xDF` proprietary summary packets.
@@ -22,7 +22,7 @@
    - Uses `BLUETOOTH_SCAN` with `neverForLocation` and `BLUETOOTH_CONNECT` on Android 12+, never asking for coarse or fine GPS location permission.
 
 ## Bioelectrical Impedance Analysis (`:core:bia`)
-- Zero-fabrication contract (`INV-54`): when `hasMeasuredBia == false` (e.g., wearing socks or off-electrode contact), OpenCult saves weight (and hardware pulse rate if confirmed) while setting all BIA body composition metrics to `null` instead of falling back to height/weight-only synthetic estimates.
+- Zero-fabrication contract (`INV-54`, `INV-63`): when `hasMeasuredBia == false` (e.g., wearing socks or off-electrode contact), OpenCult saves only measured `weight_kg` (and confirmed hardware `heart_rate_bpm` if supplied) while setting BMI, WHO BMI category, ideal weight, standard weight, obesity degree, cardiac index score, and all BIA body composition metrics to `null` instead of falling back to height/weight-only synthetic estimates.
 - `ScaleCapabilityMode.STANDARD` displays 25 whole-body consumer metrics and hides handle-only segmental tabs.
 - `ScaleCapabilityMode.PRO` computes the full 75-metric catalog (`M-01..M-75`), extracellular vs intracellular water balance (`ECW`/`ICW`), segmental fat and skeletal muscle distribution, composite body score, and readiness integration.
 
@@ -47,6 +47,6 @@
 - **Q: Which Cult Smart Scales work with OpenCult?**
   A: Cult Smart Scale (`CS-BF01`, 4-electrode) and Cult Smart Scale Pro (`8E`, 8-electrode dual-frequency with retractable handle).
 - **Q: Can multiple family members share one scale on OpenCult without mixing Health Connect data?**
-  A: Yes. OpenCult supports up to 10 household profiles with weight-window auto-matching (`+/-2.5 kg` configurable) and manual review on ambiguous weights, while only the single chosen Primary Member syncs with Health Connect or Samsung Health.
+  A: Yes. OpenCult supports up to 10 household profiles with weight-window auto-matching (`+/-2.5 kg` configurable) plus explicit `"Is this really <Name>'s weight?"` confirmation on overlapping weights or `> 1.0 kg` 7-day weight shifts, while only the single chosen Primary Member syncs with Health Connect or Samsung Health.
 - **Q: How do I move my weigh-ins to a new phone?**
   A: Export a passphrase-encrypted `.opencult` file from Settings -> Backup & Data Portability via Android's native file picker, transfer it anywhere, and tap Restore from Backup on Onboarding Step 1 or in Settings on your new phone.

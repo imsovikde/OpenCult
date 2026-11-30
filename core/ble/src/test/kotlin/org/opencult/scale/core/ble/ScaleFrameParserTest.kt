@@ -565,4 +565,31 @@ class ScaleFrameParserTest {
         assertThat(zeroImp80.isWeightOnlyOffElectrode).isTrue()
         assertThat(zeroImp80.singleFreq50KhzOhm).isNull()
     }
+
+    @Test
+    fun passive_auto_connect_ignores_static_cached_frames_past_replay_guard_until_live_settling() {
+        val sm = ScaleSessionStateMachine(
+            anthropometry = defaultUser,
+            requestedTier = ScaleTier.CULT_BF01_4E,
+            requireLiveMotionBeforeStaticLock = true,
+        )
+        sm.markConnecting("CultSmartScale", "00:11:22:33:44:01")
+        sm.markConnected(timestampMs = 1_000L)
+
+        // Cached static 0x00 / 0xC0 frames repeating past the 2s replay guard must never auto-launch WeighIn
+        repeat(6) { idx ->
+            val snap = sm.onRawPacket(
+                characteristicUuid = "fff4",
+                bytes = "cf1895871eaca6f2000023".hexToByteArray(),
+                timestampMs = 3_500L + idx * 300L,
+            )
+            assertThat(snap.liveWeightKg).isNull()
+            assertThat(snap.phase).isEqualTo(WeighInPhase.STEP_ON)
+        }
+
+        // Actual step-on live settling (status == 0x01) unlocks session cleanly
+        val settling = sm.onRawPacket("fff4", withXor("cf0000871e0000000001"), timestampMs = 6_000L)
+        assertThat(settling.phase).isEqualTo(WeighInPhase.WEIGHING_SETTLING)
+        assertThat(settling.liveWeightKg).isWithin(0.01).of(78.15)
+    }
 }

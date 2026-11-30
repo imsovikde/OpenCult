@@ -376,4 +376,53 @@ class WeighInScreenTest {
             "Partial corner pad contact detected. Place both bare heels and forefeet evenly across all four corner metal pads.",
         ).performScrollTo().assertIsDisplayed()
     }
+
+    @Test
+    fun weight_jump_confirmation_sheet_asks_explicitly_is_this_really_members_weight() {
+        val alex = HouseholdProfileEntity(
+            id = "p-alex",
+            accountId = "acc-1",
+            displayName = "Alex",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1994-01-01",
+            heightCm = 176.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            sortOrder = 0,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+        val sam = alex.copy(id = "p-sam", displayName = "Sam", isPrimaryHcUser = false, sortOrder = 1)
+        var confirmedId: String? = null
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                WeighInMemberConfirmationSheet(
+                    result = WeighInCommitResult(
+                        measurementId = "m-jump-1",
+                        assignedProfileName = "Alex",
+                        isAmbiguous = true,
+                        ambiguousCandidates = listOf(alex, sam),
+                        hcWrittenRecords = 0,
+                        hcStatusNote = null,
+                        weightJumpConfirmationRequired = true,
+                        proposedProfileName = "Alex",
+                        previousConfirmedWeightKg = 74.80,
+                        weightDeltaKg = 1.65,
+                        measuredWeightKg = 76.45,
+                    ),
+                    onConfirmProfile = { confirmedId = it },
+                    onDismiss = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Is this really Alex's weight?").assertIsDisplayed()
+        composeRule.onNodeWithText("Yes, this is Alex").assertIsDisplayed()
+        composeRule.onNodeWithText("76.45 kg vs recent 74.80 kg (+1.65 kg)").assertIsDisplayed()
+        composeRule.onNodeWithText("No, assign to Sam").assertIsDisplayed()
+        composeRule.onNodeWithText("Yes, this is Alex").performClick()
+        assertThat(confirmedId).isEqualTo("p-alex")
+    }
 }

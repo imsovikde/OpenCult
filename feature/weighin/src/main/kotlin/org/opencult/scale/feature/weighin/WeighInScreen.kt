@@ -297,7 +297,7 @@ fun WeighInScreen(
             selectedTier = syncedPreferredTier
         }
     }
-    var ambiguousChooserState by remember { mutableStateOf<Pair<String, List<HouseholdProfileEntity>>?>(null) }
+    var ambiguousCommitResult by remember { mutableStateOf<WeighInCommitResult?>(null) }
     var disambiguationDevice by remember { mutableStateOf<DiscoveredScaleDevice?>(null) }
     var isCommitting by remember { mutableStateOf(false) }
 
@@ -323,9 +323,9 @@ fun WeighInScreen(
         }
     }
 
-    LaunchedEffect(lastCommitResult?.measurementId, lastCommitResult?.isAmbiguous, ambiguousChooserState) {
+    LaunchedEffect(lastCommitResult?.measurementId, lastCommitResult?.isAmbiguous, ambiguousCommitResult) {
         val res = lastCommitResult
-        if (res != null && !res.isAmbiguous && ambiguousChooserState == null) {
+        if (res != null && !res.isAmbiguous && ambiguousCommitResult == null) {
             delay(1500L)
             viewModel.clearSessionForIdle()
             onClose()
@@ -339,7 +339,7 @@ fun WeighInScreen(
             val res = viewModel.commitCompletedSession()
             isCommitting = false
             if (res != null && res.isAmbiguous && res.ambiguousCandidates.isNotEmpty()) {
-                ambiguousChooserState = res.measurementId to res.ambiguousCandidates
+                ambiguousCommitResult = res
             }
         }
     }
@@ -429,7 +429,7 @@ fun WeighInScreen(
                 isCommitting = false
                 if (res != null) {
                     if (res.isAmbiguous && res.ambiguousCandidates.isNotEmpty()) {
-                        ambiguousChooserState = res.measurementId to res.ambiguousCandidates
+                        ambiguousCommitResult = res
                     } else {
                         viewModel.clearSessionForIdle()
                         onMeasurementCommitted(res.measurementId)
@@ -448,22 +448,20 @@ fun WeighInScreen(
         modifier = modifier,
     )
 
-    val chooser = ambiguousChooserState
-    if (chooser != null) {
-        OpenCultPillSelectorSheet(
-            title = "Multiple Members Within Weight Window",
-            options = chooser.second.map { PillOption(it.id, it.displayName, "Confirm assignment") }.toImmutableList(),
-            selected = chooser.second.first().id,
-            onSelect = { profileId ->
+    val pendingConfirmation = ambiguousCommitResult
+    if (pendingConfirmation != null && pendingConfirmation.ambiguousCandidates.isNotEmpty()) {
+        WeighInMemberConfirmationSheet(
+            result = pendingConfirmation,
+            onConfirmProfile = { profileId ->
                 scope.launch {
-                    viewModel.resolveAmbiguousMember(chooser.first, profileId)
-                    ambiguousChooserState = null
+                    viewModel.resolveAmbiguousMember(pendingConfirmation.measurementId, profileId)
+                    ambiguousCommitResult = null
                     viewModel.clearSessionForIdle()
                     onClose()
                 }
             },
             onDismiss = {
-                ambiguousChooserState = null
+                ambiguousCommitResult = null
                 viewModel.clearSessionForIdle()
                 onClose()
             },
@@ -1465,7 +1463,7 @@ private fun WeighInStageCompleteCard(
                 label = if (hasMeasuredBia) {
                     "$metricCount metrics"
                 } else {
-                    "Weight Only ($metricCount measurements)"
+                    if (metricCount == 1) "Weight Only (1 measurement)" else "Weight Only ($metricCount measurements)"
                 },
             )
             OpenCultStatusChip(
@@ -1557,6 +1555,49 @@ private fun WeighInDaylight360Preview() {
             onClose = {},
         )
     }
+}
+
+@Composable
+internal fun WeighInMemberConfirmationSheet(
+    result: WeighInCommitResult,
+    onConfirmProfile: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val candidates = result.ambiguousCandidates
+    if (candidates.isEmpty()) return
+    val primary = candidates.first()
+    val title = if (result.weightJumpConfirmationRequired) {
+        val targetName = result.proposedProfileName ?: primary.displayName
+        "Is this really $targetName's weight?"
+    } else {
+        "Multiple Members Within Weight Window"
+    }
+    val options = candidates.mapIndexed { idx, profile ->
+        if (result.weightJumpConfirmationRequired && idx == 0) {
+            val deltaText = result.weightDeltaKg?.let { d ->
+                val prev = result.previousConfirmedWeightKg
+                val curr = result.measuredWeightKg
+                if (prev != null && curr != null) {
+                    String.format(Locale.US, "%.2f kg vs recent %.2f kg (%+.2f kg)", curr, prev, d)
+                } else {
+                    String.format(Locale.US, "Weight changed by %+.2f kg", d)
+                }
+            } ?: "Confirm weigh-in for ${profile.displayName}"
+            PillOption(profile.id, "Yes, this is ${profile.displayName}", deltaText)
+        } else if (result.weightJumpConfirmationRequired) {
+            PillOption(profile.id, "No, assign to ${profile.displayName}", "Switch member and recalculate metrics")
+        } else {
+            PillOption(profile.id, profile.displayName, "Confirm assignment")
+        }
+    }.toImmutableList()
+
+    OpenCultPillSelectorSheet(
+        title = title,
+        options = options,
+        selected = primary.id,
+        onSelect = onConfirmProfile,
+        onDismiss = onDismiss,
+    )
 }
 
 @Preview(name = "WeighIn Obsidian 1.5x", widthDp = 360, heightDp = 800, fontScale = 1.5f, showBackground = true)

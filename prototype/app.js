@@ -442,7 +442,7 @@
     const m = activeMember();
     el.avatarIni.textContent = m.ini;
     el.avatarBtn.style.background = m.color;
-    el.avatarBtn.setAttribute('aria-label', `Switch household profile — currently ${m.name}`);
+    el.avatarBtn.setAttribute('aria-label', `Switch household profile - currently ${m.name}`);
     el.greetName.textContent = m.name;
     el.greetLine.textContent = state.metric === 'weight' ? 'Good Morning' : 'Good Morning';
   }
@@ -637,7 +637,7 @@
     const thumbColor = ZONE_COLORS[zoneIdx];
     el.gaugeSvg.innerHTML = `${paths}
       <circle cx="${tx.toFixed(1)}" cy="${ty.toFixed(1)}" r="9" fill="var(--surface)" stroke="${thumbColor}" stroke-width="4"/>`;
-    el.gaugeSvg.setAttribute('aria-label', `${cfg.label} ${current.toFixed(cfg.dec)} ${cfg.unit || ''} — ${ZONE_NAMES[zoneIdx]} zone`);
+    el.gaugeSvg.setAttribute('aria-label', `${cfg.label} ${current.toFixed(cfg.dec)} ${cfg.unit || ''} - ${ZONE_NAMES[zoneIdx]} zone`);
     el.gaugeVal.textContent = current.toFixed(cfg.dec);
     el.gaugeUnit.textContent = cfg.unit;
     if (el.gaugeCap) el.gaugeCap.textContent = `${cfg.label.replace('Average ', '')} · ${statusOf(state.reportMetric, current)}`;
@@ -825,13 +825,13 @@
     if (mark) mark.style.left = `${pos.mark}%`;
     const foot = el.zoneDetail.querySelector('.zd-foot');
     const src = is8E() || state.zone === 'trunk' ? `${currentScale().code} BIA` : '4E estimate';
-    if (foot) foot.textContent = `Reference ${s.ref[0].toFixed(1)}–${s.ref[1].toFixed(1)} kg · ${src}`;
+    if (foot) foot.textContent = `Reference ${s.ref[0].toFixed(1)}-${s.ref[1].toFixed(1)} kg · ${src}`;
   }
 
   function setZone(zone) {
     if (!ZONES[zone]) return;
     if (!is8E() && zone !== 'trunk') {
-      toast('Arms and legs need the 8E handle — trunk is measured on 4E');
+      toast('Arms and legs need the 8E handle - trunk is measured on 4E');
       return;
     }
     state.zone = zone;

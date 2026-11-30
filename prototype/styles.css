@@ -1,5 +1,5 @@
 ﻿/* ============================================================
-   OpenCult — Daylight Clinical Pastel / Obsidian Night
+   OpenCult - Daylight Clinical Pastel / Obsidian Night
    ============================================================ */
 
 :root {
@@ -2471,7 +2471,7 @@ button:disabled { cursor: default; }
 .pager button::after { inset: -6px 0; }
 
 /* ============================================================
-   v2 — Android handset chrome, studio bar, gallery, dual-scale UI
+   v2 - Android handset chrome, studio bar, gallery, dual-scale UI
    ============================================================ */
 
 /* ---------- desktop stage ---------- */
