@@ -1,26 +1,29 @@
-<div align="center">
+<p align="center">
+  <a href="https://github.com/imsovikde/OpenCult/releases">
+    <img src="docs/assets/hero-banner.svg" alt="OpenCult offline Android companion for Cult Smart Scale CS-BF01 and Pro 8E" width="100%" />
+  </a>
+</p>
 
-<img src="docs/assets/hero-banner.svg" alt="OpenCult Open-Source Local-First Android Companion for Cult Smart Scale and Cult Smart Scale Pro" width="100%" />
+<p align="center">
+  <img src="docs/assets/opencult-mark.svg" alt="OpenCult logo" width="52" height="52" />
+</p>
 
-# OpenCult
+<h1 align="center">OpenCult</h1>
 
-**Unofficial open-source, zero-account, offline-first Android companion for Cult Smart Scale (`CS-BF01`) and Cult Smart Scale Pro (`8E`).**
+<p align="center">
+  <strong>Offline Android companion for Cult Smart Scale (<code>CS-BF01</code>) and Cult Smart Scale Pro (<code>8E</code>).</strong><br />
+  <sub>Android 12-16 (API 31-36) · Kotlin 2.1 + Jetpack Compose · Room SQLite · Health Connect · GPL-3.0-or-later</sub>
+</p>
 
-[![License: GPL v3+](https://img.shields.io/badge/License-GPLv3%2B-2185F7?style=for-the-badge)](LICENSE)
-[![Android 12+](https://img.shields.io/badge/Android-12%2B%20(API%2031--36)-34D399?style=for-the-badge&logo=android&logoColor=white)](app/build.gradle.kts)
-[![Kotlin 2.1+](https://img.shields.io/badge/Kotlin-2.1%2B-7F52FF?style=for-the-badge&logo=kotlin&logoColor=white)](gradle/libs.versions.toml)
-[![Zero Account](https://img.shields.io/badge/Cloud%20Account-Not%20Required-0F1115?style=for-the-badge)](docs/BYOD_ARCHITECTURE.md)
-[![Backup](https://img.shields.io/badge/Backup-AES--256--GCM%20.opencult-F59E0B?style=for-the-badge)](docs/wiki/Encrypted-Backup-and-Restore.md)
+<p align="center">
+  <a href="https://github.com/imsovikde/OpenCult/releases">Download Signed APK</a> &nbsp;·&nbsp;
+  <a href="https://imsovikde.github.io/OpenCult/">Documentation Site</a> &nbsp;·&nbsp;
+  <a href="docs/wiki/Home.md">Wiki Guides</a> &nbsp;·&nbsp;
+  <a href="docs/BYOD_ARCHITECTURE.md">BYOD Architecture</a> &nbsp;·&nbsp;
+  <a href="SECURITY.md">Security Policy</a>
+</p>
 
-[Download APK](https://github.com/imsovikde/OpenCult/releases) · [Wiki Guides](docs/wiki/Home.md) · [Documentation Site](https://imsovikde.github.io/OpenCult/) · [BYOD Architecture](docs/BYOD_ARCHITECTURE.md) · [Contribute](CONTRIBUTING.md)
-
-</div>
-
----
-
-OpenCult connects directly to Cult smart body fat scales over Bluetooth Low Energy (`BLE`), decodes raw `0xCF`, `0xBE`, and `0xDF` telemetry frames on-device, computes up to 75 body composition parameters locally in pure Kotlin, syncs primary member readings two-way with Google Health Connect (and optional Samsung Health), and backs up your entire history into portable passphrase-encrypted `.opencult` files.
-
-There is no sign-up screen, no maintainer server quota, no location permission prompt, and no telemetry.
+OpenCult connects directly to Cult smart body composition scales over Bluetooth Low Energy (`BLE`), decodes `0xCF`, `0xBE`, and `0xDF` telemetry on your phone, calculates up to 75 metrics in pure Kotlin, syncs one Primary Member with Google Health Connect (plus optional Samsung Health), and backs up all tables into portable passphrase-encrypted `.opencult` archives. Official builds run with zero accounts, zero cloud servers, zero GPS location permissions, and zero telemetry.
 
 ---
 
@@ -49,100 +52,111 @@ There is no sign-up screen, no maintainer server quota, no location permission p
 
 ---
 
-## Why Use OpenCult Instead of Cloud-Locked Scale Apps?
+## Why OpenCult Replaces Cloud-Locked Scale Apps
 
-- **Zero accounts or vendor cloud dependency (`INV-60`):** Official builds compile with `CLOUD_SYNC_ENABLED = false` and `SupabaseConfig.Dormant`. Every measurement and raw packet stays inside on-device Room SQLite storage.
-- **Zero fake body composition or calculated estimates (`INV-54`, `INV-59`, `INV-63`):** Step onto the scale with socks, slip off an electrode, or save early while weight settles: OpenCult persists only measured weight (and confirmed pulse rate if measured) while leaving BMI, ideal weight, and every derived bioimpedance metric `null` instead of generating synthetic calculations from height and weight alone.
-- **Complete BH11 & dual-frequency hardware fidelity (`INV-53`, `INV-57`, `INV-63`):** Decodes 24-bit encrypted `0xCF` barefoot `50 kHz` single whole-body impedance, Phase 2 optical/ECG heart rate gating (`0x80` / `0xC0`), sequential `FD 37` / `F1` / `FE 01` / `F2 00` GATT handshakes, and 10-channel `0xBE` (`20 kHz` / `100 kHz`) Pro handle sweeps while quarantining cached replay, passive static frames, and history packets.
-- **No GPS prompt (`neverForLocation`):** Uses Android 12+ `BLUETOOTH_SCAN` (`neverForLocation`) and `BLUETOOTH_CONNECT`, never asking for location permissions.
-- **10 household profiles with strict Primary isolation (`INV-05`, `INV-63`):** Supports up to 10 family members with weight-window auto-matching, explicit confirmation on `> 1.0 kg` 7-day weight shifts or overlapping weights, and external Health Connect / Samsung Health sync strictly restricted to one designated Primary Member.
-- **1-tap cross-device encrypted backups (`INV-61`):** Export 100% of Room tables and app settings to a portable `.opencult` file encrypted with `PBKDF2WithHmacSHA256` (`310,000` iterations) and `AES-256-GCM`, or export SHA-256-verified plain JSON and formula-safe CSV spreadsheets via Android's native file picker.
+Vendor scale apps typically bind weigh-ins to remote accounts, estimate body fat even when your feet miss the electrodes, and ask for location permission before scanning Bluetooth. OpenCult removes cloud dependencies and enforces hardware measurement contracts locally on Android.
 
----
+| Behavior | Typical Cloud Scale Apps | OpenCult Local-First App |
+|---|---|---|
+| Account & network | Login required before stepping on | Zero accounts (`CLOUD_SYNC_ENABLED = false`) |
+| Location permission | Often requests fine/coarse GPS | Uses `BLUETOOTH_SCAN` (`neverForLocation`) |
+| Socks or open electrodes | Synthesizes BMI and body fat | Saves weight (plus HW pulse if present); leaves derived fields `null` |
+| Static passive BLE wakeups | Can open weigh-in on cached bytes | Ignores static `0x00`/`0xA0` frames until live `0x01` settling motion |
+| Unexpected weight shifts | Silently mixes guests into logs | Pauses `> 1.0 kg` 7-day jumps behind member confirmation |
+| Multi-member health sync | Risks cross-writing family data | Restricts Health Connect / Samsung Health writes to one Primary Member |
+| Device migration | Tied to vendor server availability | Exports `PBKDF2 310k + AES-256-GCM` `.opencult` files offline |
+
+## Technical Specifications
+
+| Component | Specification |
+|---|---|
+| Android compatibility | Android 12 to Android 16 (minSdk `31`, compileSdk/targetSdk `36`) |
+| Supported scale models | Cult Smart Scale (`CS-BF01`, 4-electrode) and Cult Smart Scale Pro (`8E`, 8-electrode) |
+| BLE GATT characteristics | Service `0xFFF0`, write `0xFFF1`, notify `0xFFF4` (`FD 37 -> F1 -> FE 01 -> F2 00` init) |
+| Protocol decoding | `0xCF` weight + BH11 24-bit `50 kHz` Z (`0x80`/`0xC0` HR), `0xBE` 10-ch dual-freq (`20`/`100 kHz`), `0xDF` |
+| Local database | Room SQLite (`household_profiles`, `scale_devices`, `measurements`, `raw_ble_packets`, health ledgers) |
+| Encrypted backups | `.opencult` (`PBKDF2WithHmacSHA256` 310,000 iterations + `AES-256-GCM` + inner SHA-256), plain JSON, RFC-4180 safe CSV |
+| Health integrations | Two-way Google Health Connect SDK; dual-flavor (`sdkStub` / `sdkEnabled`) Samsung Health bridge |
+| Verification baseline | 16 Gradle modules, 145 automated unit and Robolectric tests, `scripts/audit_repo_hygiene.py` |
 
 ## Supported Scales & Capabilities
 
 <img src="docs/assets/hardware-matrix.svg" alt="OpenCult Hardware Compatibility Matrix for Cult Smart Scale CS-BF01 and Cult Smart Scale Pro 8E" width="100%" />
 
-| Feature | Cult Smart Scale (`CS-BF01`) | Cult Smart Scale Pro (`8E`) |
+| Capability | Cult Smart Scale (`CS-BF01`) | Cult Smart Scale Pro (`8E`) |
 |---|---|---|
-| **Electrodes & Sensing** | 4 foot ITO electrodes (`50 kHz`) | 4 foot + 4 handle electrodes (`20 kHz` / `100 kHz`) |
-| **GATT Protocol Frames** | `0xCF` (weight, BH11 24-bit Z, HR `0xC0`) | `0xCF` + `0xBE` (10-ch segmental Z) + `0xDF` |
-| **Metrics Surface** | 25 consumer whole-body metrics (`STANDARD`) | 75 total catalog metrics + 5-segment Body Map (`PRO`) |
-| **Feet-Only Mode** | Standard 4E measurement | Clean single-frequency fallback without handle fakes |
-| **Raw Packet Ledger** | Stored losslessly in `raw_ble_packets` | Stored losslessly in `raw_ble_packets` |
-| **Health Connect Sync** | Weight, Height, HR, Body Fat, Lean/Bone/Water, BMR | Weight, Height, HR, Body Fat, Lean/Bone/Water, BMR |
+| Electrodes & sensing | 4 ITO foot electrodes (`50 kHz` single whole-body impedance, no per-corner bitmask) | 4 foot + 4 retractable handle electrodes (`20 kHz` / `100 kHz`) |
+| GATT protocol frames | `0xCF` (weight, BH11 24-bit Z, `0xC0` optical/ECG HR) | `0xCF` + `0xBE` (10-ch segmental Z) + `0xDF` |
+| Metrics surface | 25 whole-body consumer metrics (`STANDARD`) | 75 total catalog metrics + 5-segment Body Map (`PRO`) |
+| Feet-only handling | Standard 4E measurement | Single-frequency fallback without handle guesses |
+| Raw packet ledger | Every frame persisted in `raw_ble_packets` | Every frame persisted in `raw_ble_packets` |
+| Health Connect sync | Weight, Height, HR, Body Fat, Lean/Bone/Water, BMR | Weight, Height, HR, Body Fat, Lean/Bone/Water, BMR |
 
-Deep wire-level details live in the [Supported Scales & BLE Protocols Wiki](docs/wiki/Supported-Scales-and-BLE-Protocols.md) and [Body Composition Math & 75 Metrics Wiki](docs/wiki/Body-Composition-Math-and-75-Metrics.md).
-
----
+Protocol byte layouts and BIA equations are documented in [Supported Scales & BLE Protocols](docs/wiki/Supported-Scales-and-BLE-Protocols.md) and [Body Composition Math & 75 Metrics](docs/wiki/Body-Composition-Math-and-75-Metrics.md).
 
 ## System Architecture & Optional BYOD Templates
 
 <img src="docs/assets/architecture.svg" alt="OpenCult Local-First Module Pipeline and Dormant Bring-Your-Own-Database Boundary" width="100%" />
 
-Official builds run strictly offline without writing cloud outbox queues (`@CloudOutboxEnabled = false`). Developers or self-hosters who later want multi-device sync under their own database quota can extend `CloudSyncProvider` in `:core:sync-supabase` using either included template:
+Official builds run completely offline without writing cloud outbox queues (`@CloudOutboxEnabled = false`). Developers or self-hosters who want multi-device sync under their own database quota can extend `CloudSyncProvider` inside `:core:sync-supabase` using either included template:
 
-- **Supabase Postgres + RLS:** [`supabase/`](supabase/README.md) (`migrations/` + `before-user-created` Edge Function)
-- **Cloudflare Workers + D1 SQLite:** [`cloudflare/`](cloudflare/worker/README.md) (`d1/schema.sql` + bearer-authenticated Worker API)
+- Supabase Postgres + RLS (`supabase/`): [`supabase/README.md`](supabase/README.md) (`migrations/` and `before-user-created` Edge Function)
+- Cloudflare Workers + D1 SQLite (`cloudflare/`): [`cloudflare/worker/README.md`](cloudflare/worker/README.md) (`d1/schema.sql` and bearer-authenticated Worker API)
 
-Read [`docs/BYOD_ARCHITECTURE.md`](docs/BYOD_ARCHITECTURE.md) for the exact security model and why OAuth secrets are never shipped inside the Android APK.
-
----
+Read [`docs/BYOD_ARCHITECTURE.md`](docs/BYOD_ARCHITECTURE.md) for the offline isolation design and why OAuth secrets never ship inside the Android APK.
 
 ## Quick Start
 
 ### Install on Android
 
-1. Download the latest signed `.apk` from [GitHub Releases](https://github.com/imsovikde/OpenCult/releases) (requires Android 12+ / API 31 or higher).
-2. Open OpenCult, step through the 3-step setup (`Welcome` -> `Bluetooth & Health Connect` -> `Scale & Profile`), or tap **Restore from Backup** directly on Step 1 if moving from an existing phone.
-3. Step barefoot onto your Cult scale with Bluetooth enabled. OpenCult automatically detects nearby paired scales without requiring location permission.
+1. Download the latest signed `.apk` from [GitHub Releases](https://github.com/imsovikde/OpenCult/releases) (Android 12 / API 31 or higher).
+2. Complete the 3-step setup (`Welcome` -> `Bluetooth & Health Connect` -> `Scale & Profile`), or tap **Restore from Backup** on Step 1 when moving from another device.
+3. Step barefoot onto your paired Cult scale with Bluetooth turned on. OpenCult connects automatically without requesting location permission.
 
 ### Build & Test from Source
 
-Zero API keys or `.env` files are needed to compile, run tests, or assemble APKs:
+Zero API keys or `.env` files are required to compile, run tests, or assemble release/debug APKs:
 
 ```bash
 git clone https://github.com/imsovikde/OpenCult.git
 cd OpenCult
 
-# Run pure-Kotlin BIA math tests + 15-module Android Robolectric/Compose suites
-./gradlew :core:bia:test testDebugUnitTest --no-daemon --max-workers=2 --console=plain
+# Run pure-Kotlin BIA/BLE suites and Android Robolectric/Compose tests
+./gradlew :core:bia:test :core:ble:test testDebugUnitTest --no-daemon --max-workers=2 --console=plain
 
 # Build debug APK
 ./gradlew :app:assembleDebug
 
-# Run public repository sanitization & prose hygiene checks
+# Run repository sanitization and prose hygiene audit
 python scripts/audit_repo_hygiene.py
 ```
 
----
-
 ## Frequently Asked Questions
 
-### Does OpenCult work without an account or internet connection?
-Yes. Official builds have `BuildConfig.CLOUD_SYNC_ENABLED = false` and zero account screens. All scale telemetry, member matching, Health Connect reads/writes, and charts run offline on your phone.
+### Does OpenCult require an account, internet access, or GPS permission?
+No. Official builds set `BuildConfig.CLOUD_SYNC_ENABLED` to `false` and contain zero login screens. Bluetooth discovery declares `neverForLocation` under Android 12+ `BLUETOOTH_SCAN`, so all telemetry, member matching, Health Connect reads/writes, and charts run locally without location permission.
 
-### Which Cult Smart Scales work with OpenCult?
-OpenCult supports the 4-electrode **Cult Smart Scale (`CS-BF01`)** and the 8-electrode **Cult Smart Scale Pro (`8E`)**, including graceful feet-only fallback on the Pro scale when you do not hold the handle. If you own another `0xFFF0` / `0xFFB0` / `0x181B` OEM scale variant, submit anonymized packet captures through the [Scale Hardware Support template](.github/ISSUE_TEMPLATE/scale_hardware_support.yml).
+### What happens if I weigh myself with socks or step off early?
+When valid electrode impedance is absent (`hasMeasuredBia == false`), OpenCult records only your measured weight (and hardware heart rate if present). BMI, ideal weight, target delta, obesity degree, cardiac index score, reference ranges, and all bioimpedance metrics remain `null` instead of being generated from height and weight formulas.
 
-### How do I move my weigh-ins and members to a new phone?
-In OpenCult, go to **Settings -> Backup & Data Portability -> Export Encrypted Backup** to save a passphrase-protected `.opencult` archive using Android's native file picker. On your new phone, tap **Restore from Backup** on Onboarding Step 1 (or in Settings); **Smart Merge** removes the empty initial placeholder automatically and restores all profiles, scales, weigh-ins, raw BLE packets, and settings.
+### Which Cult Smart Scales are supported?
+OpenCult works with the 4-electrode **Cult Smart Scale (`CS-BF01`)** and the 8-electrode **Cult Smart Scale Pro (`8E`)**, switching automatically to whole-body 4E math on the Pro scale when the handle stays stowed. Owners of other `0xFFF0` / `0xFFB0` / `0x181B` OEM hardware can attach anonymized packet captures via the [Scale Hardware Support template](.github/ISSUE_TEMPLATE/scale_hardware_support.yml).
 
-### Will family members' weights mix into my Google Health Connect or Samsung Health?
-No. Household storage isolates up to 10 member profiles locally and writes to Health Connect or Samsung Health only for the single designated **Primary Member**. Switching Primary Member atomically clears non-primary sync ledger entries (`INV-05`).
+### How does OpenCult protect family weights and Health Connect history?
+Up to 10 household profiles live on one phone, and only the single selected **Primary Member** writes to or reads from Health Connect and Samsung Health (`INV-05`). Automatic commits that differ by more than `1.0 kg` from a member's confirmed weight in the last 7 days pause in `pending_review` (`"Is this really <Name>'s weight?"`) before touching external health stores.
+
+### How do I transfer my history to a new phone?
+Open **Settings -> Backup & Data Portability -> Export Encrypted Backup** to save a passphrase-protected `.opencult` archive using Android's file picker (`PBKDF2WithHmacSHA256` + `AES-256-GCM`). On the replacement phone, choose **Restore from Backup** on Onboarding Step 1 (or Settings); **Smart Merge** removes the empty default placeholder automatically and restores all tables and preferences.
 
 ### Is OpenCult affiliated with Curefit, Cult.fit, or Cultsport?
-No. OpenCult is an independent open-source interoperability project licensed under [`GPL-3.0-or-later`](LICENSE). Brand names (`Cult.fit`, `Cultsport`, `Cult Smart Scale`) are referenced solely for nominative hardware compatibility identification.
+No. OpenCult is an independent `GPL-3.0-or-later` interoperability project (`LICENSE`). Brand names (`Cult.fit`, `Cultsport`, `Cult Smart Scale`) appear strictly for nominative hardware compatibility identification.
 
----
+## Contributing & Attribution
 
-## Contributing & Upstream Attribution
+Contributions are welcome across BLE packet decoding, BIA equation verification, Jetpack Compose Canvas graphics, `360dp @ 1.5x` accessibility layouts, and hardware documentation. Review [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`INVARIANTS.md`](INVARIANTS.md), use our [Issue Templates](.github/ISSUE_TEMPLATE/config.yml) for anonymized `btsnoop_hci.log` traces, and follow [`SECURITY.md`](SECURITY.md) for private security disclosures.
 
-Contributions are welcome across BLE frame decoding, BIA equation validation, Jetpack Compose charts, accessibility (`360dp @ 1.5x`), and hardware Wiki documentation.
+OpenCult builds on BLE reverse-engineering notes and BIA equations published under `GPL-3.0-or-later` by [openScale](https://github.com/oliexdev/openScale) (`CultSmartScaleProHandler`, `OneByoneHandler`, `StandardImpedanceLib`, `S400BodyComposition`).
 
-- Start with [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`INVARIANTS.md`](INVARIANTS.md).
-- Report bugs or submit anonymized `btsnoop_hci.log` scale captures using our [Issue Templates](.github/ISSUE_TEMPLATE/config.yml).
-- Report security issues privately under [`SECURITY.md`](SECURITY.md).
-
-OpenCult builds on reverse-engineering documentation and BIA reference math shared under `GPL-3.0-or-later` by the [openScale](https://github.com/oliexdev/openScale) community (`CultSmartScaleProHandler`, `OneByoneHandler`, `StandardImpedanceLib`, `S400BodyComposition`).
+<p align="center">
+  <img src="docs/assets/opencult-wordmark.svg" alt="OpenCult Local-First Smart Scale Client" width="260" />
+</p>

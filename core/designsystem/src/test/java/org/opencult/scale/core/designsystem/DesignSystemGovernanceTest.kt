@@ -36,6 +36,7 @@ import org.opencult.scale.core.designsystem.components.MetricSpectrumGaugeBarCan
 import org.opencult.scale.core.designsystem.components.MetricTrendLineChart
 import org.opencult.scale.core.designsystem.components.MetricTrendPoint
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
+import org.opencult.scale.core.designsystem.components.OpenCultBrandMark
 import org.opencult.scale.core.designsystem.components.OpenCultDestination
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultTextField
@@ -365,5 +366,22 @@ class DesignSystemGovernanceTest {
         }
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("Hardware model showing open electrode contact warning").assertExists()
+    }
+
+    @Test
+    fun opencult_brand_mark_renders_cleanly_in_daylight_and_obsidian_themes() {
+        composeRule.setContent {
+            Column {
+                OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                    OpenCultBrandMark(size = 36.dp, contentDescription = "OpenCult daylight mark")
+                }
+                OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                    OpenCultBrandMark(size = 36.dp, showBadgeBackground = false, contentDescription = "OpenCult obsidian mark")
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithContentDescription("OpenCult daylight mark").assertExists()
+        composeRule.onNodeWithContentDescription("OpenCult obsidian mark").assertExists()
     }
 }

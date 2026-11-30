@@ -3,12 +3,8 @@
   <desc id="archDesc">Data flows from Cult Smart Scale BLE frames into core BLE parser, core BIA 75-metric engine, Room SQLite, encrypted .opencult portable backups, Health Connect, Samsung Health, and optional dormant BYOD templates.</desc>
 
   <defs>
-    <linearGradient id="archBg" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0D1117"/>
-      <stop offset="100%" stop-color="#131924"/>
-    </linearGradient>
     <marker id="arrowBlue" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#3B82F6"/>
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#2185F7"/>
     </marker>
     <marker id="arrowGreen" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
@@ -18,96 +14,101 @@
     </marker>
   </defs>
 
-  <rect width="1120" height="520" rx="24" fill="url(#archBg)"/>
-  <rect x="1" y="1" width="1118" height="518" rx="23" fill="none" stroke="#253042" stroke-width="2"/>
+  <rect width="1120" height="520" rx="18" fill="#0F1115"/>
+  <rect x="0.75" y="0.75" width="1118.5" height="518.5" rx="17.25" fill="none" stroke="#232A38" stroke-width="1.5"/>
 
-  <!-- Header -->
-  <text x="40" y="46" fill="#F8FAFC" font-family="'Inter', system-ui, sans-serif" font-size="22" font-weight="700">Local-First Module Pipeline &amp; Dormant BYOD Boundary</text>
-  <text x="40" y="70" fill="#94A3B8" font-family="'Inter', system-ui, sans-serif" font-size="13.5">Every byte stays on-device inside Room SQLite unless you explicitly export an encrypted archive or self-host a BYOD target.</text>
+  <g transform="translate(36, 26)">
+    <rect width="44" height="44" rx="9.6" fill="#0F1115"/>
+    <rect x="0.8" y="0.8" width="42.4" height="42.4" rx="8.8" fill="none" stroke="#283446" stroke-width="1.6"/>
+    <path d="M13.19,15.74 L15.74,13.19 A1.29,1.29 0 1,0 13.92,11.37 L11.37,13.92 A1.29,1.29 0 1,0 13.19,15.74 Z M28.26,13.19 L30.81,15.74 A1.29,1.29 0 1,0 32.63,13.92 L30.08,11.37 A1.29,1.29 0 1,0 28.26,13.19 Z M30.81,28.26 L28.26,30.81 A1.29,1.29 0 1,0 30.08,32.63 L32.63,30.08 A1.29,1.29 0 1,0 30.81,28.26 Z M15.74,30.81 L13.19,28.26 A1.29,1.29 0 1,0 11.37,30.08 L13.92,32.63 A1.29,1.29 0 1,0 15.74,30.81 Z" fill="#2185F7"/>
+    <path d="M28.85,27.74 A8.94,8.94 0 1,1 28.85,16.26 A1.59,1.59 0 1,1 26.41,18.30 A5.76,5.76 0 1,0 26.41,25.70 A1.59,1.59 0 1,1 28.85,27.74 Z" fill="#F8FAFC" fill-rule="evenodd"/>
+    <path d="M20.11,22.00 A1.89,1.89 0 1,0 23.89,22.00 A1.89,1.89 0 1,0 20.11,22.00 Z M26.90,23.29 L30.51,23.29 A1.29,1.29 0 1,0 30.51,20.71 L26.90,20.71 A1.29,1.29 0 1,0 26.90,23.29 Z" fill="#34D399"/>
+  </g>
+  <text x="94" y="45" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="21" font-weight="700">OpenCult Local-First Pipeline &amp; Dormant BYOD Boundary</text>
+  <text x="94" y="68" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13">All telemetry remains in on-device Room SQLite unless you export an encrypted archive or configure a self-hosted BYOD provider.</text>
 
-  <!-- Stage 1: Scale Hardware -->
-  <g transform="translate(40, 112)">
-    <rect width="200" height="168" rx="18" fill="#151D2B" stroke="#2B3A55" stroke-width="1.5"/>
-    <text x="18" y="30" fill="#93C5FD" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">HARDWARE LAYER</text>
-    <text x="18" y="56" fill="#F1F5F9" font-family="'Inter', sans-serif" font-size="16" font-weight="700">Cult Smart Scales</text>
-    <text x="18" y="84" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="12.5">CS-BF01 (4-Electrode)</text>
-    <text x="18" y="104" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="12.5">Cult Scale Pro (8-Electrode)</text>
-    <rect x="18" y="124" width="164" height="28" rx="10" fill="#0E1420" stroke="#273549"/>
-    <text x="100" y="142" text-anchor="middle" fill="#60A5FA" font-family="'JetBrains Mono', monospace" font-size="11">BLE GATT 0xFFF0 / 0xFFF4</text>
+  <!-- Stage 1 -->
+  <g transform="translate(36, 108)">
+    <rect width="204" height="176" rx="14" fill="#131822" stroke="#283549" stroke-width="1.4"/>
+    <text x="18" y="28" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">HARDWARE LAYER</text>
+    <text x="18" y="54" fill="#F1F5F9" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Cult Smart Scales</text>
+    <text x="18" y="82" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">CS-BF01 (4E 50 kHz)</text>
+    <text x="18" y="102" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">Pro Scale (8E 20/100 kHz)</text>
+    <text x="18" y="122" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">Live settling + HR gate</text>
+    <rect x="18" y="138" width="168" height="24" rx="8" fill="#0A0D12" stroke="#253245"/>
+    <text x="102" y="154" text-anchor="middle" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">BLE GATT 0xFFF0 / 0xFFF4</text>
   </g>
 
-  <!-- Arrows Stage 1 -> Stage 2 -->
-  <line x1="242" y1="196" x2="294" y2="196" stroke="#3B82F6" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="242" y1="196" x2="294" y2="196" stroke="#2185F7" stroke-width="2" marker-end="url(#arrowBlue)"/>
 
-  <!-- Stage 2: Core BLE + Core BIA -->
+  <!-- Stage 2: Pure Cobalt-Slate instead of violet -->
   <g transform="translate(300, 102)">
-    <rect width="236" height="190" rx="18" fill="#171B2E" stroke="#3C4573" stroke-width="1.5"/>
-    <text x="18" y="30" fill="#C7D2FE" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">:core:ble + :core:bia</text>
-    <text x="18" y="56" fill="#F1F5F9" font-family="'Inter', sans-serif" font-size="16" font-weight="700">Protocol &amp; BIA Math</text>
-    <text x="18" y="84" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="12.5">- 0xCF weight + BH11 24-bit Z</text>
-    <text x="18" y="104" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="12.5">- 0xBE dual-freq 10-channel</text>
-    <text x="18" y="124" fill="#CBD5E1" font-family="'Inter', sans-serif" font-size="12.5">- 0xDF checksum &amp; HR frames</text>
-    <rect x="18" y="144" width="200" height="28" rx="10" fill="#101322" stroke="#333B66"/>
-    <text x="118" y="162" text-anchor="middle" fill="#A5B4FC" font-family="'JetBrains Mono', monospace" font-size="11">75 Deterministic Metrics</text>
+    <rect width="236" height="190" rx="14" fill="#131B29" stroke="#2C4266" stroke-width="1.4"/>
+    <text x="18" y="28" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">:core:ble + :core:bia</text>
+    <text x="18" y="54" fill="#F1F5F9" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Protocol &amp; BIA Engine</text>
+    <text x="18" y="82" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">- 0xCF weight + BH11 24-bit Z</text>
+    <text x="18" y="102" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">- 0xBE 10-channel dual-freq</text>
+    <text x="18" y="122" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">- Zero fake metrics off-sensor</text>
+    <rect x="18" y="144" width="200" height="28" rx="8" fill="#0A0D12" stroke="#283B5E"/>
+    <text x="118" y="162" text-anchor="middle" fill="#93C5FD" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">75 Deterministic Parameters</text>
   </g>
 
-  <!-- Arrows Stage 2 -> Stage 3 (Room) -->
-  <line x1="538" y1="196" x2="594" y2="196" stroke="#3B82F6" stroke-width="2" marker-end="url(#arrowBlue)"/>
+  <line x1="538" y1="196" x2="594" y2="196" stroke="#2185F7" stroke-width="2" marker-end="url(#arrowBlue)"/>
 
-  <!-- Stage 3: Room SQLite Single Source of Truth -->
+  <!-- Stage 3 -->
   <g transform="translate(600, 96)">
-    <rect width="248" height="202" rx="18" fill="#132620" stroke="#265947" stroke-width="1.8"/>
-    <text x="18" y="30" fill="#6EE7B7" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">:core:database (ROOM)</text>
-    <text x="18" y="56" fill="#F8FAFC" font-family="'Inter', sans-serif" font-size="16" font-weight="700">On-Device Vault</text>
-    <text x="18" y="84" fill="#D1FAE5" font-family="'Inter', sans-serif" font-size="12.5">- household_profiles (max 10)</text>
-    <text x="18" y="104" fill="#D1FAE5" font-family="'Inter', sans-serif" font-size="12.5">- measurements + raw_ble_packets</text>
-    <text x="18" y="124" fill="#D1FAE5" font-family="'Inter', sans-serif" font-size="12.5">- scale_devices + health ledgers</text>
-    <rect x="18" y="146" width="212" height="36" rx="10" fill="#0D1A16" stroke="#265947"/>
-    <text x="124" y="169" text-anchor="middle" fill="#34D399" font-family="'JetBrains Mono', monospace" font-size="11">CLOUD_SYNC_ENABLED = false</text>
+    <rect width="248" height="202" rx="14" fill="#12211C" stroke="#245342" stroke-width="1.6"/>
+    <text x="18" y="28" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">:core:database (ROOM)</text>
+    <text x="18" y="54" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">On-Device Vault</text>
+    <text x="18" y="82" fill="#D1FAE5" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">- household_profiles (max 10)</text>
+    <text x="18" y="102" fill="#D1FAE5" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">- measurements + raw_ble_packets</text>
+    <text x="18" y="122" fill="#D1FAE5" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12.5">- 7-day &gt;1.0 kg jump confirmation</text>
+    <rect x="18" y="148" width="212" height="32" rx="8" fill="#0B1411" stroke="#245342"/>
+    <text x="124" y="168" text-anchor="middle" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">CLOUD_SYNC_ENABLED = false</text>
   </g>
 
-  <!-- Stage 4 Right: Feature UI + Health Connect + Backups -->
   <line x1="850" y1="145" x2="894" y2="145" stroke="#34D399" stroke-width="2" marker-end="url(#arrowGreen)"/>
   <line x1="850" y1="245" x2="894" y2="245" stroke="#34D399" stroke-width="2" marker-end="url(#arrowGreen)"/>
 
+  <!-- Stage 4 -->
   <g transform="translate(900, 102)">
-    <rect width="180" height="86" rx="16" fill="#1A2230" stroke="#324159" stroke-width="1.4"/>
-    <text x="16" y="28" fill="#86EFAC" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">ON-DEVICE HEALTH</text>
-    <text x="16" y="50" fill="#F1F5F9" font-family="'Inter', sans-serif" font-size="14" font-weight="700">Health Connect</text>
-    <text x="16" y="70" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="12">Primary-Only 2-Way Sync</text>
+    <rect width="184" height="86" rx="14" fill="#151D29" stroke="#2D3D54" stroke-width="1.4"/>
+    <text x="16" y="26" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">ON-DEVICE HEALTH</text>
+    <text x="16" y="48" fill="#F1F5F9" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">Health Connect</text>
+    <text x="16" y="68" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">Primary-Only 2-Way Sync</text>
   </g>
 
   <g transform="translate(900, 204)">
-    <rect width="180" height="94" rx="16" fill="#291D1A" stroke="#5A3931" stroke-width="1.4"/>
-    <text x="16" y="28" fill="#FDBA74" font-family="'JetBrains Mono', monospace" font-size="11" font-weight="700">1-TAP EXPORT/RESTORE</text>
-    <text x="16" y="50" fill="#F1F5F9" font-family="'Inter', sans-serif" font-size="14" font-weight="700">.opencult Archive</text>
-    <text x="16" y="69" fill="#E2C3B8" font-family="'Inter', sans-serif" font-size="11.5">PBKDF2 310k + AES-256-GCM</text>
-    <text x="16" y="84" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="11">+ Verified JSON / Safe CSV</text>
+    <rect width="184" height="94" rx="14" fill="#1F1915" stroke="#4D3729" stroke-width="1.4"/>
+    <text x="16" y="26" fill="#F59E0B" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="700">PORTABLE BACKUP</text>
+    <text x="16" y="48" fill="#F1F5F9" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="700">.opencult Archive</text>
+    <text x="16" y="67" fill="#E2D3C5" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11.5">PBKDF2 310k + AES-256-GCM</text>
+    <text x="16" y="82" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="11">+ Verified JSON / Safe CSV</text>
   </g>
 
-  <!-- Bottom Dormant BYOD Boundary -->
   <line x1="724" y1="300" x2="724" y2="356" stroke="#64748B" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#arrowMuted)"/>
 
-  <g transform="translate(40, 362)">
-    <rect width="1040" height="122" rx="18" fill="#10141D" stroke="#2D3748" stroke-width="1.5" stroke-dasharray="6 4"/>
-    <text x="24" y="30" fill="#94A3B8" font-family="'JetBrains Mono', monospace" font-size="11.5" font-weight="700">DORMANT OPTIONAL LAYER  |  :core:sync-supabase (CloudSyncProvider = Dormant)</text>
+  <!-- Bottom Dormant BYOD -->
+  <g transform="translate(36, 362)">
+    <rect width="1048" height="122" rx="14" fill="#10141C" stroke="#293344" stroke-width="1.4" stroke-dasharray="6 4"/>
+    <text x="24" y="30" fill="#94A3B8" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="700">DORMANT OPTIONAL LAYER  |  :core:sync-supabase (CloudSyncProvider = Dormant)</text>
 
     <g transform="translate(24, 46)">
-      <rect width="312" height="58" rx="12" fill="#151C28" stroke="#2A3547"/>
-      <text x="14" y="24" fill="#E2E8F0" font-family="'Inter', sans-serif" font-size="13.5" font-weight="700">Zero Maintainer Storage</text>
-      <text x="14" y="43" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="12">BuildConfig ships zero URLs, keys, or outbox queues.</text>
+      <rect width="314" height="58" rx="10" fill="#141B26" stroke="#283548"/>
+      <text x="14" y="24" fill="#E2E8F0" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Zero Maintainer Storage</text>
+      <text x="14" y="43" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">Release APK ships zero cloud URLs or keys.</text>
     </g>
 
-    <g transform="translate(364, 46)">
-      <rect width="312" height="58" rx="12" fill="#151C28" stroke="#2A3547"/>
-      <text x="14" y="24" fill="#E2E8F0" font-family="'Inter', sans-serif" font-size="13.5" font-weight="700">Self-Host: Supabase Postgres</text>
-      <text x="14" y="43" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="12">supabase/migrations + strict RLS + Edge Auth hooks</text>
+    <g transform="translate(366, 46)">
+      <rect width="314" height="58" rx="10" fill="#141B26" stroke="#283548"/>
+      <text x="14" y="24" fill="#E2E8F0" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Self-Host: Supabase Postgres</text>
+      <text x="14" y="43" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">supabase/migrations + strict RLS + Edge hooks</text>
     </g>
 
-    <g transform="translate(704, 46)">
-      <rect width="312" height="58" rx="12" fill="#151C28" stroke="#2A3547"/>
-      <text x="14" y="24" fill="#E2E8F0" font-family="'Inter', sans-serif" font-size="13.5" font-weight="700">Self-Host: Cloudflare Worker + D1</text>
-      <text x="14" y="43" fill="#94A3B8" font-family="'Inter', sans-serif" font-size="12">cloudflare/d1/schema.sql + wrangler Worker template</text>
+    <g transform="translate(708, 46)">
+      <rect width="314" height="58" rx="10" fill="#141B26" stroke="#283548"/>
+      <text x="14" y="24" fill="#E2E8F0" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="13.5" font-weight="700">Self-Host: Cloudflare Worker + D1</text>
+      <text x="14" y="43" fill="#94A3B8" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">cloudflare/d1/schema.sql + wrangler Worker</text>
     </g>
   </g>
 </svg>

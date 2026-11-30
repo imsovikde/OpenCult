@@ -85,6 +85,7 @@ import org.opencult.scale.core.database.backup.OpenCultFullBackupV2
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
+import org.opencult.scale.core.designsystem.components.OpenCultBrandMark
 import org.opencult.scale.core.designsystem.components.OpenCultCalendarSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPassphraseSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
@@ -622,7 +623,13 @@ private fun OnboardingWelcomePage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OpenCultStatusChip(label = "Local-First")
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        OpenCultBrandMark(size = 28.dp)
+                        OpenCultStatusChip(label = "Local-First")
+                    }
                     Text(
                         text = "Own Every Metric.",
                         style = OpenCultTheme.typography.pageTitle,

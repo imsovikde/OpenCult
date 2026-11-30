@@ -65,6 +65,7 @@ import org.opencult.scale.core.database.backup.OpenCultFullBackupV2
 import org.opencult.scale.core.database.entity.HouseholdProfileEntity
 import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
+import org.opencult.scale.core.designsystem.components.OpenCultBrandMark
 import org.opencult.scale.core.designsystem.components.OpenCultPassphraseSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorSheet
@@ -1038,12 +1039,21 @@ fun ProfilesScreen(
                 },
             containerColor = colors.subtlePillSurface,
         ) {
-            Text("About OpenCult", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
-            Text(
-                text = "OpenCult $appVersionLabel (GPL-3.0-or-later). Independent open-source companion; not affiliated with Curefit or Cult.fit.",
-                style = OpenCultTheme.typography.body,
-                color = colors.textSecondary,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OpenCultBrandMark(size = 40.dp)
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("About OpenCult", style = OpenCultTheme.typography.buttonLabel, color = colors.textPrimary)
+                    Text(
+                        text = "OpenCult $appVersionLabel (GPL-3.0-or-later). Independent open-source companion; not affiliated with Curefit or Cult.fit.",
+                        style = OpenCultTheme.typography.body,
+                        color = colors.textSecondary,
+                    )
+                }
+            }
         }
     }
 
