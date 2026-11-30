@@ -88,6 +88,10 @@ import org.opencult.scale.core.database.entity.ScaleDeviceEntity
 import org.opencult.scale.core.designsystem.components.OpenCultBentoCard
 import org.opencult.scale.core.designsystem.components.OpenCultCalendarSheet
 import org.opencult.scale.core.designsystem.components.OpenCultPillSelectorRow
+import org.opencult.scale.core.designsystem.components.Scale3dCadVisualizer
+import org.opencult.scale.core.designsystem.components.ScaleCadModel
+import org.opencult.scale.core.designsystem.components.ScaleCadStage
+import org.opencult.scale.core.designsystem.components.ScaleCadUiState
 import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
@@ -1525,6 +1529,25 @@ private fun OnboardingProfileSetupPage(
                 selected = selectedTier,
                 onSelect = { selectedTier = it },
             )
+            Spacer(Modifier.height(10.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Scale3dCadVisualizer(
+                    state = ScaleCadUiState(
+                        model = if (selectedTier == ScaleTier.CULT_PRO_8E) {
+                            ScaleCadModel.PRO_8E
+                        } else {
+                            ScaleCadModel.STANDARD_4E
+                        },
+                        stage = ScaleCadStage.DETECTING_SCAN,
+                        deviceDetected = pairedScaleName != null || discoveredScales.isNotEmpty(),
+                        footCircuitClosed = pairedScaleName != null,
+                    ),
+                    modifier = Modifier.size(164.dp),
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),

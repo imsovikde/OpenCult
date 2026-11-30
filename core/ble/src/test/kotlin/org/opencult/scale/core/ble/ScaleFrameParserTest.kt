@@ -437,4 +437,122 @@ class ScaleFrameParserTest {
         for (i in 1..6) acc = acc xor (pkt[i].toInt() and 0xFF)
         assertThat(pkt[7]).isEqualTo(acc.toByte())
     }
+
+    private fun withXor(hexPrefix10Bytes: String): ByteArray {
+        val arr = (hexPrefix10Bytes + "00").hexToByteArray()
+        var x = 0
+        for (i in 0 until 10) x = x xor (arr[i].toInt() and 0xFF)
+        arr[10] = x.toByte()
+        return arr
+    }
+
+    @Test
+    fun cf_c0_without_valid_hr_never_exits_early_and_recovers_off_electrode_repositioning() {
+        val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        sm.markConnecting("CultSmartScale", "CF:EA:06:10:52:42")
+        sm.markConnected(timestampMs = 1_000L)
+
+        // Live settling
+        sm.onRawPacket("fff4", withXor("cf0000401f0000000001"), timestampMs = 1_300L)
+
+        // Off-electrode locked frame (78.15 kg = 0x1E87 LE, imp=000000): circuit open warning, stays alive
+        val offElectrode = sm.onRawPacket("fff4", withXor("cf0000871e0000000000"), timestampMs = 2_000L)
+        assertThat(offElectrode.phase).isEqualTo(WeighInPhase.WEIGHT_ONLY_LOCKED)
+        assertThat(offElectrode.hasElectrodeContact).isFalse()
+        assertThat(offElectrode.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.CIRCUIT_OPEN)
+        assertThat(offElectrode.electrodeDiagnostics.faultSegments)
+            .containsExactly(ElectrodeSegment.LEFT_FOOT_PAD, ElectrodeSegment.RIGHT_FOOT_PAD)
+        assertThat(offElectrode.completedReport).isNull()
+
+        // User slides bare feet onto silver pads -> Phase 2 HR active
+        sm.onRawPacket("fff4", "cff094871eb4b70b00003a".hexToByteArray(), timestampMs = 2_600L)
+        val measuringHr = sm.onRawPacket("fff4", "cf2c95871e1d14b1000057".hexToByteArray(), timestampMs = 3_000L)
+        assertThat(measuringHr.phase).isEqualTo(WeighInPhase.MEASURING_HEART_RATE)
+        assertThat(measuringHr.hasElectrodeContact).isTrue()
+        assertThat(measuringHr.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.HEART_RATE_ACTIVE)
+        assertThat(measuringHr.electrodeDiagnostics.footCircuitClosed).isTrue()
+
+        // Scale emits 0xC0 with b1=0x00 (HR failed/unavailable): must stay open instead of finalizing null HR
+        val zeroHrC0 = sm.onRawPacket("fff4", withXor("cf00c0871e2b24e20000"), timestampMs = 4_000L)
+        assertThat(zeroHrC0.completedReport).isNull()
+        assertThat(zeroHrC0.phase).isEqualTo(WeighInPhase.MEASURING_HEART_RATE)
+
+        // Contact momentarily drops -> CONTACT_LOST status tracks prior contact honestly
+        val lost = sm.onRawPacket("fff4", withXor("cf0000871e0000000000"), timestampMs = 4_500L)
+        assertThat(lost.phase).isEqualTo(WeighInPhase.WEIGHT_ONLY_LOCKED)
+        assertThat(lost.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.CONTACT_LOST)
+
+        // Repositioned and completed on valid 0xC0 (68 bpm)
+        val done = sm.onRawPacket("fff4", withXor("cf44c0871e2b24e20000"), timestampMs = 8_000L)
+        assertThat(done.phase).isEqualTo(WeighInPhase.LOCKED_COMPLETE)
+        assertThat(done.completedReport?.heartRateBpm).isEqualTo(68)
+        assertThat(done.completedReport?.hasMeasuredBia).isTrue()
+        assertThat(done.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.HEART_RATE_LOCKED)
+    }
+
+    @Test
+    fun pro_8e_0xbe_partial_limb_open_circuit_marks_exact_fault_segment_only() {
+        val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_PRO_8E)
+        sm.markConnecting("CULT_PRO_8E", "11:22:33:44:55:66").also { sm.markConnected(1_000L) }
+        sm.onRawPacket("fff4", withXor("cf0000401f0000000001"), timestampMs = 1_300L)
+
+        // 0xBE Set A: RightArm=300.0 (3000), LeftArm=0 (untouched handle!), Trunk=26.8 (268), RightLeg=242.1 (2421), LeftLeg=256.2 (2562)
+        val beSetA = ByteArray(13).also { b ->
+            b[0] = 0xBE.toByte()
+            b[1] = 0x00
+            val vals = intArrayOf(3000, 0, 268, 2421, 2562)
+            vals.forEachIndexed { idx, v ->
+                b[2 + idx * 2] = (v and 0xFF).toByte()
+                b[3 + idx * 2] = ((v ushr 8) and 0xFF).toByte()
+            }
+            var x = 0
+            for (i in 0 until 12) x = x xor (b[i].toInt() and 0xFF)
+            b[12] = x.toByte()
+        }
+        val mid = sm.onRawPacket("fff4", beSetA, timestampMs = 2_000L)
+        assertThat(mid.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.SEGMENTAL_FAULT)
+        assertThat(mid.electrodeDiagnostics.faultSegments).containsExactly(ElectrodeSegment.LEFT_HANDLE)
+        assertThat(mid.electrodeDiagnostics.activeSegments).containsAtLeast(
+            ElectrodeSegment.RIGHT_HANDLE,
+            ElectrodeSegment.RIGHT_FOOT_PAD,
+            ElectrodeSegment.LEFT_FOOT_PAD,
+            ElectrodeSegment.TRUNK,
+        )
+        assertThat(mid.electrodeDiagnostics.footCircuitClosed).isTrue()
+        assertThat(mid.electrodeDiagnostics.handlebarCircuitClosed).isFalse()
+    }
+
+    @Test
+    fun two_pad_or_partial_unstable_contact_never_sticky_locks_four_pads_inv57() {
+        val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
+        sm.markConnecting("Cult Smart Scale", "CF:EA:06:10:52:42").also { sm.markConnected(1_000L) }
+
+        // Live settling
+        sm.onRawPacket("fff4", withXor("cf0000401f0000000001"), timestampMs = 1_300L)
+
+        // Single unstable/brushed impedance packet while stepping onto 2-2 pads -> PARTIAL_CONTACT, NOT 4-pad green
+        val singleBrush = sm.onRawPacket("fff4", "cff094871eb4b70b00003a".hexToByteArray(), timestampMs = 1_600L)
+        assertThat(singleBrush.hasElectrodeContact).isFalse()
+        assertThat(singleBrush.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.PARTIAL_CONTACT)
+        assertThat(singleBrush.electrodeDiagnostics.footCircuitClosed).isFalse()
+
+        // 2 consecutive open-circuit frames (`2-2` pads / open tetrapolar loop) clear stale partial impedance
+        sm.onRawPacket("fff4", withXor("cf0000871e0000000000"), timestampMs = 2_000L)
+        val steadyOpen = sm.onRawPacket("fff4", withXor("cf0000871e0000000000"), timestampMs = 2_400L)
+        assertThat(steadyOpen.hasElectrodeContact).isFalse()
+        assertThat(steadyOpen.phase).isEqualTo(WeighInPhase.WEIGHT_ONLY_LOCKED)
+        assertThat(steadyOpen.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.CONTACT_LOST)
+
+        // Finalizing after scale auto-off on 2-2 pads must NOT attach stale brushed impedance
+        val finalWeightOnly = sm.confirmEarlySave()
+        assertThat(finalWeightOnly.completedReport?.hasMeasuredBia).isFalse()
+        assertThat(finalWeightOnly.completedReport?.z50KhzOhm).isNull()
+
+        // Zero raw24 with 0x80 flags is treated as open off-electrode, never active HR
+        val zeroImp80 = ScaleFrameParser.parse(withXor("cf0080871e0000000000"), ScaleTier.CULT_BF01_4E)
+            as ParsedScaleFrame.WeightFrame
+        assertThat(zeroImp80.isMeasuringHeartRate).isFalse()
+        assertThat(zeroImp80.isWeightOnlyOffElectrode).isTrue()
+        assertThat(zeroImp80.singleFreq50KhzOhm).isNull()
+    }
 }

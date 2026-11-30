@@ -317,10 +317,20 @@ object ScaleFrameParser {
             deviceName.contains("BF01", ignoreCase = true)
         val isSettling = statusByte == 0x01
 
-        val isLiveStatusZeroLoad = !isHistory && !isSettling && statusByte == 0x00 && weightKg >= 2.0
-        val isMeasuringHeartRate = isLiveStatusZeroLoad && (b2 and 0xC0) == 0x80 && word12 > 12000
-        val isHeartRateCompleteFrame = isLiveStatusZeroLoad && (b2 and 0xC0) == 0xC0 && word12 > 12000
-        val isWeightOnlyOffElectrode = isLiveStatusZeroLoad && b2 == 0x00 && raw24 == 0
+        val isSettledStatus = statusByte == 0x00 || statusByte == 0xA0
+        val isLiveStatusZeroLoad = !isHistory && !isSettling && isSettledStatus && weightKg >= 2.0
+        val isMeasuringHeartRate = isLiveStatusZeroLoad &&
+            (b2 and 0xC0) == 0x80 &&
+            word12 > 12000 &&
+            raw24 != 0
+        val isHeartRateCompleteFrame = isLiveStatusZeroLoad &&
+            (b2 and 0xC0) == 0xC0 &&
+            word12 > 12000 &&
+            raw24 != 0
+        val isWeightOnlyOffElectrode = isLiveStatusZeroLoad && (
+            (b2 == 0x00 && raw24 == 0) ||
+                (raw24 == 0 && (b2 and 0xC0) != 0)
+            )
 
         val bh11Ohm = if (!isSettling && expectedTier != ScaleTier.CULT_PRO_8E) {
             decodeBh11Impedance24Bit(b5, b6, b7)?.toDouble()
@@ -394,12 +404,12 @@ object ScaleFrameParser {
             weightKg = weightKg,
             statusByte = statusByte,
             isSettling = isSettling,
-            isSettledWeightOnly = statusByte == 0x00,
+            isSettledWeightOnly = isSettledStatus,
             isHandleReading = statusByte == 0x08,
             isHandleComplete = statusByte == 0x05,
             isBf01Locked = statusByte == 0x36 ||
                 isHeartRateCompleteFrame ||
-                (expectedTier == ScaleTier.CULT_BF01_4E && statusByte == 0x00 && weightKg > 2.0),
+                (expectedTier == ScaleTier.CULT_BF01_4E && isSettledStatus && weightKg > 2.0),
             heartRateBpm = heartRate,
             singleFreq50KhzOhm = singleFreqImp,
             isHistory = isHistory,

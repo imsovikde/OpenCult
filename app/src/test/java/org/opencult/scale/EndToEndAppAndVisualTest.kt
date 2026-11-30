@@ -332,6 +332,25 @@ class EndToEndAppAndVisualTest {
         composeRule.onNodeWithText("Trunk Muscle Percentage").performScrollTo().assertIsDisplayed()
     }
 
+    @Test
+    fun main_view_model_auto_open_requires_non_trivial_live_weight_not_step_on() {
+        assertThat(
+            MainViewModel.shouldAutoOpenWeighIn(org.opencult.scale.core.ble.WeighInPhase.STEP_ON, null),
+        ).isFalse()
+        assertThat(
+            MainViewModel.shouldAutoOpenWeighIn(org.opencult.scale.core.ble.WeighInPhase.STEP_ON, 78.15),
+        ).isFalse()
+        assertThat(
+            MainViewModel.shouldAutoOpenWeighIn(org.opencult.scale.core.ble.WeighInPhase.WEIGHING_SETTLING, 1.4),
+        ).isFalse()
+        assertThat(
+            MainViewModel.shouldAutoOpenWeighIn(org.opencult.scale.core.ble.WeighInPhase.WEIGHING_SETTLING, 18.7),
+        ).isTrue()
+        assertThat(
+            MainViewModel.shouldAutoOpenWeighIn(org.opencult.scale.core.ble.WeighInPhase.MEASURING_HEART_RATE, 78.15),
+        ).isTrue()
+    }
+
     private fun saveViewBitmap(view: View, dest: File) {
         val w = view.width.coerceAtLeast(1080)
         val h = view.height.coerceAtLeast(2400)

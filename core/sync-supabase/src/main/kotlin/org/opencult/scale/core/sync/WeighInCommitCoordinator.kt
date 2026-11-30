@@ -93,10 +93,11 @@ class WeighInCommitCoordinator @Inject constructor(
             pkt.packetTypeHex.equals("0xBE", ignoreCase = true) ||
                 pkt.packetTypeHex.equals("0xA3", ignoreCase = true)
         }
+        val explicitStandardName = isExplicitStandardScaleName(input.deviceName)
         val provedPro8e = input.report.effectiveTier.isEightElectrodeHardware() ||
-            input.detectedTier.isEightElectrodeHardware() ||
             hasPro8eFrames ||
-            isProScaleAdvertisedName(input.deviceName)
+            isProScaleAdvertisedName(input.deviceName) ||
+            (!explicitStandardName && input.detectedTier.isEightElectrodeHardware())
 
         var persistedModelTier = if (provedPro8e) "cult_pro_8e" else "cult_bf01_4e"
         val deviceEntityId = input.deviceMac
@@ -104,8 +105,11 @@ class WeighInCommitCoordinator @Inject constructor(
             ?.let { mac ->
                 val existing = db.scaleDeviceDao().findByMac(accountId, mac)
                 val id = existing?.id ?: UUID.randomUUID().toString()
+                val keepExistingPro = existing?.modelTier == "cult_pro_8e" && !explicitStandardName
                 val nextModelTier = when {
                     provedPro8e -> "cult_pro_8e"
+                    keepExistingPro -> "cult_pro_8e"
+                    existing != null && existing.modelTier == "cult_pro_8e" && explicitStandardName -> "cult_bf01_4e"
                     existing != null -> existing.modelTier
                     else -> "cult_bf01_4e"
                 }
@@ -216,6 +220,17 @@ class WeighInCommitCoordinator @Inject constructor(
 
     companion object {
         private const val MAX_SESSION_DEDUP_RING = 64
+
+        private fun isExplicitStandardScaleName(rawName: String?): Boolean {
+            val upper = rawName?.trim()?.uppercase() ?: return false
+            if (isProScaleAdvertisedName(upper)) return false
+            return upper.contains("CULT SMART SCALE") ||
+                upper.contains("CULT SCALE") ||
+                upper.startsWith("CS-BF") ||
+                upper.startsWith("1BYONE") ||
+                upper.contains("HEALTH SCALE") ||
+                upper.contains("CHIPSEA")
+        }
     }
 
     suspend fun resolveAmbiguousMember(measurementId: String, profileId: String) {

@@ -42,6 +42,7 @@ import java.time.ZoneId
 import java.util.UUID
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -134,6 +135,7 @@ class CultBleController @Inject constructor(
     private var maxPostLockJob: Job? = null
     private var dfGraceJob: Job? = null
     private var deferredScanJob: Job? = null
+    private var queuedWriteTimeoutJob: Job? = null
 
     private var passiveDesired: Boolean = false
     private var cachedSavedTargets: List<SavedScaleTarget> = emptyList()
@@ -428,8 +430,16 @@ class CultBleController @Inject constructor(
         val resolvedRawName = safePeripheralName(peripheral)
             ?: discoveredMap[address]?.rawAdvertisedName
             ?: "Cult Smart Scale"
-        val displayModelName = CultBleConstants.consumerDiscoveryName(resolvedRawName, tier)
-        val sm = ScaleSessionStateMachine(anthropometry, tier).also { stateMachine = it }
+        val effectiveTier = if (!CultBleConstants.isProDeviceName(resolvedRawName) &&
+            CultBleConstants.isStandardKnownDeviceName(resolvedRawName) &&
+            tier == ScaleTier.CULT_PRO_8E
+        ) {
+            ScaleTier.CULT_BF01_4E
+        } else {
+            tier
+        }
+        val displayModelName = CultBleConstants.consumerDiscoveryName(resolvedRawName, effectiveTier)
+        val sm = ScaleSessionStateMachine(anthropometry, effectiveTier).also { stateMachine = it }
         val snap = sm.markConnecting(resolvedRawName, address)
         _state.update {
             it.copy(
@@ -769,6 +779,8 @@ class CultBleController @Inject constructor(
     private fun clearHandshake(address: String) {
         val removed = pendingHandshakes.remove(address.uppercase())
         removed?.fallbackJob?.cancel()
+        queuedWriteTimeoutJob?.cancel()
+        queuedWriteTimeoutJob = null
     }
 
     private fun resolveWriteType(characteristic: BluetoothGattCharacteristic?): WriteType {
@@ -865,18 +877,6 @@ class CultBleController @Inject constructor(
                         }
                     }
                 }
-
-                peripheral.getCharacteristic(
-                    CultBleConstants.SERVICE_BATTERY,
-                    CultBleConstants.CHAR_BATTERY_LEVEL,
-                )?.let { batteryChar ->
-                    peripheral.readCharacteristic(batteryChar) { bytes, status ->
-                        if (status == GattStatus.SUCCESS && bytes.isNotEmpty()) {
-                            val pct = bytes[0].toInt() and 0xFF
-                            stateMachine?.let { sm -> _state.update { it.copy(session = sm.onBatteryRead(pct)) } }
-                        }
-                    }
-                }
             }.onFailure { err ->
                 _state.update {
                     it.copy(
@@ -930,7 +930,65 @@ class CultBleController @Inject constructor(
             when (plan.protocol) {
                 HandshakeProtocol.ONEBYONE_FFF0 -> writeOneByoneInitCommands(peripheral)
                 HandshakeProtocol.CHIPSEA_CA -> writeChipseaInitCommand(peripheral)
-                HandshakeProtocol.RUNSTAR_FFB0 -> Unit
+                HandshakeProtocol.RUNSTAR_FFB0 -> readBatteryDeferred(peripheral)
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun readBatteryDeferred(peripheral: BluetoothPeripheral) {
+            runCatching {
+                peripheral.getCharacteristic(
+                    CultBleConstants.SERVICE_BATTERY,
+                    CultBleConstants.CHAR_BATTERY_LEVEL,
+                )?.let { batteryChar ->
+                    peripheral.readCharacteristic(batteryChar) { bytes, status ->
+                        if (status == GattStatus.SUCCESS && bytes.isNotEmpty()) {
+                            val pct = bytes[0].toInt() and 0xFF
+                            stateMachine?.let { sm -> _state.update { it.copy(session = sm.onBatteryRead(pct)) } }
+                        }
+                    }
+                }
+            }
+        }
+
+        @SuppressLint("MissingPermission")
+        private fun writeQueuedOneByoneCommands(
+            peripheral: BluetoothPeripheral,
+            writeChar: BluetoothGattCharacteristic,
+            commands: List<Pair<ByteArray, WriteType>>,
+            index: Int = 0,
+            onQueueComplete: () -> Unit,
+        ) {
+            if (activePeripheral?.address != peripheral.address) {
+                queuedWriteTimeoutJob?.cancel()
+                return
+            }
+            if (index >= commands.size) {
+                queuedWriteTimeoutJob?.cancel()
+                onQueueComplete()
+                return
+            }
+            val (payload, type) = commands[index]
+            val advanced = AtomicBoolean(false)
+            fun advance() {
+                if (!advanced.compareAndSet(false, true)) return
+                queuedWriteTimeoutJob?.cancel()
+                onBleThread {
+                    writeQueuedOneByoneCommands(peripheral, writeChar, commands, index + 1, onQueueComplete)
+                }
+            }
+            queuedWriteTimeoutJob?.cancel()
+            queuedWriteTimeoutJob = scope.launch {
+                delay(320L)
+                advance()
+            }
+            val initiated = runCatching {
+                peripheral.writeCharacteristic(writeChar, payload, type) { _, _ ->
+                    advance()
+                }
+            }.getOrDefault(false)
+            if (!initiated) {
+                advance()
             }
         }
 
@@ -939,16 +997,19 @@ class CultBleController @Inject constructor(
             val writeChar = peripheral.getCharacteristic(
                 CultBleConstants.SERVICE_SCALE,
                 CultBleConstants.CHAR_WRITE,
-            ) ?: return
+            ) ?: run {
+                readBatteryDeferred(peripheral)
+                return
+            }
             val writeType = resolveWriteType(writeChar)
-            peripheral.writeCharacteristic(
-                writeChar,
-                CultBleConstants.buildModeSetupCommand(unitCode = CultBleConstants.UNIT_KG),
-                writeType,
-            )
             val zdt = Instant.now().atZone(ZoneId.systemDefault())
-            peripheral.writeCharacteristic(
-                writeChar,
+            val tier = stateMachine?.current()?.detectedTier
+            val devName = safePeripheralName(peripheral)
+            val anthro = activeAnthropometry
+
+            val queue = ArrayList<Pair<ByteArray, WriteType>>(4)
+            queue.add(CultBleConstants.buildModeSetupCommand(unitCode = CultBleConstants.UNIT_KG) to writeType)
+            queue.add(
                 CultBleConstants.buildRtcSyncCommand(
                     year = zdt.year,
                     month = zdt.monthValue,
@@ -956,36 +1017,27 @@ class CultBleController @Inject constructor(
                     hour = zdt.hour,
                     minute = zdt.minute,
                     second = zdt.second,
-                ),
-                writeType,
+                ) to writeType,
             )
-            val tier = stateMachine?.current()?.detectedTier
-            val devName = safePeripheralName(peripheral)
-            val anthro = activeAnthropometry
             if (anthro != null && (tier == ScaleTier.CULT_PRO_8E || devName?.contains("BODYPOD", ignoreCase = true) == true)) {
-                peripheral.writeCharacteristic(
-                    writeChar,
+                queue.add(
                     CultBleConstants.buildLefuUserProfileCommand(
                         isMale = anthro.sex == BiologicalSex.MALE,
                         activityOrdinal = anthro.activityLevel.ordinal,
                         heightCm = anthro.heightCm.toInt(),
                         ageYears = anthro.ageYears,
-                    ),
-                    WriteType.WITH_RESPONSE,
+                    ) to WriteType.WITH_RESPONSE,
                 )
             }
             if (tier == ScaleTier.CULT_BF01_4E || CultBleConstants.isOneByoneOrBf01DeviceName(devName)) {
-                settleTimeoutJob?.cancel()
-                settleTimeoutJob = scope.launch {
-                    delay(CultBleConstants.HANDSHAKE_SETTLE_DELAY_MS)
-                    runCatching {
-                        peripheral.writeCharacteristic(
-                            writeChar,
-                            CultBleConstants.buildRequestHistoryCommand(),
-                            writeType,
-                        )
-                    }
-                }
+                queue.add(CultBleConstants.buildRequestHistoryCommand() to writeType)
+            }
+            writeQueuedOneByoneCommands(
+                peripheral = peripheral,
+                writeChar = writeChar,
+                commands = queue,
+            ) {
+                readBatteryDeferred(peripheral)
             }
         }
 
@@ -994,8 +1046,14 @@ class CultBleController @Inject constructor(
             val txChar = peripheral.getCharacteristic(
                 CultBleConstants.SERVICE_SCALE,
                 CultBleConstants.CHAR_CHIPSEA_TX,
-            ) ?: return
-            val anthro = activeAnthropometry ?: return
+            ) ?: run {
+                readBatteryDeferred(peripheral)
+                return
+            }
+            val anthro = activeAnthropometry ?: run {
+                readBatteryDeferred(peripheral)
+                return
+            }
             val zdt = Instant.now().atZone(ZoneId.systemDefault())
             val payload = CultBleConstants.buildChipseaUserSyncV10(
                 userId = 1,
@@ -1009,7 +1067,9 @@ class CultBleController @Inject constructor(
                 minute = zdt.minute,
                 second = zdt.second,
             )
-            peripheral.writeCharacteristic(txChar, payload, resolveWriteType(txChar))
+            peripheral.writeCharacteristic(txChar, payload, resolveWriteType(txChar)) { _, _ ->
+                onBleThread { readBatteryDeferred(peripheral) }
+            }
         }
 
         private fun handleNotification(
@@ -1047,59 +1107,26 @@ class CultBleController @Inject constructor(
                         _state.update { it.copy(session = completed) }
                     }
                 }
-            } else if (updated.phase == WeighInPhase.MEASURING_HEART_RATE) {
-                // Phase 2 HR holds up to MAX_POST_LOCK_SESSION_MS (45s) without 6s premature cutoff.
+            } else if (
+                updated.phase == WeighInPhase.MEASURING_HEART_RATE ||
+                updated.phase == WeighInPhase.MEASURING_BODY_COMPOSITION ||
+                updated.phase == WeighInPhase.WEIGHT_ONLY_LOCKED ||
+                updated.phase == WeighInPhase.HOLD_HANDLES_BIA
+            ) {
+                // Keep live GATT communication open across settling, foot repositioning, and Phase 2 HR
+                // resetting the inactivity safety timer on every live scale packet until completion or scale power-off.
                 settleTimeoutJob?.cancel()
                 activeSettleTimerPhase = null
-                if (maxPostLockJob?.isActive != true) {
-                    maxPostLockJob = scope.launch {
-                        delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
-                        val curPhase = stateMachine?.current()?.phase
-                        if (curPhase == WeighInPhase.MEASURING_HEART_RATE ||
-                            curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION ||
-                            curPhase == WeighInPhase.HOLD_HANDLES_BIA ||
-                            curPhase == WeighInPhase.WEIGHT_ONLY_LOCKED
-                        ) {
-                            confirmEarlySave()
-                        }
-                    }
-                }
-            } else if (updated.phase == WeighInPhase.WEIGHT_ONLY_LOCKED) {
-                if (activeSettleTimerPhase != WeighInPhase.WEIGHT_ONLY_LOCKED || settleTimeoutJob?.isActive != true) {
-                    settleTimeoutJob?.cancel()
-                    activeSettleTimerPhase = WeighInPhase.WEIGHT_ONLY_LOCKED
-                    settleTimeoutJob = scope.launch {
-                        delay(CultBleConstants.WEIGHT_ONLY_GRACE_MS)
-                        if (stateMachine?.current()?.phase == WeighInPhase.WEIGHT_ONLY_LOCKED) {
-                            confirmEarlySave()
-                        }
-                    }
-                }
-                if (maxPostLockJob?.isActive != true) {
-                    maxPostLockJob = scope.launch {
-                        delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
-                        if (stateMachine?.current()?.phase == WeighInPhase.WEIGHT_ONLY_LOCKED) {
-                            confirmEarlySave()
-                        }
-                    }
-                }
-            } else if (updated.phase == WeighInPhase.MEASURING_BODY_COMPOSITION || updated.phase == WeighInPhase.HOLD_HANDLES_BIA) {
-                settleTimeoutJob?.cancel()
-                activeSettleTimerPhase = updated.phase
-                settleTimeoutJob = scope.launch {
-                    delay(CultBleConstants.IDLE_AFTER_LOCK_TIMEOUT_MS)
+                maxPostLockJob?.cancel()
+                maxPostLockJob = scope.launch {
+                    delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
                     val curPhase = stateMachine?.current()?.phase
-                    if (curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
+                    if (curPhase == WeighInPhase.MEASURING_HEART_RATE ||
+                        curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION ||
+                        curPhase == WeighInPhase.HOLD_HANDLES_BIA ||
+                        curPhase == WeighInPhase.WEIGHT_ONLY_LOCKED
+                    ) {
                         confirmEarlySave()
-                    }
-                }
-                if (maxPostLockJob?.isActive != true) {
-                    maxPostLockJob = scope.launch {
-                        delay(CultBleConstants.MAX_POST_LOCK_SESSION_MS)
-                        val curPhase = stateMachine?.current()?.phase
-                        if (curPhase == WeighInPhase.MEASURING_BODY_COMPOSITION || curPhase == WeighInPhase.HOLD_HANDLES_BIA) {
-                            confirmEarlySave()
-                        }
                     }
                 }
             } else if (activeSettleTimerPhase != null) {

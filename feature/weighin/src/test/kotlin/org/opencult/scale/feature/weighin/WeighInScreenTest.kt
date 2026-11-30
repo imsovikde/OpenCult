@@ -323,5 +323,57 @@ class WeighInScreenTest {
 
         composeRule.onNodeWithText("Electrodes Not Touched").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Foot Sensors Active").assertDoesNotExist()
+        composeRule.onNodeWithTag("weighin_3d_visualizer").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "Open bare-foot circuit. Ensure bare soles and heels touch all four silver pads; holding live connection until sensors close or the scale powers off.",
+        ).performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun partial_contact_shows_honest_warning_chip_banner_and_3d_open_circuit_semantics() {
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
+                WeighInContent(
+                    bleState = BleHardwareUiState(
+                        hasPermissions = true,
+                        isBluetoothEnabled = true,
+                        session = ScaleSessionSnapshot(
+                            phase = WeighInPhase.MEASURING_BODY_COMPOSITION,
+                            detectedTier = ScaleTier.CULT_BF01_4E,
+                            liveWeightKg = 78.15,
+                            hasElectrodeContact = false,
+                            electrodeDiagnostics = org.opencult.scale.core.ble.ScaleElectrodeDiagnostics(
+                                status = org.opencult.scale.core.ble.ElectrodeContactStatus.PARTIAL_CONTACT,
+                                footCircuitClosed = false,
+                                faultSegments = setOf(
+                                    org.opencult.scale.core.ble.ElectrodeSegment.LEFT_FOOT_PAD,
+                                    org.opencult.scale.core.ble.ElectrodeSegment.RIGHT_FOOT_PAD,
+                                ),
+                            ),
+                        ),
+                    ),
+                    memberContext = WeighInMemberContext(memberLockEnabled = false),
+                    selectedTier = ScaleTier.CULT_BF01_4E,
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    isCommitting = false,
+                    onSelectTier = {},
+                    onToggleMemberLock = {},
+                    onScanOrGateClick = {},
+                    onRequestBlePermissions = {},
+                    onOpenAppSettings = {},
+                    onConnectDiscovered = {},
+                    onConfirmFeetOnly = {},
+                    onCommitMeasurement = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Partial Pad Contact").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Foot Sensors Active").assertDoesNotExist()
+        composeRule.onNodeWithText(
+            "Partial corner pad contact detected. Place both bare heels and forefeet evenly across all four corner metal pads.",
+        ).performScrollTo().assertIsDisplayed()
     }
 }

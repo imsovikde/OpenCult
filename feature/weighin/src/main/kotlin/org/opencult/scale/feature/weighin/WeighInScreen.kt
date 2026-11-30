@@ -76,8 +76,10 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import org.opencult.scale.core.bia.isProScaleAdvertisedName
 import org.opencult.scale.core.audio.OpenCultSoundCue
 import org.opencult.scale.core.audio.OpenCultSoundEngine
 import org.opencult.scale.core.bia.ScaleTier
@@ -86,6 +88,8 @@ import org.opencult.scale.core.ble.BleHardwareUiState
 import org.opencult.scale.core.ble.CultBleConstants
 import org.opencult.scale.core.ble.CultBleController
 import org.opencult.scale.core.ble.DiscoveredScaleDevice
+import org.opencult.scale.core.ble.ElectrodeContactStatus
+import org.opencult.scale.core.ble.ElectrodeSegment
 import org.opencult.scale.core.ble.ScaleSessionSnapshot
 import org.opencult.scale.core.ble.WeighInPhase
 import org.opencult.scale.core.database.OpenCultDatabase
@@ -98,6 +102,11 @@ import org.opencult.scale.core.designsystem.components.OpenCultPrimaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultSecondaryButton
 import org.opencult.scale.core.designsystem.components.OpenCultStatusChip
 import org.opencult.scale.core.designsystem.components.PillOption
+import org.opencult.scale.core.designsystem.components.Scale3dCadVisualizer
+import org.opencult.scale.core.designsystem.components.ScaleCadModel
+import org.opencult.scale.core.designsystem.components.ScaleCadSegment
+import org.opencult.scale.core.designsystem.components.ScaleCadStage
+import org.opencult.scale.core.designsystem.components.ScaleCadUiState
 import org.opencult.scale.core.designsystem.components.openCultMicroPress
 import org.opencult.scale.core.designsystem.theme.OpenCultMotion
 import org.opencult.scale.core.designsystem.theme.OpenCultTheme
@@ -135,7 +144,23 @@ class WeighInViewModel @Inject constructor(
             else -> ScaleTier.CULT_BF01_4E
         }
 
+    private val _resolvedPreferredTier = MutableStateFlow(initialPreferredTier)
+    val resolvedPreferredTier: StateFlow<ScaleTier> = _resolvedPreferredTier.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            val devices = runCatching { repository.observeDevices().first() }.getOrDefault(emptyList())
+            if (devices.isNotEmpty() && devices.none { it.modelTier == "cult_pro_8e" && isProScaleAdvertisedName(it.advertisedName) }) {
+                _resolvedPreferredTier.value = ScaleTier.CULT_BF01_4E
+                if (activeMemberSession.preferredScaleModel.value != ScaleTier.CULT_BF01_4E.name) {
+                    activeMemberSession.setPreferredScaleModel(ScaleTier.CULT_BF01_4E.name)
+                }
+            }
+        }
+    }
+
     fun persistPreferredTier(tier: ScaleTier) {
+        _resolvedPreferredTier.value = tier
         activeMemberSession.setPreferredScaleModel(tier.name)
     }
 
@@ -265,6 +290,12 @@ fun WeighInScreen(
     val haptic = LocalHapticFeedback.current
 
     var selectedTier by remember(viewModel.initialPreferredTier) { mutableStateOf(viewModel.initialPreferredTier) }
+    val syncedPreferredTier by viewModel.resolvedPreferredTier.collectAsStateWithLifecycle()
+    LaunchedEffect(syncedPreferredTier, bleState.session.phase) {
+        if (bleState.session.phase == WeighInPhase.IDLE || bleState.session.phase == WeighInPhase.SCANNING) {
+            selectedTier = syncedPreferredTier
+        }
+    }
     var ambiguousChooserState by remember { mutableStateOf<Pair<String, List<HouseholdProfileEntity>>?>(null) }
     var disambiguationDevice by remember { mutableStateOf<DiscoveredScaleDevice?>(null) }
     var isCommitting by remember { mutableStateOf(false) }
@@ -574,21 +605,25 @@ fun WeighInContent(
                 when (stage) {
                     0 -> WeighInStageSearchCard(
                         bleState = bleState,
+                        selectedTier = selectedTier,
                         bleGranted = bleGranted,
                         bluetoothEnabled = bluetoothEnabled,
                         reducedMotion = reducedMotion,
                     )
                     1 -> WeighInStageSettleCard(
                         session = session,
+                        selectedTier = selectedTier,
                         reducedMotion = reducedMotion,
                     )
                     2 -> WeighInStageContactCard(
                         session = session,
+                        selectedTier = selectedTier,
                         reducedMotion = reducedMotion,
                         onConfirmEarlySave = onConfirmFeetOnly,
                     )
                     else -> WeighInStageCompleteCard(
                         session = session,
+                        selectedTier = selectedTier,
                     )
                 }
             }
@@ -837,9 +872,101 @@ private fun WeighInStepperBar(currentStep: Int) {
     }
 }
 
+private fun ElectrodeSegment.toCadSegment(): ScaleCadSegment = when (this) {
+    ElectrodeSegment.LEFT_FOOT_PAD -> ScaleCadSegment.LEFT_FOOT_PAD
+    ElectrodeSegment.RIGHT_FOOT_PAD -> ScaleCadSegment.RIGHT_FOOT_PAD
+    ElectrodeSegment.LEFT_HANDLE -> ScaleCadSegment.LEFT_HANDLE
+    ElectrodeSegment.RIGHT_HANDLE -> ScaleCadSegment.RIGHT_HANDLE
+    ElectrodeSegment.TRUNK -> ScaleCadSegment.TRUNK
+}
+
+private fun ElectrodeSegment.consumerSegmentLabel(): String = when (this) {
+    ElectrodeSegment.LEFT_FOOT_PAD -> "Left foot pad"
+    ElectrodeSegment.RIGHT_FOOT_PAD -> "Right foot pad"
+    ElectrodeSegment.LEFT_HANDLE -> "Left handle grip"
+    ElectrodeSegment.RIGHT_HANDLE -> "Right handle grip"
+    ElectrodeSegment.TRUNK -> "Center bridge"
+}
+
+private fun ScaleSessionSnapshot.toScaleCadState(
+    selectedTier: ScaleTier,
+    deviceDetected: Boolean = phase != WeighInPhase.IDLE && phase != WeighInPhase.SCANNING,
+): ScaleCadUiState {
+    val activeTier = if (phase == WeighInPhase.IDLE || phase == WeighInPhase.SCANNING) {
+        selectedTier
+    } else {
+        detectedTier
+    }
+    val model = if (activeTier == ScaleTier.CULT_PRO_8E) {
+        ScaleCadModel.PRO_8E
+    } else {
+        ScaleCadModel.STANDARD_4E
+    }
+    val diag = electrodeDiagnostics
+    val isPartialStatus = diag.status == ElectrodeContactStatus.PARTIAL_CONTACT
+    val isBrokenStatus = diag.status == ElectrodeContactStatus.CIRCUIT_OPEN ||
+        diag.status == ElectrodeContactStatus.PARTIAL_CONTACT ||
+        diag.status == ElectrodeContactStatus.CONTACT_LOST ||
+        diag.status == ElectrodeContactStatus.SEGMENTAL_FAULT
+    val footFaultDefaults = setOf(ScaleCadSegment.LEFT_FOOT_PAD, ScaleCadSegment.RIGHT_FOOT_PAD)
+    val mappedActive = diag.activeSegments.map { it.toCadSegment() }.toMutableSet()
+    val mappedFault = diag.faultSegments.map { it.toCadSegment() }.toMutableSet()
+    if (!isBrokenStatus && hasElectrodeContact && mappedActive.isEmpty()) {
+        mappedActive.add(ScaleCadSegment.LEFT_FOOT_PAD)
+        mappedActive.add(ScaleCadSegment.RIGHT_FOOT_PAD)
+    }
+
+    val footClosed = !isBrokenStatus && (hasElectrodeContact || diag.footCircuitClosed)
+    val stage = when (phase) {
+        WeighInPhase.IDLE, WeighInPhase.SCANNING, WeighInPhase.CONNECTING, WeighInPhase.ERROR ->
+            ScaleCadStage.DETECTING_SCAN
+        WeighInPhase.STEP_ON -> ScaleCadStage.STEP_ON
+        WeighInPhase.WEIGHING_SETTLING -> ScaleCadStage.SETTLING_WEIGHT
+        WeighInPhase.WEIGHT_ONLY_LOCKED -> {
+            if (mappedFault.isEmpty()) mappedFault.addAll(footFaultDefaults)
+            ScaleCadStage.ELECTRODE_WARNING
+        }
+        WeighInPhase.HOLD_HANDLES_BIA -> when {
+            diag.status == ElectrodeContactStatus.SEGMENTAL_FAULT -> ScaleCadStage.ELECTRODE_WARNING
+            activeTier == ScaleTier.CULT_PRO_8E && !diag.handlebarCircuitClosed -> ScaleCadStage.HOLD_HANDLES
+            else -> ScaleCadStage.MEASURING_BIA
+        }
+        WeighInPhase.MEASURING_BODY_COMPOSITION -> if (!footClosed) {
+            if (mappedFault.isEmpty()) mappedFault.addAll(footFaultDefaults)
+            ScaleCadStage.ELECTRODE_WARNING
+        } else {
+            ScaleCadStage.MEASURING_BIA
+        }
+        WeighInPhase.MEASURING_HEART_RATE -> if (!footClosed) {
+            if (mappedFault.isEmpty()) mappedFault.addAll(footFaultDefaults)
+            ScaleCadStage.ELECTRODE_WARNING
+        } else {
+            ScaleCadStage.MEASURING_HEART_RATE
+        }
+        WeighInPhase.LOCKED_COMPLETE -> ScaleCadStage.LOCKED_COMPLETE
+    }
+
+    val handleClosed = diag.handlebarCircuitClosed || dfPacketCount > 0 ||
+        (phase == WeighInPhase.LOCKED_COMPLETE && completedReport?.hasMeasuredBia == true && activeTier == ScaleTier.CULT_PRO_8E)
+
+    return ScaleCadUiState(
+        model = model,
+        stage = stage,
+        deviceDetected = deviceDetected,
+        footCircuitClosed = footClosed,
+        handlebarCircuitClosed = handleClosed,
+        liveWeightKg = liveWeightKg,
+        heartRateBpm = heartRateBpm,
+        activeSegments = mappedActive,
+        faultSegments = mappedFault,
+        isPartialContact = isPartialStatus,
+    )
+}
+
 @Composable
 private fun WeighInStageSearchCard(
     bleState: BleHardwareUiState,
+    selectedTier: ScaleTier,
     bleGranted: Boolean,
     bluetoothEnabled: Boolean,
     reducedMotion: Boolean,
@@ -847,6 +974,12 @@ private fun WeighInStageSearchCard(
     val colors = OpenCultTheme.colors
     val session = bleState.session
     val radarActive = (bleState.isScanning || session.phase == WeighInPhase.CONNECTING) && bleGranted && bluetoothEnabled
+    val cadState = session.toScaleCadState(
+        selectedTier = selectedTier,
+        deviceDetected = session.phase == WeighInPhase.CONNECTING ||
+            session.phase == WeighInPhase.STEP_ON ||
+            bleState.discoveredDevices.isNotEmpty(),
+    )
 
     Column(
         modifier = Modifier
@@ -855,32 +988,24 @@ private fun WeighInStageSearchCard(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Dedicated radar ring container separated vertically from headline & status labels
+        // Dedicated radar + 3D scale container separated vertically from headline & status labels
         Box(
             modifier = Modifier
-                .size(148.dp)
+                .size(196.dp)
                 .testTag("weighin_radar_container"),
             contentAlignment = Alignment.Center,
         ) {
             AmbientRadarRings(
                 active = radarActive,
                 reducedMotion = reducedMotion,
-                sizeDp = 148.dp,
+                sizeDp = 196.dp,
             )
-            Box(
+            Scale3dCadVisualizer(
+                state = cadState,
                 modifier = Modifier
-                    .size(56.dp)
-                    .clip(CircleShape)
-                    .background(colors.cobaltSubtle),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Bluetooth,
-                    contentDescription = null,
-                    tint = colors.brandCobalt,
-                    modifier = Modifier.size(28.dp),
-                )
-            }
+                    .size(168.dp)
+                    .testTag("weighin_3d_visualizer"),
+            )
         }
 
         Column(
@@ -938,6 +1063,7 @@ private fun WeighInStageSearchCard(
 @Composable
 private fun WeighInStageSettleCard(
     session: ScaleSessionSnapshot,
+    selectedTier: ScaleTier,
     reducedMotion: Boolean,
 ) {
     val colors = OpenCultTheme.colors
@@ -956,6 +1082,12 @@ private fun WeighInStageSettleCard(
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         OpenCultStatusChip(label = "Stabilizing Weight")
+        Scale3dCadVisualizer(
+            state = session.toScaleCadState(selectedTier = selectedTier, deviceDetected = true),
+            modifier = Modifier
+                .size(196.dp)
+                .testTag("weighin_3d_visualizer"),
+        )
         val animatedSettleWeight by animateFloatAsState(
             targetValue = (session.liveWeightKg ?: 0.0).toFloat(),
             animationSpec = OpenCultMotion.telemetryGlide(reducedMotion),
@@ -993,6 +1125,7 @@ private fun WeighInStageSettleCard(
 @Composable
 private fun WeighInStageContactCard(
     session: ScaleSessionSnapshot,
+    selectedTier: ScaleTier,
     reducedMotion: Boolean,
     onConfirmEarlySave: () -> Unit = {},
 ) {
@@ -1001,7 +1134,18 @@ private fun WeighInStageContactCard(
     val isWeightOnly = session.phase == WeighInPhase.WEIGHT_ONLY_LOCKED
     val showHandlebars = session.phase == WeighInPhase.HOLD_HANDLES_BIA &&
         session.detectedTier != ScaleTier.CULT_BF01_4E
-    val hasContact = session.hasElectrodeContact || showHandlebars || session.dfPacketCount > 0
+    val diag = session.electrodeDiagnostics
+    val isPartialContact = diag.status == ElectrodeContactStatus.PARTIAL_CONTACT
+    val isBrokenStatus = diag.status == ElectrodeContactStatus.CIRCUIT_OPEN ||
+        isPartialContact ||
+        diag.status == ElectrodeContactStatus.CONTACT_LOST ||
+        diag.status == ElectrodeContactStatus.SEGMENTAL_FAULT
+    val hasContact = if (isBrokenStatus) {
+        false
+    } else {
+        session.hasElectrodeContact || showHandlebars || session.dfPacketCount > 0
+    }
+    val cadState = session.toScaleCadState(selectedTier = selectedTier, deviceDetected = true)
 
     val sweepFraction = when {
         isWeightOnly -> 1.0f
@@ -1029,26 +1173,57 @@ private fun WeighInStageContactCard(
             session.hasElectrodeContact || hasContact -> "Measuring Body Composition"
             else -> "Measuring Weight"
         }
-        OpenCultStatusChip(label = headerChip)
+        OpenCultStatusChip(
+            label = headerChip,
+            containerColor = if (isWeightOnly || !hasContact) colors.bentoPeachSurface else colors.cobaltSubtle,
+            contentColor = if (isWeightOnly || !hasContact) colors.bentoPeachFlame else colors.brandCobalt,
+        )
         Text(
             text = session.liveWeightKg?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--.-- kilograms",
             style = OpenCultTheme.typography.heroMetric,
             color = colors.textPrimary,
+        )
+        Scale3dCadVisualizer(
+            state = cadState,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(224.dp)
+                .testTag("weighin_3d_visualizer"),
         )
         if (isWeightOnly || !hasContact) {
             Text(
                 text = "Step barefoot on the foot electrodes to measure body composition.",
                 style = OpenCultTheme.typography.body,
                 color = colors.textSecondary,
+                textAlign = TextAlign.Center,
             )
+            OpenCultBentoCard(
+                modifier = Modifier.fillMaxWidth(),
+                containerColor = colors.bentoPeachSurface,
+                borderColor = colors.bentoPeachFlame.copy(alpha = 0.45f),
+            ) {
+                Text(
+                    text = when (diag.status) {
+                        ElectrodeContactStatus.PARTIAL_CONTACT ->
+                            "Partial corner pad contact detected. Place both bare heels and forefeet evenly across all four corner metal pads."
+                        ElectrodeContactStatus.CONTACT_LOST ->
+                            "Electrode circuit broke while moving. Keep both bare feet planted steadily across all four corner metal pads."
+                        else ->
+                            "Open bare-foot circuit. Ensure bare soles and heels touch all four silver pads; holding live connection until sensors close or the scale powers off."
+                    },
+                    style = OpenCultTheme.typography.microLabel,
+                    color = colors.bentoPeachFlame,
+                    textAlign = TextAlign.Center,
+                )
+            }
         } else {
-            val hrPulseScale = if (isMeasuringHr && session.heartRateBpm == null && !reducedMotion) {
+            val hrPulseScale = if (isMeasuringHr && !reducedMotion) {
                 val pulse = rememberInfiniteTransition(label = "hr_stage_pulse")
                 val v by pulse.animateFloat(
                     initialValue = 0.92f,
-                    targetValue = 1.12f,
+                    targetValue = 1.18f,
                     animationSpec = infiniteRepeatable(
-                        animation = tween(durationMillis = 650, easing = LinearEasing),
+                        animation = OpenCultMotion.heartBeatHalfCycleSpec(session.heartRateBpm),
                         repeatMode = RepeatMode.Reverse,
                     ),
                     label = "hr_heart_scale",
@@ -1079,6 +1254,23 @@ private fun WeighInStageContactCard(
                     color = if (session.heartRateBpm != null) colors.coralAlert else colors.textSecondary,
                 )
             }
+            if (isMeasuringHr) {
+                Text(
+                    text = "Stay still until heart rate completes or the scale finishes automatically.",
+                    style = OpenCultTheme.typography.microLabel,
+                    color = colors.textMuted,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (showHandlebars && diag.faultSegments.isNotEmpty()) {
+                val missingText = diag.faultSegments.joinToString(", ") { it.consumerSegmentLabel() }
+                Text(
+                    text = "Re-check contact on: $missingText",
+                    style = OpenCultTheme.typography.microLabel,
+                    color = colors.bentoPeachFlame,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
         Box(modifier = Modifier.size(104.dp), contentAlignment = Alignment.Center) {
             Canvas(modifier = Modifier.fillMaxSize()) {
@@ -1091,7 +1283,7 @@ private fun WeighInStageContactCard(
                     style = Stroke(width = strokeWidth, cap = StrokeCap.Round),
                 )
                 drawArc(
-                    color = colors.brandCobalt,
+                    color = if (isWeightOnly || !hasContact) colors.bentoPeachFlame else colors.brandCobalt,
                     startAngle = -90f,
                     sweepAngle = 360f * sweepAnimated,
                     useCenter = false,
@@ -1149,9 +1341,9 @@ private fun WeighInStageContactCard(
                 )
             } else {
                 OpenCultStatusChip(
-                    label = "Electrodes Not Touched",
-                    containerColor = colors.subtlePillSurface,
-                    contentColor = colors.textSecondary,
+                    label = if (isPartialContact) "Partial Pad Contact" else "Electrodes Not Touched",
+                    containerColor = colors.bentoPeachSurface,
+                    contentColor = colors.bentoPeachFlame,
                 )
             }
             OpenCultStatusChip(
@@ -1222,6 +1414,7 @@ private fun WeighInEarlySaveTickButton(
 @Composable
 private fun WeighInStageCompleteCard(
     session: ScaleSessionSnapshot,
+    selectedTier: ScaleTier,
 ) {
     val colors = OpenCultTheme.colors
     val report = session.completedReport
@@ -1239,6 +1432,12 @@ private fun WeighInStageCompleteCard(
             label = if (hasMeasuredBia) "Measurement Complete" else "Weight Only Saved",
             containerColor = colors.bentoSageSurface,
             contentColor = colors.bentoSageMuted,
+        )
+        Scale3dCadVisualizer(
+            state = session.toScaleCadState(selectedTier = selectedTier, deviceDetected = true),
+            modifier = Modifier
+                .size(152.dp)
+                .testTag("weighin_3d_visualizer"),
         )
         Text(
             text = (report?.weightKg ?: session.liveWeightKg)?.let { String.format(Locale.US, "%.2f kilograms", it) } ?: "--.-- kilograms",
