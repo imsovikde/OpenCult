@@ -319,8 +319,13 @@ class ScaleSessionStateMachine(
                         hadElectrodeContactAtAnyPoint -> ElectrodeContactStatus.CONTACT_LOST
                         else -> ElectrodeContactStatus.CIRCUIT_OPEN
                     }
+                    val nextPhase = when {
+                        closedHrCircuit -> WeighInPhase.MEASURING_HEART_RATE
+                        hasPartialUnstableContact -> WeighInPhase.MEASURING_BODY_COMPOSITION
+                        else -> WeighInPhase.WEIGHT_ONLY_LOCKED
+                    }
                     snapshot = snapshot.copy(
-                        phase = if (closedHrCircuit) WeighInPhase.MEASURING_HEART_RATE else WeighInPhase.WEIGHT_ONLY_LOCKED,
+                        phase = nextPhase,
                         liveWeightKg = frame.weightKg,
                         stableFrameCount = sameWeightStreak,
                         heartRateBpm = null,
@@ -447,6 +452,8 @@ class ScaleSessionStateMachine(
                         bodyPhaseActive && closedNow && (frame.statusByte == 0x36 || frame.heartRateBpm != null || snapshot.phase == WeighInPhase.MEASURING_HEART_RATE) ->
                             snapshot = snapshot.copy(phase = WeighInPhase.MEASURING_HEART_RATE)
                         bodyPhaseActive && closedNow ->
+                            snapshot = snapshot.copy(phase = WeighInPhase.MEASURING_BODY_COMPOSITION)
+                        bodyPhaseActive && hasPartialUnstableContact ->
                             snapshot = snapshot.copy(phase = WeighInPhase.MEASURING_BODY_COMPOSITION)
                         bodyPhaseActive ->
                             snapshot = snapshot.copy(phase = WeighInPhase.WEIGHT_ONLY_LOCKED)

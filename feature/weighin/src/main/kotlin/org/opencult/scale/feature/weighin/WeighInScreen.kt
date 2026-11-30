@@ -60,6 +60,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -815,8 +816,8 @@ private fun WeighInStepperBar(currentStep: Int) {
             .clip(OpenCultTheme.shapes.bentoSquircle)
             .background(colors.cardSurface)
             .border(1.dp, colors.borderSubtle, OpenCultTheme.shapes.bentoSquircle)
-            .padding(horizontal = 10.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         steps.forEachIndexed { idx, label ->
@@ -825,16 +826,19 @@ private fun WeighInStepperBar(currentStep: Int) {
             val itemWeight = if (largeFont) {
                 if (active) 2.4f else 0.7f
             } else {
-                1f
+                when (idx) {
+                    2 -> 1.15f
+                    else -> 0.95f
+                }
             }
             Row(
                 modifier = Modifier.weight(itemWeight),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
                     modifier = Modifier
-                        .size(20.dp)
+                        .size(18.dp)
                         .clip(CircleShape)
                         .background(
                             when {
@@ -850,13 +854,15 @@ private fun WeighInStepperBar(currentStep: Int) {
                             imageVector = Icons.Rounded.Check,
                             contentDescription = null,
                             tint = colors.dockActiveIcon,
-                            modifier = Modifier.size(12.dp),
+                            modifier = Modifier.size(11.dp),
                         )
                     } else {
                         Text(
                             text = "${idx + 1}",
                             style = OpenCultTheme.typography.microLabel,
                             color = if (active) colors.dockActiveIcon else colors.textMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -865,6 +871,9 @@ private fun WeighInStepperBar(currentStep: Int) {
                         text = label,
                         style = OpenCultTheme.typography.microLabel,
                         color = if (active || done) colors.textPrimary else colors.textMuted,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }

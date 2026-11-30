@@ -75,6 +75,8 @@ import org.opencult.scale.feature.home.HomeDashboardUiState
 import org.opencult.scale.feature.home.HomeScreenContent
 import org.opencult.scale.feature.reports.ReportsScreenContent
 import org.opencult.scale.feature.reports.ReportsUiState
+import org.opencult.scale.feature.weighin.WeighInContent
+import org.opencult.scale.feature.weighin.WeighInMemberContext
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -463,6 +465,106 @@ class EndToEndAppAndVisualTest {
             saveViewBitmap(rootView!!, outFile)
             assertThat(outFile.length()).isGreaterThan(1000L)
         }
+    }
+
+    @Test
+    fun render_and_capture_full_weighin_screen_stages_daylight_and_obsidian() {
+        var rootView: View? = null
+        var currentMode by mutableStateOf(OpenCultThemeMode.DAYLIGHT)
+        var currentPhase by mutableStateOf(org.opencult.scale.core.ble.WeighInPhase.SCANNING)
+        var currentDiag by mutableStateOf(org.opencult.scale.core.ble.ScaleElectrodeDiagnostics())
+        var currentContact by mutableStateOf(false)
+        var currentWeight by mutableStateOf<Double?>(null)
+        var currentHr by mutableStateOf<Int?>(null)
+
+        composeRule.mainClock.autoAdvance = false
+        composeRule.setContent {
+            OpenCultTheme(mode = currentMode, reducedMotionOverride = true) {
+                rootView = LocalView.current
+                WeighInContent(
+                    bleState = org.opencult.scale.core.ble.BleHardwareUiState(
+                        hasPermissions = true,
+                        isBluetoothEnabled = true,
+                        isScanning = currentPhase == org.opencult.scale.core.ble.WeighInPhase.SCANNING,
+                        session = org.opencult.scale.core.ble.ScaleSessionSnapshot(
+                            phase = currentPhase,
+                            detectedTier = ScaleTier.CULT_BF01_4E,
+                            liveWeightKg = currentWeight,
+                            heartRateBpm = currentHr,
+                            hasElectrodeContact = currentContact,
+                            electrodeDiagnostics = currentDiag,
+                        ),
+                    ),
+                    memberContext = WeighInMemberContext(memberLockEnabled = false),
+                    selectedTier = ScaleTier.CULT_BF01_4E,
+                    bleGranted = true,
+                    bluetoothEnabled = true,
+                    isCommitting = false,
+                    onSelectTier = {},
+                    onToggleMemberLock = {},
+                    onScanOrGateClick = {},
+                    onRequestBlePermissions = {},
+                    onOpenAppSettings = {},
+                    onConnectDiscovered = {},
+                    onConfirmFeetOnly = {},
+                    onCommitMeasurement = {},
+                    onClose = {},
+                )
+            }
+        }
+
+        // 1. Detecting / Search stage (Daylight)
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.waitForIdle()
+        val fSearch = File(screenshotDir, "weighin_full_search_daylight.png")
+        saveViewBitmap(rootView!!, fSearch)
+        assertThat(fSearch.length()).isGreaterThan(1000L)
+
+        // 2. Partial 2-pad warning stage (Obsidian)
+        currentMode = OpenCultThemeMode.OBSIDIAN
+        currentPhase = org.opencult.scale.core.ble.WeighInPhase.MEASURING_BODY_COMPOSITION
+        currentWeight = 78.15
+        currentContact = false
+        currentDiag = org.opencult.scale.core.ble.ScaleElectrodeDiagnostics(
+            status = org.opencult.scale.core.ble.ElectrodeContactStatus.PARTIAL_CONTACT,
+            footCircuitClosed = false,
+            faultSegments = setOf(
+                org.opencult.scale.core.ble.ElectrodeSegment.LEFT_FOOT_PAD,
+                org.opencult.scale.core.ble.ElectrodeSegment.RIGHT_FOOT_PAD,
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.waitForIdle()
+        val fPartial = File(screenshotDir, "weighin_full_partial_2pad_obsidian.png")
+        saveViewBitmap(rootView, fPartial)
+        assertThat(fPartial.length()).isGreaterThan(1000L)
+
+        // 3. Phase 2 Heart Rate stage with closed 4-pad circuit (Daylight)
+        currentMode = OpenCultThemeMode.DAYLIGHT
+        currentPhase = org.opencult.scale.core.ble.WeighInPhase.MEASURING_HEART_RATE
+        currentContact = true
+        currentHr = 68
+        currentDiag = org.opencult.scale.core.ble.ScaleElectrodeDiagnostics(
+            status = org.opencult.scale.core.ble.ElectrodeContactStatus.HEART_RATE_ACTIVE,
+            footCircuitClosed = true,
+            measuredImpedance50KhzOhm = 539.5,
+            heartRateBpm = 68,
+            activeSegments = setOf(
+                org.opencult.scale.core.ble.ElectrodeSegment.LEFT_FOOT_PAD,
+                org.opencult.scale.core.ble.ElectrodeSegment.RIGHT_FOOT_PAD,
+            ),
+        )
+        composeRule.waitForIdle()
+        composeRule.mainClock.advanceTimeByFrame()
+        composeRule.mainClock.advanceTimeBy(500L)
+        composeRule.waitForIdle()
+        val fHr = File(screenshotDir, "weighin_full_hr_daylight.png")
+        saveViewBitmap(rootView, fHr)
+        assertThat(fHr.length()).isGreaterThan(1000L)
     }
 
     private fun saveViewBitmap(view: View, dest: File) {

@@ -149,3 +149,4 @@ Before marking any UI or prototype change complete, verify every box:
 | Faking 8-electrode segmental values in `4E` or `Pro Feet-Only` mode | Clinical dishonesty (`INV-02`, `INV-03`, `SHAME-003`) | Gate segmental cards by verified `ScaleHardwareMode` |
 | Multi-line status labels overlaid directly on top of `AmbientRadarRings` | Visual collision on narrow/scaled phones (`SHAME-026`, `INV-34`) | Vertical separation between radar icon box and status `Column` |
 | Developer simulation fixture buttons inside `WeighInScreen` | Pollutes primary user scan workflow (`SHAME-026`, `INV-34`) | Collapsible QA replay card inside `InspectorScreen` (`BLE Hex` tab) |
+| Wrapping labels in horizontal 4-step `WeighInStepperBar` | Splits `Contact` onto `Contac` / `t` at compact phone widths (`SHAME-049`, `INV-58`) | Enforce `18.dp` badges, proportional step-3 share (`1.15f`), and `maxLines = 1, softWrap = false` |

@@ -533,6 +533,7 @@ class ScaleFrameParserTest {
         // Single unstable/brushed impedance packet while stepping onto 2-2 pads -> PARTIAL_CONTACT, NOT 4-pad green
         val singleBrush = sm.onRawPacket("fff4", "cff094871eb4b70b00003a".hexToByteArray(), timestampMs = 1_600L)
         assertThat(singleBrush.hasElectrodeContact).isFalse()
+        assertThat(singleBrush.phase).isEqualTo(WeighInPhase.MEASURING_BODY_COMPOSITION)
         assertThat(singleBrush.electrodeDiagnostics.status).isEqualTo(ElectrodeContactStatus.PARTIAL_CONTACT)
         assertThat(singleBrush.electrodeDiagnostics.footCircuitClosed).isFalse()
 
