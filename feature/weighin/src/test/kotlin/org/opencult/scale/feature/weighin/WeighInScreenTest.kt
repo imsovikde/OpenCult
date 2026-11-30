@@ -176,7 +176,7 @@ class WeighInScreenTest {
         var switchedTo: String? = null
         var viewedId: String? = null
         val p1 = HouseholdProfileEntity(
-            id = "p1", accountId = "acc", displayName = "Souvik", avatarColor = "#2185F7",
+            id = "p1", accountId = "acc", displayName = "Alex", avatarColor = "#2185F7",
             biologicalSex = "male", birthDate = "1994-01-01", heightCm = 178.0,
             activityLevel = "moderate", athleteMode = false, isPrimaryHcUser = true,
             createdAtMs = 1L, updatedAtMs = 1L,
@@ -213,7 +213,7 @@ class WeighInScreenTest {
                         isCommitting = false,
                         commitResult = WeighInCommitResult(
                             measurementId = "m-99",
-                            assignedProfileName = "Souvik",
+                            assignedProfileName = "Alex",
                             isAmbiguous = false,
                             ambiguousCandidates = emptyList(),
                             hcWrittenRecords = 8,
@@ -239,7 +239,7 @@ class WeighInScreenTest {
         composeRule.onNodeWithText("View Full Report").performScrollTo().performClick()
         assertThat(viewedId).isEqualTo("m-99")
 
-        composeRule.onNodeWithText("Souvik  (Switch)").performScrollTo().performClick()
+        composeRule.onNodeWithText("Alex  (Switch)").performScrollTo().performClick()
         composeRule.onNodeWithText("Anita").performClick()
         assertThat(switchedTo).isEqualTo("p2")
     }

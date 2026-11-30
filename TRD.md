@@ -1,6 +1,6 @@
 # OpenCult Technical Requirements Document (`TRD.md`)
 
-Engineering architecture, BLE GATT wire protocol, dual-frequency 8-electrode BIA equations, Room + Supabase Postgres DDL with RLS, Realtime sync protocol, and Google Health Connect client specification.
+Engineering architecture, BLE GATT wire protocol, dual-frequency 8-electrode BIA equations, Room local-first persistence, optional Bring Your Own Database (BYOD) self-hosted templates for Supabase Postgres (with RLS) and Cloudflare D1 + Workers, and Google Health Connect client specification.
 
 ---
 
@@ -11,7 +11,7 @@ Engineering architecture, BLE GATT wire protocol, dual-frequency 8-electrode BIA
 - `TRD:ARCH-03` **DI & Async:** Hilt (`dagger.hilt.android`), Kotlin Coroutines + `StateFlow` / `SharedFlow`, `WorkManager` (`hilt-work`) for resilient background sync retries.
 - `TRD:ARCH-04` **BLE Stack:** `com.welie.blessed:blessed-kotlin` wrapped in a dedicated `:core:ble` state machine with `BLUETOOTH_SCAN` (`neverForLocation`) and `BLUETOOTH_CONNECT` runtime permission handling.
 - `TRD:ARCH-05` **Local Persistence:** Room SQLite (`2.7+` KSP) as single source of truth for UI + DataStore Preferences for local settings.
-- `TRD:ARCH-06` **Cloud & Realtime:** `io.github.jan-tennert.supabase` (`postgrest-kt`, `realtime-kt`, `auth-kt`, Ktor CIO engine) backed by dedicated `OpenCult` Supabase project in `ap-south-1`.
+- `TRD:ARCH-06` **Dormant BYOD Cloud Templates:** Official release builds ship 100% local-first (`SupabaseConfig.Dormant`, `CLOUD_SYNC_ENABLED = false`, zero maintainer cloud endpoints or credentials compiled into APK). Self-hosters who opt into personal cloud sync later can deploy `supabase/` (Supabase Postgres + RLS) or `cloudflare/` (Cloudflare D1 + Worker) against `:core:sync-supabase`'s `CloudSyncProvider` interface (`docs/BYOD_ARCHITECTURE.md`).
 - `TRD:ARCH-07` **Health Connect:** `androidx.health.connect:connect-client` (`1.1.0+`).
 - `TRD:ARCH-08` **Gradle Modules:**
   - `:app` (Application shell, Hilt wiring, MainActivity, NavHost, Health Connect rationale activity)

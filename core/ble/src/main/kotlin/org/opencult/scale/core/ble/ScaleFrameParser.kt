@@ -281,7 +281,7 @@ object ScaleFrameParser {
     }
 
     /**
-     * Parses `0xCF` weight/status/history frames across `CF:EA:06:10:52:42` (`libbh1BodyComposition.so`
+     * Parses `0xCF` weight/status/history frames across Cult Smart Scale `CS-BF01` (`libbh1BodyComposition.so`
      * 24-bit `bytes[5..7]` + Phase 2 HR `0x80`/`0xC0` in `bytes[1..2]`), legacy `OneByone`/`CS-BF01`,
      * and Pro 8E, enforcing INV-21 (SHAME-005) coalesced 18/20-byte duplicate disambiguation.
      */

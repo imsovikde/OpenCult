@@ -77,7 +77,7 @@ Whenever `second-brain` MCP tools are connected, follow this protocol on every w
 ## 4. Verification, Security, and Git Discipline
 
 1. **Build and test checks:** After any Android code change, run Gradle assemble, Kotlin unit tests (BLE parser + BIA math + Health Connect mapper), and Compose UI tests; after any schema edit, run `supabase db push --dry-run` or `supabase migration list`. Quote exact exit codes.
-2. **Secret hygiene:** Never commit `.env`, `.env.local`, `local.properties`, keystores, database passwords, or `service_role` keys. The Android client uses only `OPENCULT_SUPABASE_URL` and the public `anon` key paired with user JWTs under strict PostgreSQL RLS (`INV-08`).
+2. **Secret and repository hygiene (`INV-60`, `INV-62`):** Never commit `.env`, `.env.local`, `local.properties`, keystores, database passwords, `service_role` keys, `prompts/`, `Both/`, personal LAN IPs, handset serials/models, real scale MAC addresses, or maintainer cloud refs. Official Android builds ship dormant (`CLOUD_SYNC_ENABLED = false`, `SupabaseConfig.Dormant`) with zero embedded cloud URLs or keys; future BYOD templates live under `supabase/` and `cloudflare/` (`docs/BYOD_ARCHITECTURE.md`). Run `python scripts/audit_repo_hygiene.py` before committing.
 3. **Git attribution:** All commits belong exclusively to `Souvik Dey <imsovikde@gmail.com>`. Zero `Co-Authored-By`, zero `Generated with`, zero agent trailers. Never pass `--no-gpg-sign` (`commit.gpgsign=true`). Never force-push `main`.
 
 ---

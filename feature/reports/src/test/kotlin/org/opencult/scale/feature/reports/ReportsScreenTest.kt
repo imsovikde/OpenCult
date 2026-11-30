@@ -39,7 +39,7 @@ class ReportsScreenTest {
     private fun sampleProfile(): HouseholdProfileEntity = HouseholdProfileEntity(
         id = "p-1",
         accountId = "acc-1",
-        displayName = "Souvik",
+        displayName = "Alex",
         avatarColor = "#2185F7",
         biologicalSex = "male",
         birthDate = "1995-05-14",

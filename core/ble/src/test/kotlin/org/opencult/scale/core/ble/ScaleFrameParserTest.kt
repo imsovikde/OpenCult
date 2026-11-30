@@ -292,7 +292,7 @@ class ScaleFrameParserTest {
 
     @Test
     fun parses_all_real_cf_ea_06_bh11_24bit_and_phase2_hr_hardware_fixtures() {
-        // Real CF:EA:06:10:52:42 off-electrode standing on plastic (18.70 kg)
+        // Captured CS-BF01 off-electrode frame (18.70 kg)
         val offElectrode = ScaleFrameParser.parse("cf00004e07000000000086".hexToByteArray(), ScaleTier.CULT_BF01_4E)
             as ParsedScaleFrame.WeightFrame
         assertThat(offElectrode.checksumValid).isTrue()
@@ -356,7 +356,7 @@ class ScaleFrameParserTest {
     @Test
     fun ignores_history_and_connect_replay_frames_until_live_settling_then_finishes_on_hr_or_early_save() {
         val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        sm.markConnecting("CultSmartScale", "CF:EA:06:10:52:42")
+        sm.markConnecting("CultSmartScale", "00:11:22:33:44:01")
         sm.markConnected(timestampMs = 1_000L)
 
         // History frame must never contaminate live weight/impedance
@@ -449,7 +449,7 @@ class ScaleFrameParserTest {
     @Test
     fun cf_c0_without_valid_hr_never_exits_early_and_recovers_off_electrode_repositioning() {
         val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        sm.markConnecting("CultSmartScale", "CF:EA:06:10:52:42")
+        sm.markConnecting("CultSmartScale", "00:11:22:33:44:01")
         sm.markConnected(timestampMs = 1_000L)
 
         // Live settling
@@ -525,7 +525,7 @@ class ScaleFrameParserTest {
     @Test
     fun two_pad_or_partial_unstable_contact_never_sticky_locks_four_pads_inv57() {
         val sm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        sm.markConnecting("Cult Smart Scale", "CF:EA:06:10:52:42").also { sm.markConnected(1_000L) }
+        sm.markConnecting("Cult Smart Scale", "00:11:22:33:44:01").also { sm.markConnected(1_000L) }
 
         // Live settling
         sm.onRawPacket("fff4", withXor("cf0000401f0000000001"), timestampMs = 1_300L)
@@ -539,7 +539,7 @@ class ScaleFrameParserTest {
 
         // Disconnecting / early save immediately after a single brushed packet must also refuse unverified BIA
         val earlyBrushSm = ScaleSessionStateMachine(defaultUser, ScaleTier.CULT_BF01_4E)
-        earlyBrushSm.markConnecting("Cult Smart Scale", "CF:EA:06:10:52:42").also { earlyBrushSm.markConnected(1_000L) }
+        earlyBrushSm.markConnecting("Cult Smart Scale", "00:11:22:33:44:01").also { earlyBrushSm.markConnected(1_000L) }
         earlyBrushSm.onRawPacket("fff4", withXor("cf0000401f0000000001"), timestampMs = 1_300L)
         earlyBrushSm.onRawPacket("fff4", "cff094871eb4b70b00003a".hexToByteArray(), timestampMs = 1_600L)
         val brushDisconnectSave = earlyBrushSm.confirmEarlySave()

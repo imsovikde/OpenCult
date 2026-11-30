@@ -442,8 +442,8 @@
                    <div class="member-mini" id="obMemberMini" aria-label="Household profiles"></div>
                   <div class="sync-card">
                     <span class="live-dot" aria-hidden="true"></span>
-                    <div class="od-stat"><strong>Supabase Realtime</strong><span>ap-south-1 · Connected</span></div>
-                    <span class="badge mint">0 pending</span>
+                    <div class="od-stat"><strong>Local-First Vault</strong><span>Encrypted Backup Ready</span></div>
+                    <span class="badge mint">Private</span>
                   </div>
                   <div class="chip-row">
                     <span class="chip">10 profiles</span><span class="chip">±2.5 kg match</span><span class="chip">Zero refresh</span>
@@ -856,20 +856,20 @@
 
           <article class="card sync-block">
             <div class="sync-head">
-              <span class="sync-logo supa">S</span>
-              <div class="od-stat"><strong>Supabase Realtime</strong><span>Connected · ap-south-1</span></div>
-              <span class="badge mint"><i class="dot green"></i>Live</span>
+              <span class="sync-logo supa">L</span>
+              <div class="od-stat"><strong>Local Vault &amp; BYOD Ready</strong><span>Device-Only · Zero Account</span></div>
+              <span class="badge mint"><i class="dot green"></i>Local</span>
             </div>
             <div class="supa-row">
-              <div class="od-stat"><span>Account</span><strong>wyatt@opencult.dev</strong></div>
-              <div class="od-stat"><span>Outbox</span><strong class="num">0 pending</strong></div>
+              <div class="od-stat"><span>Storage</span><strong>On-Device Room SQLite</strong></div>
+              <div class="od-stat"><span>Cloud Sync</span><strong class="num">Dormant (BYOD)</strong></div>
             </div>
             <div class="supa-row">
-              <div class="od-stat"><span>Channel</span><strong class="mono">room:opencult-wyatt</strong></div>
-              <div class="od-stat"><span>Replication</span><strong class="mono">zero-refresh</strong></div>
+              <div class="od-stat"><span>Encryption</span><strong class="mono">AES-256-GCM (.opencult)</strong></div>
+              <div class="od-stat"><span>Backups</span><strong class="mono">Offline Portable</strong></div>
             </div>
             <div class="sync-foot">
-              <button class="btn btn-ghost" id="exportJson">Export JSON</button>
+              <button class="btn btn-ghost" id="exportJson">Export Backup</button>
               <button class="btn btn-ghost" id="exportCsv">Export CSV</button>
             </div>
           </article>
@@ -972,7 +972,7 @@
           </header>
           <div class="notify-list">
             <div class="notify-row"><span class="notify-ic mint"><svg class="od-icon" aria-hidden="true"><use href="#i-check"/></svg></span><div class="od-stat"><strong>Weigh-in written to Health Connect</strong><span>Weight · Body fat · Lean mass · 12s ago</span></div></div>
-            <div class="notify-row"><span class="notify-ic cobalt"><svg class="od-icon" aria-hidden="true"><use href="#i-sync"/></svg></span><div class="od-stat"><strong>Supabase Realtime · 0 pending</strong><span>Room replication confirmed · ap-south-1</span></div></div>
+            <div class="notify-row"><span class="notify-ic cobalt"><svg class="od-icon" aria-hidden="true"><use href="#i-sync"/></svg></span><div class="od-stat"><strong>Encrypted Backup · Ready</strong><span>Room database verified · Local-First</span></div></div>
             <div class="notify-row"><span class="notify-ic lavender"><svg class="od-icon" aria-hidden="true"><use href="#i-bt"/></svg></span><div class="od-stat"><strong>Cult Smart Scale Pro ready</strong><span>8E handle connected · battery 92%</span></div></div>
             <div class="notify-row"><span class="notify-ic sage"><svg class="od-icon" aria-hidden="true"><use href="#i-users"/></svg></span><div class="od-stat"><strong>Household member synced</strong><span>Owen Hale updated his profile · today</span></div></div>
           </div>
@@ -1095,7 +1095,7 @@
               <div class="done-list">
                 <div class="done-row"><span class="notify-ic mint"><svg class="od-icon" aria-hidden="true"><use href="#i-check"/></svg></span><div class="od-stat"><strong>Saved to Room</strong><span class="mono">room:opencult-wyatt · 1 row</span></div><span class="badge mint">OK</span></div>
                 <div class="done-row" id="wiHealthRow"><span class="notify-ic mint"><svg class="od-icon" aria-hidden="true"><use href="#i-check"/></svg></span><div class="od-stat"><strong>Written to Health Connect</strong><span id="wiHealthSub">Weight · Body fat · Lean mass</span></div><span class="badge mint">OK</span></div>
-                <div class="done-row"><span class="notify-ic mint"><svg class="od-icon" aria-hidden="true"><use href="#i-check"/></svg></span><div class="od-stat"><strong>Pushed to Supabase Realtime</strong><span class="mono">ap-south-1 · 0 pending</span></div><span class="badge mint">OK</span></div>
+                <div class="done-row"><span class="notify-ic mint"><svg class="od-icon" aria-hidden="true"><use href="#i-check"/></svg></span><div class="od-stat"><strong>Local Vault Updated</strong><span class="mono">On-device Room · Ready for backup</span></div><span class="badge mint">OK</span></div>
               </div>
             </section>
           </div>

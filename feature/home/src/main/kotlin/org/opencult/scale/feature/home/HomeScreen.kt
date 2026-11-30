@@ -1663,7 +1663,7 @@ private fun HomeStandardFullMatrixPreview() {
     val profile = HouseholdProfileEntity(
         id = "p-std",
         accountId = "acc",
-        displayName = "Souvik",
+        displayName = "Alex",
         avatarColor = "#2185F7",
         biologicalSex = "male",
         birthDate = "1995-01-01",

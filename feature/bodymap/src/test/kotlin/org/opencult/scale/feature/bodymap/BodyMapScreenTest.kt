@@ -32,7 +32,7 @@ class BodyMapScreenTest {
         composeRule.setContent {
             OpenCultTheme(mode = OpenCultThemeMode.OBSIDIAN, reducedMotionOverride = true) {
                 BodyMapContent(
-                    state = BodyMapUiState(memberName = "Souvik"),
+                    state = BodyMapUiState(memberName = "Alex"),
                 )
             }
         }
@@ -73,7 +73,7 @@ class BodyMapScreenTest {
             OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
                 BodyMapContent(
                     state = BodyMapUiState(
-                        memberName = "Souvik",
+                        memberName = "Alex",
                         biologicalSex = BiologicalSex.FEMALE,
                         latestMeasurement = measurement,
                         report = report,

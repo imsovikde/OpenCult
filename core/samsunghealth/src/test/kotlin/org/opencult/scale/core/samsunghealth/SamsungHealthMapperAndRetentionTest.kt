@@ -23,7 +23,7 @@ class SamsungHealthMapperAndRetentionTest {
     private fun primaryProfile() = HouseholdProfileEntity(
         id = "p-primary",
         accountId = "acc-1",
-        displayName = "Souvik",
+        displayName = "Alex",
         avatarColor = "#2185F7",
         biologicalSex = "male",
         birthDate = "1994-05-10",
