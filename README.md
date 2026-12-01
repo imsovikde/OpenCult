@@ -3,7 +3,7 @@
     <picture>
       <source media="(prefers-color-scheme: dark)" srcset="docs/assets/readme/opencult-lockup-dark.png" />
       <source media="(prefers-color-scheme: light)" srcset="docs/assets/readme/opencult-lockup-light.png" />
-      <img src="docs/assets/readme/opencult-lockup-light.png" alt="OpenCult logo and Obsidian Aperture Scale brand mark for local-first Cult Smart Scale tracking" width="440" />
+      <img src="docs/assets/readme/opencult-lockup-light.png" alt="OpenCult logo and Obsidian Aperture Scale brand mark for local-first Cult Smart Scale tracking" width="520" />
     </picture>
   </a>
 </p>
@@ -23,6 +23,7 @@
   <a href="https://github.com/imsovikde/OpenCult/actions/workflows/codeql.yml">
     <img src="https://img.shields.io/github/actions/workflow/status/imsovikde/OpenCult/codeql.yml?branch=main&style=flat-square&logo=github&label=CodeQL" alt="CodeQL Security Status" />
   </a>
+  <br />
   <a href="LICENSE">
     <img src="https://img.shields.io/github/license/imsovikde/OpenCult?style=flat-square&color=0F1115" alt="License GPL-3.0-or-later" />
   </a>
