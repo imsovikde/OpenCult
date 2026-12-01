@@ -6,7 +6,7 @@ OpenCult reads raw Bluetooth Low Energy (`0xCF`, `0xBE`, `0xDF`) telemetry direc
 
 ## Key Links
 
-- [Source Code & Releases](https://github.com/imsovikde/OpenCult): GitHub repository, APK releases, and source code across 15 Gradle modules.
+- [Source Code & Releases](https://github.com/imsovikde/OpenCult): GitHub repository, APK releases, and source code across 16 Gradle modules.
 - [Wiki Home](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Home.md): Documentation overview covering protocols, BIA math, Health Connect, encrypted backups, and BYOD templates.
 - [Supported Scales & BLE Protocols](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Supported-Scales-and-BLE-Protocols.md): GATT UUIDs (`0xFFF0`/`0xFFF4`/`0xFFF1`), BH11 24-bit `0xCF` impedance decoding, and `0xBE` 10-channel frames.
 - [Body Composition Math & 75 Metrics](https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Body-Composition-Math-and-75-Metrics.md): Whole-body (`STANDARD`, 25 metrics) vs segmental (`PRO`, 75 metrics) calculation rules and zero-fabrication contract.

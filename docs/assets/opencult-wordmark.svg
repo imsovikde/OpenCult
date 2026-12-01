@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 380 76" width="380" height="76" role="img" aria-label="OpenCult">
+  <rect width="380" height="76" rx="14" fill="#0F1115"/>
+  <rect x="0.75" y="0.75" width="378.5" height="74.5" rx="13.25" fill="none" stroke="#232A38" stroke-width="1.5"/>
+  <g transform="translate(8, 8)">
+    
+    <g transform="scale(0.058594)">
+      <rect width="1024" height="1024" rx="224" fill="#0F1115"/>
+      <rect x="6" y="6" width="1012" height="1012" rx="218" fill="none" stroke="#283446" stroke-width="12"/>
+      
+    <path d="M306.94,366.34 L366.34,306.94 A30.00,30.00 0 1,0 323.91,264.51 L264.51,323.91 A30.00,30.00 0 1,0 306.94,366.34 Z M657.66,306.94 L717.06,366.34 A30.00,30.00 0 1,0 759.49,323.91 L700.09,264.51 A30.00,30.00 0 1,0 657.66,306.94 Z M717.06,657.66 L657.66,717.06 A30.00,30.00 0 1,0 700.09,759.49 L759.49,700.09 A30.00,30.00 0 1,0 717.06,657.66 Z M366.34,717.06 L306.94,657.66 A30.00,30.00 0 1,0 264.51,700.09 L323.91,759.49 A30.00,30.00 0 1,0 366.34,717.06 Z" fill="#2185F7"/>
+    <path d="M671.34,645.70 A208.00,208.00 0 1,1 671.34,378.30 A37.00,37.00 0 1,1 614.65,425.87 A134.00,134.00 0 1,0 614.65,598.13 A37.00,37.00 0 1,1 671.34,645.70 Z" fill="#F8FAFC" fill-rule="evenodd"/>
+    <path d="M468.00,512.00 A44.00,44.00 0 1,0 556.00,512.00 A44.00,44.00 0 1,0 468.00,512.00 Z M626.00,542.00 L710.00,542.00 A30.00,30.00 0 1,0 710.00,482.00 L626.00,482.00 A30.00,30.00 0 1,0 626.00,542.00 Z" fill="#34D399"/>
+  
+    </g>
+  
+  </g>
+  <text x="84" y="40" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="26" font-weight="700" letter-spacing="-0.6">OpenCult</text>
+  <text x="85" y="59" fill="#8B9BB4" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" font-weight="600" letter-spacing="0.4">LOCAL-FIRST SMART SCALE CLIENT</text>
+</svg>

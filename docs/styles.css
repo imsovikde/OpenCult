@@ -8,7 +8,7 @@
   --cobalt: #2185f7;
   --cobalt-soft: #e8f1ff;
   --obsidian: #0f1115;
-  --lavender: #ede8fa;
+  --lavender: #eaf2ff;
   --sage: #e4f0e5;
   --peach: #fcebe3;
   --radius-card: 24px;
@@ -26,7 +26,7 @@
     --cobalt: #4da1ff;
     --cobalt-soft: #17273f;
     --obsidian: #0f1115;
-    --lavender: #1d1a2e;
+    --lavender: #131d2e;
     --sage: #16241d;
     --peach: #291c18;
   }
@@ -89,11 +89,12 @@ a:hover {
   color: #ffffff;
 }
 
-.brand-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #4ade80;
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  display: block;
+  flex-shrink: 0;
 }
 
 .nav-links {
@@ -282,14 +283,51 @@ h2 {
   font-size: 0.95rem;
 }
 
-table {
+.table-wrap {
   width: 100%;
-  border-collapse: collapse;
+  overflow-x: auto;
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 18px;
-  overflow: hidden;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
   font-size: 0.94rem;
+}
+
+@media (max-width: 640px) {
+  .wrap {
+    width: min(1120px, calc(100vw - 24px));
+  }
+  .hero {
+    padding: 24px 0 18px;
+  }
+  .hero-card {
+    padding: 20px 16px;
+    border-radius: 22px;
+  }
+  .chip {
+    font-size: 0.72rem;
+    white-space: normal;
+  }
+  .nav-pill {
+    padding: 12px 16px;
+    border-radius: 20px;
+    gap: 10px;
+  }
+  .nav-links {
+    gap: 8px 14px;
+    font-size: 0.86rem;
+  }
+  .cta-row .btn {
+    width: 100%;
+  }
+  th, td {
+    padding: 10px 12px;
+    font-size: 0.86rem;
+  }
 }
 
 th, td {

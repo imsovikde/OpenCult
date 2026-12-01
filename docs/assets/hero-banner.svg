@@ -1,123 +1,91 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 420" width="1200" height="420" role="img" aria-labelledby="heroTitle heroDesc">
-  <title id="heroTitle">OpenCult Android Companion Banner</title>
-  <desc id="heroDesc">Local-first, zero-account open-source Android companion app for Cult Smart Scale CS-BF01 and Cult Smart Scale Pro 8-Electrode smart scales.</desc>
-  <defs>
-    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#0B0E14"/>
-      <stop offset="55%" stop-color="#111622"/>
-      <stop offset="100%" stop-color="#141D2F"/>
-    </linearGradient>
-    <radialGradient id="cobaltGlow" cx="78%" cy="28%" r="48%">
-      <stop offset="0%" stop-color="#2185F7" stop-opacity="0.28"/>
-      <stop offset="100%" stop-color="#2185F7" stop-opacity="0"/>
-    </radialGradient>
-    <radialGradient id="lavenderGlow" cx="22%" cy="85%" r="45%">
-      <stop offset="0%" stop-color="#9B8AFA" stop-opacity="0.18"/>
-      <stop offset="100%" stop-color="#9B8AFA" stop-opacity="0"/>
-    </radialGradient>
-    <linearGradient id="cobaltBtn" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stop-color="#3B96FF"/>
-      <stop offset="100%" stop-color="#1A6FD9"/>
-    </linearGradient>
-  </defs>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400" role="img" aria-label="OpenCult Telemetry Pipeline and CAD Scale Preview">
+  <rect width="1200" height="400" rx="20" fill="#0B0F17"/>
+  <rect x="1" y="1" width="1198" height="398" rx="19" fill="none" stroke="#222C3E" stroke-width="2"/>
 
-  <rect width="1200" height="420" rx="28" fill="url(#bgGrad)"/>
-  <rect width="1200" height="420" rx="28" fill="url(#cobaltGlow)"/>
-  <rect width="1200" height="420" rx="28" fill="url(#lavenderGlow)"/>
-  <rect x="1" y="1" width="1198" height="418" rx="27" fill="none" stroke="#252E3F" stroke-width="2"/>
+  <!-- Left Architecture Telemetry Cards -->
+  <text x="44" y="46" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" font-weight="700" letter-spacing="1.4">RAW BLE TELEMETRY  ·  PURE-KOTLIN BIA ENGINE  ·  ENCRYPTED LOCAL VAULT</text>
+  <text x="44" y="84" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="30" font-weight="800" letter-spacing="-0.8">Own Every Scale Reading Offline.</text>
 
-  <!-- Subtle architectural grid lines -->
-  <g stroke="#1E2636" stroke-width="1" opacity="0.6">
-    <line x1="680" y1="0" x2="680" y2="420"/>
-    <line x1="940" y1="0" x2="940" y2="420"/>
-    <line x1="680" y1="210" x2="1200" y2="210"/>
+  <g transform="translate(44, 108)">
+    <rect width="548" height="78" rx="12" fill="#121824" stroke="#243044" stroke-width="1.4"/>
+    <rect x="0" y="14" width="4" height="50" rx="2" fill="#2185F7"/>
+    <text x="20" y="30" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">01  DIRECT BLE GATT (0xFFF0 / 0xFFF4 / 0xFFF1)</text>
+    <text x="20" y="54" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600">Decodes 0xCF + BH11 24-bit 50 kHz Z, 0xBE 10-ch, 0xDF</text>
   </g>
 
-  <!-- Left column: Brand pill + Title + Copy + Feature Chips -->
-  <g transform="translate(56, 54)">
-    <rect x="0" y="0" width="290" height="34" rx="17" fill="#17243A" stroke="#284A7A" stroke-width="1.2"/>
-    <circle cx="18" cy="17" r="5" fill="#4ADE80"/>
-    <text x="32" y="22" fill="#A5C9FF" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="12.5" font-weight="600" letter-spacing="0.4">LOCAL-FIRST  |  ZERO ACCOUNT</text>
+  <g transform="translate(44, 198)">
+    <rect width="548" height="78" rx="12" fill="#121824" stroke="#243044" stroke-width="1.4"/>
+    <rect x="0" y="14" width="4" height="50" rx="2" fill="#34D399"/>
+    <text x="20" y="30" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">02  ZERO FABRICATION &amp; 10-MEMBER ISOLATION</text>
+    <text x="20" y="54" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600">Socks/open pads keep BIA null; Primary-only Health Connect</text>
+  </g>
 
-    <text x="0" y="96" fill="#F8FAFC" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="56" font-weight="800" letter-spacing="-1.5">OpenCult</text>
+  <g transform="translate(44, 288)">
+    <rect width="548" height="78" rx="12" fill="#121824" stroke="#243044" stroke-width="1.4"/>
+    <rect x="0" y="14" width="4" height="50" rx="2" fill="#F59E0B"/>
+    <text x="20" y="30" fill="#FBBF24" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">03  PORTABLE AES-256-GCM BACKUPS (.opencult)</text>
+    <text x="20" y="54" fill="#CBD5E1" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="14" font-weight="600">PBKDF2 310k + SHA-256 JSON + Safe CSV; offline-first</text>
+  </g>
 
-    <text x="0" y="138" fill="#B8C4D9" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="20" font-weight="500">
-      Open-source Android companion for Cult Smart Scale
-    </text>
-    <text x="0" y="166" fill="#8B9BB4" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400">
-      Raw 0xCF / 0xBE / 0xDF BLE telemetry, 75 body metrics, Health Connect sync,
-    </text>
-    <text x="0" y="189" fill="#8B9BB4" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="16" font-weight="400">
-      and encrypted AES-256-GCM local backups with zero cloud tracking.
-    </text>
+  <!-- Vertical separator -->
+  <line x1="622" y1="28" x2="622" y2="372" stroke="#1F2A3B" stroke-width="1.5"/>
 
-    <!-- Bottom capability pills -->
-    <g transform="translate(0, 234)" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="13" font-weight="600">
-      <rect x="0" y="0" width="136" height="36" rx="18" fill="#19212E" stroke="#2D374B"/>
-      <text x="68" y="23" text-anchor="middle" fill="#E2E8F0">CS-BF01 (4E)</text>
+  <!-- Right Live Wire Packet & Scale CAD -->
+  <rect x="650" y="28" width="506" height="84" rx="12" fill="#0F1520" stroke="#243044" stroke-width="1.4"/>
+  <text x="670" y="50" fill="#8B9BB4" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700" letter-spacing="1.1">LIVE 0xCF FRAME DISSECTION</text>
+  <text x="670" y="76" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="700">CF</text>
+  <text x="708" y="76" fill="#8B9BB4" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="600">02 1E</text>
+  <text x="772" y="76" fill="#F8FAFC" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="700">1C D4</text>
+  <text x="838" y="76" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="700">B0 4F 2A</text>
+  <text x="932" y="76" fill="#FBBF24" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="700">00</text>
+  <text x="968" y="76" fill="#F8FAFC" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="700">82</text>
+  <text x="1004" y="76" fill="#8B9BB4" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15.5" font-weight="600">9D</text>
+  <text x="1054" y="76" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="700">XOR OK</text>
+  <text x="670" y="96" fill="#8B9BB4" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5">hdr   z14     73.80 kg   bh11 50 kHz   st   bpm   chk</text>
 
-      <rect x="148" y="0" width="132" height="36" rx="18" fill="#1D2238" stroke="#3D4670"/>
-      <text x="214" y="23" text-anchor="middle" fill="#C7D2FE">Pro Scale (8E)</text>
-
-      <rect x="292" y="0" width="154" height="36" rx="18" fill="#132A23" stroke="#245342"/>
-      <text x="369" y="23" text-anchor="middle" fill="#86EFAC">Health Connect</text>
-
-      <rect x="458" y="0" width="130" height="36" rx="18" fill="#17243A" stroke="#2B4C7E"/>
-      <text x="523" y="23" text-anchor="middle" fill="#93C5FD">GPL-3.0</text>
+  <!-- CAD Scale Deck (Always matte Obsidian glass for real scale authenticity) -->
+  <g transform="translate(650, 128)">
+    <rect width="236" height="238" rx="26" fill="#111722" stroke="#263348" stroke-width="2"/>
+    <rect x="20" y="20" width="90" height="86" rx="14" fill="none" stroke="#263348" stroke-width="1.5"/>
+    <rect x="126" y="20" width="90" height="86" rx="14" fill="none" stroke="#263348" stroke-width="1.5"/>
+    <rect x="20" y="132" width="90" height="86" rx="14" fill="none" stroke="#263348" stroke-width="1.5"/>
+    <rect x="126" y="132" width="90" height="86" rx="14" fill="none" stroke="#263348" stroke-width="1.5"/>
+    <!-- LED Display Top Bezel -->
+    <rect x="52" y="24" width="132" height="36" rx="10" fill="#090D14" stroke="#2185F7" stroke-width="1.8"/>
+    <text x="118" y="48" text-anchor="middle" fill="#F8FAFC" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="18.5" font-weight="700">73.80 kg</text>
+    <!-- Brand Mark Centered in Lower Field -->
+    <g transform="translate(74, 114)">
+      
+    <g transform="scale(0.085938)">
+      <rect width="1024" height="1024" rx="200" fill="#0F1115"/>
+      <rect x="6" y="6" width="1012" height="1012" rx="194" fill="none" stroke="#2C3950" stroke-width="12"/>
+      
+    <path d="M306.94,366.34 L366.34,306.94 A30.00,30.00 0 1,0 323.91,264.51 L264.51,323.91 A30.00,30.00 0 1,0 306.94,366.34 Z M657.66,306.94 L717.06,366.34 A30.00,30.00 0 1,0 759.49,323.91 L700.09,264.51 A30.00,30.00 0 1,0 657.66,306.94 Z M717.06,657.66 L657.66,717.06 A30.00,30.00 0 1,0 700.09,759.49 L759.49,700.09 A30.00,30.00 0 1,0 717.06,657.66 Z M366.34,717.06 L306.94,657.66 A30.00,30.00 0 1,0 264.51,700.09 L323.91,759.49 A30.00,30.00 0 1,0 366.34,717.06 Z" fill="#2185F7"/>
+    <path d="M671.34,645.70 A208.00,208.00 0 1,1 671.34,378.30 A37.00,37.00 0 1,1 614.65,425.87 A134.00,134.00 0 1,0 614.65,598.13 A37.00,37.00 0 1,1 671.34,645.70 Z" fill="#F8FAFC" fill-rule="evenodd"/>
+    <path d="M468.00,512.00 A44.00,44.00 0 1,0 556.00,512.00 A44.00,44.00 0 1,0 468.00,512.00 Z M626.00,542.00 L710.00,542.00 A30.00,30.00 0 1,0 710.00,482.00 L626.00,482.00 A30.00,30.00 0 1,0 626.00,542.00 Z" fill="#34D399"/>
+  
+    </g>
+  
     </g>
   </g>
 
-  <!-- Right column: Stylised Hardware Scale + Bento Metric Cards -->
-  <g transform="translate(724, 48)">
-    <!-- Isometric Scale Deck Illustration -->
-    <rect x="0" y="0" width="420" height="324" rx="24" fill="#141923" stroke="#273144" stroke-width="1.5"/>
-
-    <!-- Top status row -->
-    <rect x="20" y="18" width="152" height="26" rx="13" fill="#162922" stroke="#245743"/>
-    <circle cx="34" cy="31" r="4" fill="#34D399"/>
-    <text x="46" y="35" fill="#A7F3D0" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600">BLE GATT 0xFFF0</text>
-
-    <rect x="272" y="18" width="128" height="26" rx="13" fill="#1B2335" stroke="#2D3D5E"/>
-    <text x="336" y="35" text-anchor="middle" fill="#93C5FD" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="11" font-weight="600">AES-256-GCM</text>
-
-    <!-- Stylized 4/8 Electrode Glass Scale Deck -->
-    <g transform="translate(26, 62)">
-      <rect x="0" y="0" width="212" height="212" rx="26" fill="#0B0E14" stroke="#2E3A4F" stroke-width="2"/>
-      <!-- 4 corner ITO electrode pads -->
-      <rect x="14" y="14" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
-      <rect x="122" y="14" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
-      <rect x="14" y="122" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
-      <rect x="122" y="122" width="76" height="76" rx="16" fill="#151D2B" stroke="#2A3950"/>
-
-      <!-- Center LED display cutout -->
-      <rect x="52" y="82" width="108" height="48" rx="12" fill="#06080C" stroke="#2185F7" stroke-width="1.5"/>
-      <text x="106" y="112" text-anchor="middle" fill="#F8FAFC" font-family="'JetBrains Mono', ui-monospace, monospace" font-size="22" font-weight="700">74.6</text>
-    </g>
-
-    <!-- Bento readout cards on right side of deck -->
-    <g transform="translate(254, 62)">
-      <!-- Lavender card -->
-      <rect x="0" y="0" width="146" height="64" rx="16" fill="#1D1A2E" stroke="#3B3463"/>
-      <text x="14" y="22" fill="#A5B4FC" font-family="'Inter', sans-serif" font-size="11" font-weight="600">BODY FAT</text>
-      <text x="14" y="48" fill="#EDE8FA" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700">17.8%</text>
-
-      <!-- Sage card -->
-      <rect x="0" y="74" width="146" height="64" rx="16" fill="#16241D" stroke="#294D3B"/>
-      <text x="14" y="96" fill="#86EFAC" font-family="'Inter', sans-serif" font-size="11" font-weight="600">SKELETAL MUSCLE</text>
-      <text x="14" y="122" fill="#E4F0E5" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700">34.2 kg</text>
-
-      <!-- Peach card -->
-      <rect x="0" y="148" width="146" height="64" rx="16" fill="#2A1C19" stroke="#57352D"/>
-      <text x="14" y="170" fill="#FDBA74" font-family="'Inter', sans-serif" font-size="11" font-weight="600">50 kHz IMPEDANCE</text>
-      <text x="14" y="196" fill="#FCEBE3" font-family="'JetBrains Mono', monospace" font-size="20" font-weight="700">512 ohm</text>
-    </g>
-
-    <!-- Bottom mini Obsidian Dock representation -->
-    <rect x="116" y="286" width="188" height="24" rx="12" fill="#090B10" stroke="#273144"/>
-    <circle cx="146" cy="298" r="6" fill="url(#cobaltBtn)"/>
-    <circle cx="178" cy="298" r="4" fill="#475569"/>
-    <circle cx="210" cy="298" r="4" fill="#475569"/>
-    <circle cx="242" cy="298" r="4" fill="#475569"/>
-    <circle cx="274" cy="298" r="4" fill="#475569"/>
+  <!-- Right Spec Strips -->
+  <g transform="translate(906, 128)">
+    <rect width="250" height="72" rx="12" fill="#121824" stroke="#243044" stroke-width="1.4"/>
+    <text x="16" y="25" fill="#60A5FA" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">CS-BF01 (4-ELECTRODE)</text>
+    <text x="16" y="46" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Whole-body 50 kHz + HR</text>
+    <text x="16" y="63" fill="#8B9BB4" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">25 metrics  ·  no fake pad mask</text>
+  </g>
+  <g transform="translate(906, 211)">
+    <rect width="250" height="72" rx="12" fill="#121824" stroke="#243044" stroke-width="1.4"/>
+    <text x="16" y="25" fill="#34D399" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">PRO SCALE (8-ELECTRODE)</text>
+    <text x="16" y="46" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">10-ch 0xBE (20 / 100 kHz)</text>
+    <text x="16" y="63" fill="#8B9BB4" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">75 metrics  ·  5-segment Body Map</text>
+  </g>
+  <g transform="translate(906, 294)">
+    <rect width="250" height="72" rx="12" fill="#121824" stroke="#243044" stroke-width="1.4"/>
+    <text x="16" y="25" fill="#FBBF24" font-family="'Consolas', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11.5" font-weight="700">SAFETY &amp; PROVENANCE</text>
+    <text x="16" y="46" fill="#F8FAFC" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="15" font-weight="700">Null BIA off-electrode</text>
+    <text x="16" y="63" fill="#8B9BB4" font-family="'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Helvetica, Arial, sans-serif" font-size="12">Pauses &gt; 1.0 kg 7-day jump sync</text>
   </g>
 </svg>

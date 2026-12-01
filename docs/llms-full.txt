@@ -2,10 +2,10 @@
 
 ## Identity & Purpose
 - **Name:** OpenCult (`org.opencult.scale`)
-- **Version:** `0.6.0` (`versionCode = 7`, `minSdk = 31` Android 12, `targetSdk = 36` Android 16)
+- **Version:** `0.7.0` (`versionCode = 8`, `minSdk = 31` Android 12, `targetSdk = 36` Android 16)
 - **License:** `GPL-3.0-or-later`
 - **Repository:** https://github.com/imsovikde/OpenCult
-- **Homepage / Docs:** https://imsovikde.github.io/OpenCult/
+- **Homepage / Docs:** https://github.com/imsovikde/OpenCult/blob/main/docs/wiki/Home.md
 - **Trademark Notice:** Independent open-source interoperability project; not affiliated with, endorsed by, or sponsored by Curefit Healthcare Pvt. Ltd., Cult.fit, or Cultsport.
 
 ## Hardware & Bluetooth Low Energy Protocol

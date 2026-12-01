@@ -7,15 +7,17 @@
   <meta name="description" content="OpenCult is an unofficial open-source, zero-account, offline-first Android companion for Cult Smart Scale (CS-BF01) and Cult Smart Scale Pro (8E) with 75 metrics, Health Connect sync, and AES-256-GCM backups.">
   <meta name="keywords" content="Cult Smart Scale app, Cult Smart Scale CS-BF01 Android, Cult Smart Scale Pro 8-electrode app, open source Cult fit scale companion, Health Connect smart scale sync, offline body composition Android app">
   <link rel="canonical" href="https://imsovikde.github.io/OpenCult/">
+  <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
+  <link rel="apple-touch-icon" href="assets/opencult-mark.svg">
   <meta property="og:type" content="website">
   <meta property="og:title" content="OpenCult | Open-Source Android Companion for Cult Smart Scale &amp; Pro">
   <meta property="og:description" content="Zero-account, offline-first Android companion for Cult Smart Scale (CS-BF01) &amp; Cult Smart Scale Pro (8E). Raw BLE telemetry, 75 metrics, Health Connect sync, and encrypted .opencult backups.">
-  <meta property="og:url" content="https://imsovikde.github.io/OpenCult/">
-  <meta property="og:image" content="https://imsovikde.github.io/OpenCult/assets/social-preview.png">
+  <meta property="og:url" content="https://github.com/imsovikde/OpenCult">
+  <meta property="og:image" content="https://raw.githubusercontent.com/imsovikde/OpenCult/main/docs/assets/social-preview.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="OpenCult | Local-First Android Companion for Cult Smart Scales">
   <meta name="twitter:description" content="Connect Cult Smart Scale CS-BF01 and Pro 8E directly over BLE without accounts or cloud lock-in.">
-  <meta name="twitter:image" content="https://imsovikde.github.io/OpenCult/assets/social-preview.png">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/imsovikde/OpenCult/main/docs/assets/social-preview.png">
   <link rel="stylesheet" href="styles.css">
   <script type="application/ld+json">
   {
@@ -26,11 +28,13 @@
         "name": "OpenCult",
         "applicationCategory": "HealthApplication",
         "operatingSystem": "Android 12+ (API 31-36)",
-        "softwareVersion": "0.6.0",
+        "softwareVersion": "0.7.0",
         "license": "https://www.gnu.org/licenses/gpl-3.0.html",
         "isAccessibleForFree": true,
         "codeRepository": "https://github.com/imsovikde/OpenCult",
-        "url": "https://imsovikde.github.io/OpenCult/",
+        "url": "https://github.com/imsovikde/OpenCult",
+        "logo": "https://raw.githubusercontent.com/imsovikde/OpenCult/main/docs/assets/opencult-mark.svg",
+        "image": "https://raw.githubusercontent.com/imsovikde/OpenCult/main/docs/assets/social-preview.png",
         "description": "Unofficial open-source, zero-account, local-first Android companion application for Cult Smart Scale (CS-BF01, 4-electrode) and Cult Smart Scale Pro (8E, 8-electrode), providing raw BLE telemetry decoding, up to 75 body composition metrics, two-way Health Connect sync, and passphrase-encrypted AES-256-GCM offline backups.",
         "featureList": [
           "Direct Bluetooth Low Energy (BLE) connection without GPS location permission",
@@ -94,7 +98,7 @@
   <header class="topbar">
     <div class="wrap">
       <nav class="nav-pill" aria-label="Primary navigation">
-        <a class="brand" href="#top"><span class="brand-dot" aria-hidden="true"></span><span>OpenCult</span></a>
+        <a class="brand" href="#top"><img class="brand-mark" src="assets/opencult-mark.svg" alt="" width="26" height="26" /><span>OpenCult</span></a>
         <div class="nav-links">
           <a href="#hardware">Scales</a>
           <a href="#privacy">Local-First &amp; Backups</a>
@@ -172,43 +176,45 @@
       <h2>Supported Smart Scales</h2>
       <p class="section-sub">Automatic tier adaptation keeps every chart, body map, and Health Connect write truthful to your hardware.</p>
       <img class="hero-visual" src="assets/hardware-matrix.svg" alt="Hardware protocol comparison matrix between CS-BF01 4-electrode and Cult Smart Scale Pro 8-electrode" style="margin-bottom: 18px;">
-      <table>
-        <thead>
-          <tr>
-            <th>Capability</th>
-            <th>Cult Smart Scale (CS-BF01)</th>
-            <th>Cult Smart Scale Pro (8E)</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <td>Electrode Layout</td>
-            <td>4 ITO footplate sensors</td>
-            <td>4 foot sensors + 4 retractable handle sensors</td>
-          </tr>
-          <tr>
-            <td>GATT Frames Decoded</td>
-            <td><code>0xCF</code> weight + BH11 24-bit 50 kHz Z + <code>0xC0</code> HR</td>
-            <td><code>0xCF</code> + <code>0xBE</code> dual-freq 10-ch (<code>20/100 kHz</code>) + <code>0xDF</code></td>
-          </tr>
-          <tr>
-            <td>Computed Metrics</td>
-            <td>25 whole-body consumer metrics (<code>STANDARD</code>)</td>
-            <td>75-metric catalog including 5-segment limbs (<code>PRO</code>)</td>
-          </tr>
-          <tr>
-            <td>Household Profiles &amp; Sync</td>
-            <td>Up to 10 isolated members; Primary-only Health Connect</td>
-            <td>Up to 10 isolated members; Primary-only Health Connect</td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Capability</th>
+              <th>Cult Smart Scale (CS-BF01)</th>
+              <th>Cult Smart Scale Pro (8E)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>Electrode Layout</td>
+              <td>4 ITO footplate sensors</td>
+              <td>4 foot sensors + 4 retractable handle sensors</td>
+            </tr>
+            <tr>
+              <td>GATT Frames Decoded</td>
+              <td><code>0xCF</code> weight + BH11 24-bit 50 kHz Z + <code>0xC0</code> HR</td>
+              <td><code>0xCF</code> + <code>0xBE</code> dual-freq 10-ch (<code>20/100 kHz</code>) + <code>0xDF</code></td>
+            </tr>
+            <tr>
+              <td>Computed Metrics</td>
+              <td>25 whole-body consumer metrics (<code>STANDARD</code>)</td>
+              <td>75-metric catalog including 5-segment limbs (<code>PRO</code>)</td>
+            </tr>
+            <tr>
+              <td>Household Profiles &amp; Sync</td>
+              <td>Up to 10 isolated members; Primary-only Health Connect</td>
+              <td>Up to 10 isolated members; Primary-only Health Connect</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
 
     <section id="architecture">
       <h2>System Architecture</h2>
       <p class="section-sub">Single-source-of-truth local persistence with optional self-hosted Bring-Your-Own-Database templates.</p>
-      <img class="hero-visual" src="assets/architecture.svg" alt="OpenCult 15-module local-first and BYOD architecture diagram">
+      <img class="hero-visual" src="assets/architecture.svg" alt="OpenCult 16-module local-first and BYOD architecture diagram">
     </section>
 
     <section id="faq">

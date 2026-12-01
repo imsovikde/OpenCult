@@ -22,7 +22,7 @@ body:
     id: app_version
     attributes:
       label: OpenCult App Version & Android Version
-      placeholder: "e.g., OpenCult 0.6.0 on Android 15"
+      placeholder: "e.g., OpenCult 0.7.0 on Android 15"
     validations:
       required: true
   - type: textarea
