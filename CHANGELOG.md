@@ -4,7 +4,11 @@ All notable changes to OpenCult are documented in this file.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-01
+
 ### Added
+- **Original OpenCult Brand Mark & Launcher Icons (`INV-64`):** Added adaptive foreground, background, API 33+ monochrome vector (`ic_launcher_foreground.xml`, `ic_launcher_background.xml`, `ic_launcher_monochrome.xml`), legacy mipmaps (`mdpi..xxxhdpi`), shared Compose `OpenCultBrandMark` (`:core:designsystem`), and dual-theme PNG/SVG web assets.
+- **Passive Wakeup, Off-Sensor Honesty, & Weight-Jump Confirmation (`INV-63`):** Added live-settling passive BLE reconnect gating (`requireLiveMotionBeforeStaticLock`), blank derived fields (`bmi`, `idealWeightKg`, `cardiac_index_score`, and ranges set to `null`) when `hasMeasuredBia == false`, and `> 1.0 kg` 7-day weight-jump confirmation (`pending_review`).
 - **Lossless Portable Backup & Restore (`INV-61`):** Added `OpenCultBackupCrypto` (`PBKDF2WithHmacSHA256` 310,000 iterations + `AES-256-GCM` with AAD + constant-time inner SHA-256) and `OpenCultBackupEngine` supporting 100% export and restore across all 6 Room tables (`household_profiles`, `scale_devices`, `measurements`, `raw_ble_packets`, `health_connect_sync_ledger`, `samsung_health_sync_ledger`) plus portable `SecureVault` preferences.
 - **Multiple Export Formats via Android SAF:** One-tap save and share of passphrase-encrypted `.opencult` backups, SHA-256-verified plain JSON envelopes, backward-compatible legacy v1 JSON imports, and RFC-4180 formula-injection-safe CSV spreadsheets.
 - **Onboarding Backup Recovery & Smart Merge:** Added `"Restore from Backup"` directly on Onboarding Step 1; Smart Merge automatically replaces an untouched fresh-install `"Primary Member"` placeholder, remaps BLE MAC IDs cleanly on conflict, enforces the 10-profile limit, and preserves single-Primary Health Connect ownership, alongside an explicit `"Replace All"` option in Settings.
