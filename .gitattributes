@@ -1,7 +1,7 @@
 * text=auto eol=lf
 
-*.bat text eol=crlf
-*.gradlew text eol=lf
+*.bat text=crlf
+*.gradlew text=lf
 
 *.png binary
 *.webp binary
@@ -9,3 +9,8 @@
 *.ttf binary
 *.otf binary
 *.jar binary
+
+docs/** linguist-documentation
+prototype/** linguist-vendored
+core/database/schemas/** linguist-generated
+gradle/wrapper/** linguist-vendored

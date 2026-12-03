@@ -1,29 +1,15 @@
-# Support & Community Help
+# Support for OpenCult
 
-Welcome to OpenCult support. Here is where to find answers or ask questions depending on your issue.
+OpenCult is an offline Android companion app for Cult Smart Scale (`CS-BF01`) and Cult Smart Scale Pro (`8E`) scales. You can read technical guides in the Wiki, ask setup questions in GitHub Discussions, or submit anonymized hardware logs through GitHub Issues.
 
----
+## Where can I read OpenCult documentation?
 
-## Self-Help Resources
+The [OpenCult GitHub Wiki](https://github.com/imsovikde/OpenCult/wiki) documents scale pairing, `0xCF` / `0xBE` / `0xDF` BLE frames, body composition calculations, Health Connect isolation, and encrypted backups. You can also inspect dormant build boundaries and self-hosted templates in [`docs/BYOD_ARCHITECTURE.md`](docs/BYOD_ARCHITECTURE.md), review automated contract rules in [`INVARIANTS.md`](INVARIANTS.md), or read the plain-text index in [`llms.txt`](llms.txt).
 
-- **[OpenCult Wiki](docs/wiki/Home.md):** Detailed guides covering scale pairing, `0xCF` / `0xBE` / `0xDF` BLE frames, dual-frequency BIA math, encrypted backups, and BYOD architecture.
-- **[BYOD Architecture Guide](docs/BYOD_ARCHITECTURE.md):** Setup notes for future self-hosted Supabase Postgres or Cloudflare Worker + D1 backends.
-- **[Repository Invariants](INVARIANTS.md):** Architectural guarantees enforced across tests and CI.
+## Where should I ask questions or report issues?
 
----
+Ask setup, pairing, and troubleshooting questions in [GitHub Discussions Q&A](https://github.com/imsovikde/OpenCult/discussions/categories/q-a). Propose new tools or UI changes in [GitHub Discussions Ideas](https://github.com/imsovikde/OpenCult/discussions/categories/ideas) or via a [Feature Request](https://github.com/imsovikde/OpenCult/issues/new?template=feature_request.yml). File confirmed app bugs in a [Bug Report](https://github.com/imsovikde/OpenCult/issues/new?template=bug_report.yml), request support for additional BLE scale revisions in a [Scale Hardware Support Request](https://github.com/imsovikde/OpenCult/issues/new?template=scale_hardware_support.yml), and report security bugs privately through [GitHub Private Vulnerability Reporting](https://github.com/imsovikde/OpenCult/security/advisories/new).
 
-## Where to Ask Questions
+## What personal data should I remove before sharing logs?
 
-1. **General setup, scale compatibility questions, or feature ideas:** Open a thread in [GitHub Discussions](https://github.com/imsovikde/OpenCult/discussions) (if enabled) or file a [Feature Request](https://github.com/imsovikde/OpenCult/issues/new?template=feature_request.yml).
-2. **Found a bug or measurement discrepancy:** File a structured [Bug Report](https://github.com/imsovikde/OpenCult/issues/new?template=bug_report.yml).
-3. **Want to add support for another Cult/OEM scale revision:** File a [Scale Hardware Support Request](https://github.com/imsovikde/OpenCult/issues/new?template=scale_hardware_support.yml).
-4. **Security or privacy vulnerability:** Use [GitHub Private Vulnerability Reporting](https://github.com/imsovikde/OpenCult/security/advisories/new) instead of public issues.
-
----
-
-## Privacy Reminder Before Sharing Logs
-
-Before attaching screenshots, database exports, or `btsnoop_hci.log` captures to public issues:
-
-- Strip real Bluetooth MAC addresses and personal weight values.
-- Never share `.opencult` passphrases or unencrypted JSON exports containing personal health history.
+Public issue threads and attachments are visible to anyone on GitHub, so redact private data before uploading screenshots, database exports, or `btsnoop_hci.log` traces. Always strip real Bluetooth MAC addresses and personal weight values, and never share `.opencult` backup passphrases or unencrypted JSON exports containing personal health history.

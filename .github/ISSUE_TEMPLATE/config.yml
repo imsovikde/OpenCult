@@ -1,7 +1,10 @@
 blank_issues_enabled: false
 contact_links:
-  - name: OpenCult Wiki & Hardware Guides
-    url: https://github.com/imsovikde/OpenCult/tree/main/docs/wiki
+  - name: GitHub Discussions Q&A
+    url: https://github.com/imsovikde/OpenCult/discussions/categories/q-a
+    about: Ask setup, scale compatibility, Health Connect, or encrypted backup questions in community Q&A.
+  - name: OpenCult GitHub Wiki
+    url: https://github.com/imsovikde/OpenCult/wiki
     about: Read documented BLE packet layouts, BIA math notes, and backup instructions before opening an issue.
   - name: GitHub Security Advisories
     url: https://github.com/imsovikde/OpenCult/security/advisories/new

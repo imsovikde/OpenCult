@@ -1,39 +1,31 @@
-# Security Policy
+# Security policy
 
-## Supported Versions
+OpenCult (`org.opencult.scale`) is an independent `GPL-3.0-or-later` Android app that decodes local Bluetooth telemetry from user-owned smart scales. All weigh-in records, raw scale packets, and household profiles remain on your device by default.
 
-OpenCult is actively maintained on the current `0.6.x` local-first release line:
+## What is the authorized scope and intended use of OpenCult?
+
+OpenCult is built for owners of Cult Smart Scale (`CS-BF01`) and Cult Smart Scale Pro (`8E`) hardware who want local telemetry decoding, on-device analytics, and encrypted backups. The `feature/inspector` module and protocol documentation exist for personal hardware diagnostics and compatibility verification on equipment you own. OpenCult is not affiliated with, endorsed by, or sponsored by Curefit Healthcare Pvt. Ltd., Cult.fit, or Cultsport.
+
+## Which OpenCult versions receive security updates?
+
+OpenCult maintains security fixes on the active `0.7.x` local-first release line. Releases older than `0.7.0` are unsupported, and users should upgrade to the latest signed APK from GitHub Releases.
 
 | Version | Supported | Notes |
 |---|---|---|
-| `0.6.x` | Yes | Local-first build, AES-256-GCM `.opencult` backups, dormant BYOD boundaries |
-| `< 0.6.0` | No | Legacy pre-0.6 builds; upgrade to current release |
+| `0.7.x` | Yes | Local-first build, AES-256-GCM `.opencult` backups, dormant BYOD boundaries |
+| `< 0.7.0` | No | Legacy releases; upgrade to the latest signed APK from GitHub Releases |
 
----
+## How do I report a security vulnerability?
 
-## Reporting a Vulnerability
+Do not post security or privacy vulnerabilities in public GitHub Issues or Discussions. Report issues privately through [GitHub Private Vulnerability Reporting](https://github.com/imsovikde/OpenCult/security/advisories/new), or use `.github/VULNERABILITY_REPORT.yml` without personal weights, MAC addresses, or backup passphrases if advisories are unreachable. We acknowledge reports within 72 hours and aim to share an initial remediation plan within 7 days.
 
-Please **do not** report security vulnerabilities through public GitHub Issues or Discussions.
+Include these details when reporting:
 
-Report vulnerabilities privately using **GitHub Private Vulnerability Reporting**:
+1. Affected module or component (`core/database/backup`, `core/ble`, `core/healthconnect`, `core/samsunghealth`, `core/sync-supabase`, `app`, or CI workflows).
+2. Reproduction steps or a redacted unit-test vector.
+3. Observed vs expected security impact on backup encryption, Health Connect primary isolation, BLE parsing, or build provenance.
+4. Optional patch or mitigation suggestion.
 
-- [Open a Private Security Advisory](https://github.com/imsovikde/OpenCult/security/advisories/new)
+## How does OpenCult protect user data and privacy?
 
-Include as much of the following as possible:
-
-1. Affected module or component (for example: `core/database/backup`, `core/ble`, `core/sync-supabase`, `app`)
-2. Reproduction steps or proof-of-concept test vector
-3. Expected vs observed impact on user privacy, backup encryption, Health Connect isolation, or Bluetooth frame parsing
-4. Optional suggested fix or patch
-
-We aim to acknowledge reports within **72 hours** and provide a remediation assessment within **7 days**.
-
----
-
-## Security & Privacy Architecture Summary
-
-- **Zero maintainer cloud telemetry:** Official builds ship with `BuildConfig.CLOUD_SYNC_ENABLED = false` and `SupabaseConfig.Dormant`. No analytics SDKs, crash trackers, or developer-hosted databases are embedded.
-- **On-device encryption:** Sensitive preferences (and future BYOD endpoint keys) are stored in Android Keystore-backed `EncryptedSharedPreferences` (`SecureVault`).
-- **Portable encrypted backups (`.opencult`):** Exports use `PBKDF2WithHmacSHA256` (`310,000` iterations, 16-byte random salt) paired with `AES-256-GCM` (12-byte random IV, `OPENCULT_BACKUP_V2` AAD, 128-bit tag) and constant-time SHA-256 inner verification (`INV-61`).
-- **Primary Member health isolation:** Only one explicit Primary Member can sync to Google Health Connect and Samsung Health; secondary household members (up to 10 total profiles) remain strictly isolated on-device.
-- **Permission minimization:** Bluetooth scanning declares `neverForLocation` on Android 12+ (`minSdk 31`), avoiding coarse/fine GPS permission prompts.
+Official builds set `BuildConfig.CLOUD_SYNC_ENABLED` to `false` and keep `SupabaseConfig.Dormant` active (`INV-60`), shipping with no analytics SDKs, crash trackers, or maintainer-operated servers. Sensitive preferences and optional BYOD configurations are encrypted using Android Keystore AES-256-GCM (`AES/GCM/NoPadding`) inside private `SharedPreferences` (`SecureVault`). Exported `.opencult` archives use `PBKDF2WithHmacSHA256` (`310,000` iterations, 16-byte random salt), `AES-256-GCM` (12-byte random IV, `OPENCULT_BACKUP_V2` AAD, 128-bit tag), and constant-time SHA-256 verification (`INV-61`). Only one selected Primary Member syncs with Google Health Connect or Samsung Health (`INV-46`), while release builds set `allowBackup="false"`, disable cleartext traffic (`usesCleartextTraffic="false"`), and declare `neverForLocation` on `BLUETOOTH_SCAN` (`INV-24`) so no GPS permission is requested.

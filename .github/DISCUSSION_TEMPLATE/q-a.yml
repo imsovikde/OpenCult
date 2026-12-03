@@ -1,0 +1,36 @@
+title: "[Q&A]: "
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Ask setup, scale pairing, Health Connect, Samsung Health, or encrypted backup questions here.
+        Remove any real Bluetooth MAC addresses, personal weights, or backup passphrases before posting.
+  - type: dropdown
+    id: topic
+    attributes:
+      label: Topic
+      options:
+        - Cult Smart Scale (CS-BF01, 4-Electrode)
+        - Cult Smart Scale Pro (8E, 8-Electrode)
+        - Body Composition & 75 Metrics
+        - Health Connect / Samsung Health Sync
+        - Encrypted .opencult Backup & Restore
+        - Self-Hosted BYOD Templates
+        - Building from Source
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: App & Android Version
+      placeholder: "e.g., OpenCult v0.7.0 on Android 15"
+    validations:
+      required: true
+  - type: textarea
+    id: details
+    attributes:
+      label: Question Details
+      description: Describe what you observed, what you checked in the Wiki, and what you expected.
+    validations:
+      required: true

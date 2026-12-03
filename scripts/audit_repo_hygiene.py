@@ -50,14 +50,22 @@ PUBLIC_PROSE_FILES = {
     "SECURITY.md",
     "SUPPORT.md",
     "CHANGELOG.md",
+    "llms.txt",
+    "llms-full.txt",
+    "docs/llms.txt",
+    "docs/llms-full.txt",
     "docs/BYOD_ARCHITECTURE.md",
     ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/copilot-instructions.md",
 }
 
 PUBLIC_PROSE_PREFIXES = (
     "docs/wiki/",
     "docs/index.html",
     ".github/ISSUE_TEMPLATE/",
+    ".github/DISCUSSION_TEMPLATE/",
+    ".github/instructions/",
+    ".github/agents/",
 )
 
 FORBIDDEN_TYPOGRAPHY = [
