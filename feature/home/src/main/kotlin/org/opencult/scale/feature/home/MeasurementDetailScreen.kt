@@ -106,7 +106,6 @@ class MeasurementDetailViewModel @Inject constructor(
         val shLedger = db.samsungHealthLedgerDao().getForMeasurement(measurementId)
         val history = repository.getAllMeasurementsForProfile(m.profileId).reversed()
 
-        val storedMap = repository.decodeMetricsJson(m.metricsJson)
         val provMap = repository.decodeProvenanceJson(m.provenanceJson)
 
         val baseReport = repository.recalculateReportFromStored(m, profile)

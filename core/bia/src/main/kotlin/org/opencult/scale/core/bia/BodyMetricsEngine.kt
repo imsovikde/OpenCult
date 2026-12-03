@@ -270,7 +270,6 @@ object BodyMetricsEngine {
         val fmi: Double?
         val ffmi: Double?
         val visceralFatIndex: Double?
-        val visceralFatMassKg: Double?
         val subcutaneousFatPct: Double?
         val subcutaneousFatMassKg: Double?
         val tbwKg: Double?
@@ -325,8 +324,8 @@ object BodyMetricsEngine {
         val refTrunkM = weightKg * 0.20
         val refLegM = weightKg * 0.088
 
-        if (hasBia) {
-            val z50Val = z50
+        if (z50 != null && tier != ScaleTier.MANUAL_OR_IMPORT) {
+            val z50Val: Double = z50
             val h2OverZ = (anthropometry.heightCm * anthropometry.heightCm) / z50Val
             val baseFfm = if (isMale) {
                 -10.68 + 0.65 * h2OverZ + 0.26 * weightKg + 0.02 * z50Val
@@ -348,7 +347,6 @@ object BodyMetricsEngine {
             val vf = ((bf * 0.32) + (rawBmi * 0.18) + (if (isMale) 1.2 else 0.4) - 4.5).coerceIn(1.0, 30.0)
             val vfKg = fm * (0.06 + vf * 0.008).coerceIn(0.05, 0.28)
             visceralFatIndex = vf
-            visceralFatMassKg = vfKg
             subcutaneousFatPct = (bf * 0.86).coerceIn(3.5, bf)
             subcutaneousFatMassKg = (fm - vfKg).coerceAtLeast(0.1)
 
@@ -547,7 +545,6 @@ object BodyMetricsEngine {
             fmi = null
             ffmi = null
             visceralFatIndex = null
-            visceralFatMassKg = null
             subcutaneousFatPct = null
             subcutaneousFatMassKg = null
             tbwKg = null

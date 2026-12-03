@@ -1,0 +1,20 @@
+title: "[Show and Tell]: "
+labels: ["show-and-tell"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Share anonymized scale compatibility notes, self-hosted BYOD deployments, custom analytics ideas, or open-source builds.
+        Never share personal Bluetooth MAC addresses, real weights, or credentials.
+  - type: textarea
+    id: summary
+    attributes:
+      label: What did you build or test?
+      description: Summarize your setup, scale firmware observations, or self-hosted configuration.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Verification or Notes for Others
+      description: Optional steps, screenshots, or lessons learned for the community.

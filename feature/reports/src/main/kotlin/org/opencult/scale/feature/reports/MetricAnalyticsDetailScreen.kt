@@ -208,7 +208,6 @@ class MetricDetailViewModel @Inject constructor(
             if (recoverySignal != null && recoverySignal != RecoverySignalKey.HYDRATION_ECW_TBW) {
                 val research = MetricResearchCatalog.forRecoverySignal(recoverySignal, anthro)
                 val latestM = memberMeasurements.firstOrNull()
-                val latestMap = latestM?.let { repository?.decodeMetricsJson(it.metricsJson) }.orEmpty()
                 val evalReport = effectiveRecoveryCtx?.let { ctx ->
                     RecoveryScoreEngine.evaluate(
                         org.opencult.scale.core.bia.RecoveryInput(

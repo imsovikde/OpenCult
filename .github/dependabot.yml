@@ -4,11 +4,32 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    groups:
+      androidx-and-kotlin:
+        patterns:
+          - "androidx.*"
+          - "org.jetbrains.*"
+          - "com.google.*"
+      networking-and-sync:
+        patterns:
+          - "io.ktor*"
+          - "io.github.jan-tennert.supabase*"
+          - "com.squareup.okhttp3*"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
-  - package-ecosystem: "pip"
-    directory: "/scripts"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
+
+  - package-ecosystem: "npm"
+    directory: "/cloudflare/worker"
     schedule:
       interval: "weekly"
+    groups:
+      cloudflare-worker:
+        patterns:
+          - "*"

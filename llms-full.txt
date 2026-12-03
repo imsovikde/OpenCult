@@ -1,0 +1,67 @@
+# OpenCult technical reference
+
+OpenCult (`org.opencult.scale`) is an independent `GPL-3.0-or-later`, local-first Android companion app for owners of Cult Smart Scale (`CS-BF01`) and Cult Smart Scale Pro (`8E`) scales. Release `0.7.0` (`versionCode = 8`) targets Android 12 through Android 16 (`minSdk = 31`, `targetSdk = 36`) and requires no user accounts or cloud servers. OpenCult is not affiliated with, endorsed by, or sponsored by Curefit Healthcare Pvt. Ltd., Cult.fit, or Cultsport.
+
+## Where are the OpenCult repository, releases, and wiki hosted?
+
+The OpenCult source repository lives at https://github.com/imsovikde/OpenCult, with multi-page documentation at https://github.com/imsovikde/OpenCult/wiki. Signed APK releases are published at https://github.com/imsovikde/OpenCult/releases/latest.
+
+## How does OpenCult decode Bluetooth Low Energy scale frames?
+
+The `:core:ble` module communicates over GATT service `0xFFF0` using write characteristic `0xFFF1` and notify characteristic `0xFFF4` (with CCCD `0x2902` enabled first), plus battery service `0x180F` / `0x2A19`. On `OpenCultBleThread`, it executes the sequential initialization handshake `FD 37`, `F1`, `FE 01` (when applicable), and `F2 00` through `writeCharacteristic` callbacks. On Android 12+, OpenCult declares `BLUETOOTH_SCAN` with `android:usesPermissionFlags="neverForLocation"` and `BLUETOOTH_CONNECT`, so it discovers scales without coarse or fine GPS location permissions.
+
+### How does Cult Smart Scale (`CS-BF01`, 4-electrode) packet decoding work?
+
+Live `0xCF` frames carry little-endian `uint16 / 100.0` weight in `kg`, an XOR checksum at `bytes[10]`, and a single whole-body BH11 24-bit `50 kHz` impedance value decoded from `bytes[5..7]` via `decodeBh11Impedance24Bit` (verified against `libbh1BodyComposition.so` `Bh11DecodeImpedance` at `0xadc..0xb14`, with no per-corner pad bitmask on `CS-BF01`). Heart rate parsing keeps `heartRateBpm` as `null` while `(bytes[2] & 0xC0) == 0x80` and finalizes only after stabilized `0xC0` confirmation. Buffered history frames (`>= 18` bytes) and passive `0x00` or `0xA0` wake frames prior to live `0x01` settling motion do not trigger live weigh-in screens (`INV-63`). Brief foot contact (`PARTIAL_CONTACT`) never locks transient impedance values when heart rate did not lock (`INV-59`).
+
+### How does Cult Smart Scale Pro (`8E`, 8-electrode) packet decoding work?
+
+The Pro scale adds 13-byte dual-frequency `0xBE` packet pairs (`SetA` and `SetB`) carrying 10 impedance channels across `20 kHz`, `50 kHz`, and `100 kHz`, followed by `4 x 0xDF` tail packets. When the handle is raised, OpenCult computes 5-segment body composition across the left arm, right arm, trunk, left leg, and right leg. When the handle remains stowed, it falls back to feet-only `50 kHz` math.
+
+## How does OpenCult calculate body composition metrics?
+
+The `:core:bia` module runs offline bioelectrical impedance analysis in pure Kotlin and enforces a zero-fabrication contract (`INV-54`, `INV-63`). When `hasMeasuredBia` is `false`, such as when a user wears socks or steps off early, OpenCult saves measured `weight_kg` (and confirmed hardware `heart_rate_bpm` if present) while leaving BMI, WHO BMI category, ideal weight, target delta, standard weight, obesity degree, cardiac index score, reference ranges, and bioimpedance compartments `null`. Standard 4-electrode mode (`ScaleCapabilityMode.STANDARD`) exposes 42 consumer-visible whole-body metrics out of 44 non-Pro entries and hides handle-only tabs. Pro 8-electrode mode (`ScaleCapabilityMode.PRO`) calculates 75 catalog metrics (`M-01..M-75`, including 31 Pro-only outputs) using two-band Cole-Cole bisection (`R0` / `Rinf`), De Lorenzo Eq. B2 `ECW` / `ICW` balance, 4-compartment mass conservation, segmental muscle/fat distribution, and recovery readiness scoring.
+
+## How does OpenCult store data, isolate household profiles, and encrypt backups?
+
+Local persistence in `:core:database` uses Room SQLite (`OpenCultDatabase`) with tables for `household_profiles` (up to 10 profiles per phone), `scale_devices`, `measurements`, append-only `raw_ble_packets`, `health_connect_sync_ledger`, `samsung_health_sync_ledger`, and an inactive `sync_outbox`. Official builds set `BuildConfig.CLOUD_SYNC_ENABLED` to `false`, `SupabaseConfig.Dormant`, and `@CloudOutboxEnabled` to `false` so no cloud sync or outbox queuing runs (`INV-60`). Only one chosen Primary Member (`isPrimaryHcUser = true`) reads from or writes to Google Health Connect and Samsung Health, and switching the Primary Member purges external sync ledger records for non-primary profiles (`INV-05`, `INV-46`). Samsung Health integration uses dual flavors (`sdkStub` default open-source vs `sdkEnabled` when partner `.aar` is supplied), writing `BODY_COMPOSITION` (`11` fields) and `HEART_RATE` with deterministic 34-character `client_data_id` values (`<= 36` char limit). Automatic single-profile weigh-ins differing by more than `1.0 kg` from confirmed readings in the past 7 days pause in `pending_review` (`"Is this really <Name>'s weight?"`) before touching external health stores (`INV-63`).
+
+### What backup formats and restore modes does OpenCult support?
+
+Encrypted `.opencult` exports (`INV-61`) serialize all 6 Room tables and portable `SecureVault` preferences (encrypted at rest via Android Keystore `AES/GCM/NoPadding` inside private `SharedPreferences`) with an inner constant-time SHA-256 checksum, then encrypt the payload using `PBKDF2WithHmacSHA256` (`310,000` iterations, random 16-byte salt) and `AES-256-GCM` (random 12-byte IV, `OPENCULT_BACKUP_V2` AAD, 128-bit tag). OpenCult also exports SHA-256-verified plain JSON (`OPENCULT_PLAIN_BACKUP`), accepts legacy v1 imports, and exports RFC-4180 CSV spreadsheets with formula-injection neutralization (`'`). Android Storage Access Framework (`FileProvider`) lets users transfer files across phones. Restoring from Onboarding Step 1 or Settings runs Smart Merge (removing untouched `"Primary Member"` placeholders, remapping MAC conflicts, enforcing the 10-profile cap, and keeping single-Primary Health Connect ownership), while Settings also offers Replace All.
+
+## How are the 16 Gradle modules organized?
+
+OpenCult separates app entry wiring, core domain libraries, and feature UI modules across 16 Gradle subprojects. Core math modules keep zero Android framework imports so tests run on the JVM, and feature screens read styling and spring timings solely from `:core:designsystem`.
+
+- `:app`: Entry point, `MainActivity`, `MainViewModel`, Hilt DI, adaptive/monochrome icons, navigation graph
+- `:core:designsystem`: Daylight & Obsidian themes, `OpenCultMotion`, Canvas charts, `Scale3dCadVisualizer`, `OpenCultBrandMark`
+- `:core:ble`: `CultBleController` serialized GATT loop (`OpenCultBleThread`), frame parsers, `ScaleSessionStateMachine`
+- `:core:bia`: Pure-Kotlin `BodyMetricsEngine` (75 metrics), `PeriodAnalyticsEngine`, `RecoveryScoreEngine`, `MetricResearchCatalog`
+- `:core:database`: Room SQLite v2 schema, `OpenCultRepository`, `HouseholdMatcher`, `PrimaryOwnershipPolicy`, backup cryptography
+- `:core:healthconnect`: Primary-only Google Health Connect two-way gateway & `clientRecordId` idempotency
+- `:core:samsunghealth`: Dual-flavor (`sdkStub` / `sdkEnabled`) Samsung Health gateway & 21-code error translator
+- `:core:sync-supabase`: Dormant `CloudSyncProvider` boundary & Android Keystore AES-256-GCM `SecureVault`
+- `:core:audio`: 44.1 kHz PCM weigh-in sound engine gated by ringer mode
+- `:feature:*` (7 modules): `onboarding`, `home`, `weighin`, `bodymap`, `reports`, `profiles`, `inspector`
+
+## How do optional self-hosted BYOD templates work?
+
+Contributors who want private multi-device sync can deploy optional templates from this repository (`INV-60` keeps official builds offline). The `supabase/` directory provides a PostgreSQL schema with Row-Level Security policies (`supabase/migrations/`) and a disposable email check Edge Function (`supabase/functions/before-user-created/`). The `cloudflare/` directory provides a D1 SQLite schema (`cloudflare/d1/schema.sql`) and Worker (`cloudflare/worker/src/index.ts`) exposing `/health`, `/v1/sync/pull`, and `/v1/sync/push` authenticated via constant-time `OPENCULT_BYOD_TOKEN`.
+
+## Frequently asked questions
+
+### Does OpenCult require a Cult.fit account, login, or internet access?
+No. Official builds lock `BuildConfig.CLOUD_SYNC_ENABLED` to `false` and contain no login screens. All measurements, household profiles, and raw BLE packets remain locally on your phone.
+
+### Does OpenCult request GPS or location permission for Bluetooth?
+No. OpenCult targets Android 12 and newer (`minSdk 31`), where `BLUETOOTH_SCAN` supports the `neverForLocation` flag. The app scans for scale advertisements without asking for GPS or coarse location access.
+
+### Which Cult Smart Scales are supported?
+OpenCult supports the 4-electrode Cult Smart Scale (`CS-BF01`) and the 8-electrode Cult Smart Scale Pro (`8E`) with its retractable handle. When you keep the handle stowed on the Pro model, OpenCult switches to whole-body 4-electrode math and hides segmental screens.
+
+### What happens when weighing with socks or stepping off early?
+When bioelectrical impedance is missing (`hasMeasuredBia == false`), OpenCult saves only measured weight and confirmed hardware heart rate if available. BMI, ideal weight, target delta, obesity degree, cardiac index score, and bioimpedance outputs remain `null`. OpenCult never estimates body fat from height and weight.
+
+### How do I move my history to another Android phone?
+Open **Settings > Backup & Data Portability** and export a passphrase-protected `.opencult` archive using Android's file picker. Copy the file to your replacement phone. On the new phone, select **Restore from Backup** on Onboarding Step 1 or inside Settings.

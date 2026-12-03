@@ -564,20 +564,26 @@ fun HomeScreenContent(
             val proposedProfile = state.profiles.firstOrNull { it.id == pending.profileId }
             val recentConfirmedKg = state.recentConfirmedWeightByProfileId[pending.profileId]
             val deltaKg = recentConfirmedKg?.let { pending.weightKg - it }
-            val isWeightJump = proposedProfile != null &&
+            val weightJumpInfo = if (
+                proposedProfile != null &&
                 deltaKg != null &&
                 abs(deltaKg) > HouseholdMatcher.RECENT_WEIGHT_JUMP_CONFIRM_KG
-            val bannerTitle = if (isWeightJump) {
-                "Is this really ${proposedProfile.displayName}'s weight?"
+            ) {
+                proposedProfile to deltaKg
+            } else {
+                null
+            }
+            val bannerTitle = if (weightJumpInfo != null) {
+                "Is this really ${weightJumpInfo.first.displayName}'s weight?"
             } else {
                 "Confirm Weigh-In Member"
             }
-            val bannerSubtitle = if (isWeightJump && deltaKg != null) {
+            val bannerSubtitle = if (weightJumpInfo != null) {
                 String.format(
                     Locale.US,
                     "%.2f kilograms (%+.2f kg vs recent %.2f kg). Tap to confirm.",
                     pending.weightKg,
-                    deltaKg,
+                    weightJumpInfo.second,
                     recentConfirmedKg,
                 )
             } else {
@@ -606,7 +612,7 @@ fun HomeScreenContent(
                             color = colors.textPrimary,
                         )
                     }
-                    OpenCultStatusChip(label = if (isWeightJump) "Confirm" else "Assign")
+                    OpenCultStatusChip(label = if (weightJumpInfo != null) "Confirm" else "Assign")
                 }
             }
         }

@@ -1,0 +1,27 @@
+# OpenCult
+
+> Unofficial GPL-3.0-or-later, zero-account, local-first Android companion app for Cult Smart Scale (CS-BF01, 4-electrode) and Cult Smart Scale Pro (8E, 8-electrode) body composition scales.
+
+OpenCult reads raw Bluetooth Low Energy (`0xCF`, `0xBE`, `0xDF`) telemetry directly on Android 12 to 16 (`minSdk 31`, `targetSdk 36`). It calculates up to 75 bioelectrical impedance analysis (BIA) metrics offline in Kotlin and leaves body fat blank when socks or open electrodes prevent impedance measurement. One Primary Member syncs two-way with Google Health Connect and optional Samsung Health, while up to 10 household profiles stay isolated in local Room SQLite storage with passphrase-encrypted `.opencult` backups (`PBKDF2WithHmacSHA256` 310,000 iterations and `AES-256-GCM`).
+
+## Documentation and entry points
+
+The links below point to OpenCult APK downloads, protocol specifications, architecture guides, and troubleshooting pages for the offline `0.7.x` release line.
+
+- [Source Code & Releases](https://github.com/imsovikde/OpenCult): GitHub repository, APK releases, and source code across 16 Gradle modules.
+- [OpenCult Wiki Home](https://github.com/imsovikde/OpenCult/wiki): Multi-page technical documentation covering setup, BLE protocols, BIA math, backups, and governance.
+- [Getting Started](https://github.com/imsovikde/OpenCult/wiki/Getting-Started): APK checksum verification, 3-step onboarding, and offline build instructions.
+- [Supported Scales & BLE Protocols](https://github.com/imsovikde/OpenCult/wiki/Supported-Scales-and-BLE-Protocols): GATT UUIDs (`0xFFF0`/`0xFFF4`/`0xFFF1`), BH11 24-bit `0xCF` impedance decoding, and `0xBE` 10-channel frames.
+- [Body Composition Math & 75 Metrics](https://github.com/imsovikde/OpenCult/wiki/Body-Composition-Math-and-75-Metrics): Whole-body (`STANDARD`, 42 visible of 44 non-Pro metrics) vs segmental (`PRO`, 75 metrics) calculation rules and zero-fabrication guard.
+- [Health Connect & Samsung Health Sync](https://github.com/imsovikde/OpenCult/wiki/Health-Connect-and-Samsung-Health): Primary Member isolation rules and dual-flavor (`sdkStub` / `sdkEnabled`) Samsung Health architecture.
+- [Encrypted Backup & Restore](https://github.com/imsovikde/OpenCult/wiki/Encrypted-Backup-and-Restore): `.opencult` cryptography (`PBKDF2WithHmacSHA256` 310k + `AES-256-GCM`), verified JSON, safe CSV, and Smart Merge fresh-install restore.
+- [FAQ & Troubleshooting](https://github.com/imsovikde/OpenCult/wiki/FAQ-and-Troubleshooting): Answers covering permissions, weigh-ins with socks, weight-jump prompts, and phone transfers.
+- [Full Technical Reference (llms-full.txt)](https://raw.githubusercontent.com/imsovikde/OpenCult/main/llms-full.txt): Combined hardware, protocol, encryption, and database schema reference in one plain-text file.
+
+## Optional
+
+- [BYOD Architecture](https://github.com/imsovikde/OpenCult/blob/main/docs/BYOD_ARCHITECTURE.md): Self-hosted Supabase Postgres (RLS) and Cloudflare Workers + D1 templates.
+- [Security Policy](https://github.com/imsovikde/OpenCult/blob/main/SECURITY.md): Authorized scope, supported `0.7.x` line, and Private Vulnerability Reporting.
+- [Citation Metadata](https://github.com/imsovikde/OpenCult/blob/main/CITATION.cff): CFF 1.2.0 software citation record.
+- [BLE Frame Decoder Gist](https://gist.github.com/imsovikde/430fb93030f7b9c9f95078f4e050046d): Reference Python decoder for anonymized `0xCF`, `0xBE`, and `0xDF` captures.
+- [Build & Verify Gist](https://gist.github.com/imsovikde/a8e7242954afd3adab23eda0b183a5b6): Offline build, Gradle test, debug lint, and hygiene quickstart script.

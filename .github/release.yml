@@ -1,0 +1,43 @@
+changelog:
+  exclude:
+    labels:
+      - ignore-for-release
+      - duplicate
+      - invalid
+  categories:
+    - title: Breaking Changes
+      labels:
+        - breaking-change
+        - Semver-Major
+    - title: BLE Protocols & Body Composition
+      labels:
+        - ble
+        - hardware
+        - bia
+    - title: Health Connect, Samsung Health & Backups
+      labels:
+        - health-connect
+        - backup
+        - privacy
+    - title: Features & UI
+      labels:
+        - enhancement
+        - feat
+        - ui
+    - title: Bug Fixes
+      labels:
+        - bug
+        - fix
+    - title: Security & Hygiene
+      labels:
+        - security
+    - title: Dependencies
+      labels:
+        - dependencies
+    - title: Documentation & CI
+      labels:
+        - documentation
+        - ci
+    - title: Other Changes
+      labels:
+        - "*"
