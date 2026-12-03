@@ -363,4 +363,70 @@ class HomeScreenTest {
             .assertIsDisplayed()
         composeRule.onNodeWithText("Pending").assertDoesNotExist()
     }
+
+    @Test
+    fun pending_review_weight_jump_renders_confirmation_banner_without_crashing() {
+        val today = LocalDate.now()
+        val profile = HouseholdProfileEntity(
+            id = "p1",
+            accountId = "acc",
+            displayName = "Alex",
+            avatarColor = "#2185F7",
+            biologicalSex = "male",
+            birthDate = "1995-05-14",
+            heightCm = 176.0,
+            activityLevel = "moderate",
+            athleteMode = false,
+            isPrimaryHcUser = true,
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+        val pendingJump = MeasurementEntity(
+            id = "m-jump",
+            accountId = "acc",
+            profileId = profile.id,
+            scaleDeviceId = null,
+            measuredAtMs = 1_764_150_000_000L,
+            localDate = today.toString(),
+            source = ScaleTier.CULT_BF01_4E.sourceWireName,
+            assignmentState = "pending_review",
+            weightKg = 74.50,
+            heartRateBpm = null,
+            impedance50KhzOhm = null,
+            metricsJson = "{}",
+            provenanceJson = "{}",
+            mutationId = "mut-jump",
+            createdAtMs = 1L,
+            updatedAtMs = 1L,
+        )
+
+        composeRule.setContent {
+            OpenCultTheme(mode = OpenCultThemeMode.DAYLIGHT, reducedMotionOverride = true) {
+                HomeScreenContent(
+                    state = HomeDashboardUiState(
+                        profiles = listOf(profile),
+                        activeProfile = profile,
+                        selectedDate = today,
+                        measurements = emptyList(),
+                        pendingReviewMeasurements = listOf(pendingJump),
+                        recentConfirmedWeightByProfileId = mapOf(profile.id to 70.0),
+                        hcGrantedCount = 16,
+                    ),
+                    decodeMetric = { _, _ -> null },
+                    onSelectDate = {},
+                    onSelectProfile = {},
+                    onToggleMemberLock = {},
+                    onReassignPending = { _, _ -> },
+                    onOpenWeighIn = {},
+                    onOpenMeasurementDetail = {},
+                    onOpenProfiles = {},
+                    capabilityMode = ScaleCapabilityMode.STANDARD,
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("Is this really Alex's weight?").assertIsDisplayed()
+        composeRule.onNodeWithText("74.50 kilograms (+4.50 kg vs recent 70.00 kg). Tap to confirm.").assertIsDisplayed()
+        composeRule.onNodeWithText("Confirm").assertIsDisplayed()
+    }
 }
